@@ -25,6 +25,9 @@
 #include "../../Maths/Transform.h"
 #include "../../Maths/Quaternion.h"
 
+// This in-place importer reconstructs a serialized 64-bit C++ object layout.
+// A 32-bit process must reject that format instead of using incompatible vtables.
+#if INTPTR_MAX == INT64_MAX
 namespace Riemann
 {
 	typedef int64_t PxI64;
@@ -958,3 +961,35 @@ namespace Riemann
 		return collection.mObjects.size() > 0;
 	}
 }
+
+#else
+namespace Riemann
+{
+    static void ReportUnsupportedPhysxLayout()
+    {
+        fprintf(stderr, "PhysX binary import requires a 64-bit process.\n");
+    }
+
+    bool LoadPhysxBinary(const char*, std::vector<RigidBody*>* bodies, std::vector<Geometry*>* geoms)
+    {
+        if (bodies) bodies->clear();
+        if (geoms) geoms->clear();
+        ReportUnsupportedPhysxLayout();
+        return false;
+    }
+
+    IBinaryData* LoadPhysxBinaryMmap(const char* filename, std::vector<RigidBody*>* bodies, std::vector<Geometry*>* geoms)
+    {
+        LoadPhysxBinary(filename, bodies, geoms);
+        return nullptr;
+    }
+
+    bool LoadPhysxBinaryTriangles(const char*, std::vector<Vector3>& vertices, std::vector<int>& indices)
+    {
+        vertices.clear();
+        indices.clear();
+        ReportUnsupportedPhysxLayout();
+        return false;
+    }
+}
+#endif

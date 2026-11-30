@@ -336,13 +336,29 @@ namespace
 	struct ElmanProcess
 	{
 		PROCESS_INFORMATION Info{};
-		ElmanProcess(const std::string& Path, int Port)
+		ElmanProcess(const std::string& Path, int Port, const std::string& Model,
+			const std::string& Loss, const std::string& Backend)
 		{
 			if (Path.empty()) throw std::runtime_error("Select an Elman executable before training");
 			const DWORD Attributes = GetFileAttributesA(Path.c_str());
 			if (Attributes == INVALID_FILE_ATTRIBUTES || (Attributes & FILE_ATTRIBUTE_DIRECTORY))
 				throw std::runtime_error("Elman executable is missing");
-			std::string Command = "\"" + Path + "\" spider-ppo-client --port " + std::to_string(Port);
+			auto SourcePath = [](const std::string& Source)
+			{
+				const DWORD Length = GetFullPathNameA(Source.c_str(), 0, nullptr, nullptr);
+				if (!Length) throw std::runtime_error("Cannot resolve robotics graph source");
+				std::vector<char> Absolute(Length);
+				if (!GetFullPathNameA(Source.c_str(), Length, Absolute.data(), nullptr))
+					throw std::runtime_error("Cannot resolve robotics graph source");
+				const DWORD Flags = GetFileAttributesA(Absolute.data());
+				if (Flags == INVALID_FILE_ATTRIBUTES || (Flags & FILE_ATTRIBUTE_DIRECTORY))
+					throw std::runtime_error("Missing robotics graph source: " + Source);
+				return std::string(Absolute.data());
+			};
+			if (Backend != "cpu" && Backend != "cuda" && Backend != "metal")
+				throw std::invalid_argument("Invalid robotics training backend");
+			std::string Command = "\"" + Path + "\" robotics-ppo-client --port " + std::to_string(Port)
+				+ " --model \"" + SourcePath(Model) + "\" --loss \"" + SourcePath(Loss) + "\" --backend " + Backend;
 			STARTUPINFOA Startup{};
 			Startup.cb = sizeof(Startup);
 			const size_t Separator = Path.find_last_of("/\\");
@@ -515,7 +531,11 @@ void Riemann::RunRoboticsTraining(const RoboticsTrainingOptions& Options, const 
 	const bool Resumed = !ResumeWeights.empty();
 	SocketRuntime Sockets;
 	Listener Server;
-	ElmanProcess Process(Options.executable_path, Server.Port);
+	const std::string ModelDirectory = Separator == std::string::npos ? std::string() : Options.policy_path.substr(0, Separator + 1);
+	ElmanProcess Process(Options.executable_path, Server.Port,
+		Options.model_path.empty() ? ModelDirectory + "ActorCritic.graph" : Options.model_path,
+		Options.loss_graph_path.empty() ? ModelDirectory + "PpoLoss.graph" : Options.loss_graph_path,
+		Options.backend);
 	Socket Client = Server.Accept(Stop, Process);
 	Channel Connection(Client.Value, Stop);
 	const uint32_t Config[3] = {uint32_t(Updates), uint32_t(EnvironmentCount), uint32_t(RolloutActions)};

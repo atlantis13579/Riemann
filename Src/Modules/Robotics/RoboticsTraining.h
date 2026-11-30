@@ -21,6 +21,9 @@ struct RoboticsTrainingOptions {
     std::string executable_path;
     std::string policy_path;
     std::string course_path;
+    std::string model_path;
+    std::string loss_graph_path;
+    std::string backend = "cuda";
     int environment_count = 1;
     int updates = 1000;
     int rollout_actions = 1024;

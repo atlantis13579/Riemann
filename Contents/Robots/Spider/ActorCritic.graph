@@ -1,0 +1,24 @@
+// The input-major weights preserve the existing Spider actor.bin wire layout.
+const observations = 86;
+const hidden = 128;
+const actions = 24;
+model(name = "robotics", architecture = "continuous_actor_critic",
+      task = "regression", output_features = actions + 1);
+
+function Hidden(x : Tensor, inputs : int, outputs : int)
+{
+    weight = Parameter(shape = [inputs, outputs], stddev = sqrt(2.0 / inputs));
+    bias = Parameter(shape = [outputs], initializer = "zeros");
+    value = x @ weight + bias;
+    return where(gt(value, constant(shape = [], values = [0])), value, exp(value) - 1);
+}
+function main(input : Tensor([-1, observations])) -> (output : Tensor([-1, actions + 1]))
+{
+    first = Hidden(input, inputs = observations, outputs = hidden);
+    second = Hidden(first, inputs = hidden, outputs = hidden);
+    third = Hidden(second, inputs = hidden, outputs = hidden);
+    // Zero initial action means and critic retain the original neutral baseline.
+    output_weight = Parameter(shape = [hidden, actions + 1], initializer = "zeros");
+    output_bias = Parameter(shape = [actions + 1], initializer = "zeros");
+    return third @ output_weight + output_bias;
+}

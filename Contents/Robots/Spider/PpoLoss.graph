@@ -1,0 +1,16 @@
+// Clipped Gaussian PPO objective with a learned state-value baseline.
+function main(mean : Tensor([-1, -1]), value : Tensor([-1]), action : Tensor([-1, -1]),
+              old_log_probability : Tensor([-1]), advantage : Tensor([-1]), target_value : Tensor([-1]),
+              standard_deviation : Tensor([]), clip : Tensor([]), value_coefficient : Tensor([]))
+    -> (loss : Tensor([]), policy_loss : Tensor([]), value_loss : Tensor([]))
+{
+    difference = (action - mean) / standard_deviation;
+    normalizer = log(2 * 3.14159265358979323846 * standard_deviation * standard_deviation);
+    log_probability = -0.5 * sum(difference * difference + normalizer, dim = 1);
+    ratio = exp(log_probability - old_log_probability);
+    clipped = minimum(maximum(ratio, 1 - clip), 1 + clip);
+    policy = -mean_all(minimum(ratio * advantage, clipped * advantage));
+    error = value - target_value;
+    critic = mean_all(error * error);
+    return policy + critic * value_coefficient, policy, critic;
+}
