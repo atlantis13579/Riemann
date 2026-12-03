@@ -9,6 +9,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	using StrandVector = Maths::TVector3<double>;
 	struct StrandMatrix
 	{
@@ -101,6 +102,7 @@ namespace Riemann
 		class RefinementNeeded : public std::runtime_error
 		{ public: RefinementNeeded() : std::runtime_error("Strand contact interval needs refinement") {} };
 		explicit StrandCollision(const StrandCollisionSettings& Settings);
+		void CaptureState(PhysicsStateRecorder& state);
 		~StrandCollision();
 		void SetSettings(const StrandCollisionSettings& Settings);
 		bool AddCollider(Geometry* Shape);
@@ -229,6 +231,7 @@ namespace Riemann
 		StrandVector GetRootTorque(size_t Guide) const;
 	private:
 		friend class PhysicsWorld;
+		void CaptureState(PhysicsStateRecorder& state);
 		void SetWorld(PhysicsWorld* World);
 		void BeginWorldFrame(float Dt);
 		void SimulateWorldStep(float Dt);

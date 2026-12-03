@@ -20,7 +20,8 @@ namespace Riemann
 			{
 				const double Speed = std::inner_product(Jacobian.begin(), Jacobian.end(), Velocity.begin(), 0.0);
 				const double Next = std::max(Normal ? 0.0 : -Limit, std::min(Limit, Impulse + (Target - Speed) / InverseMass));
-				for (size_t J = 0; J < Velocity.size(); ++J) Velocity[J] += Response[J] * (Next - Impulse);
+				for (size_t J = 0; J < Velocity.size(); ++J)
+				    Velocity[J] += Response[J] * (Next - Impulse);
 				Impulse = Next;
 			}
 		};
@@ -71,6 +72,7 @@ namespace Riemann
 			m_Contacts->SetTriangleContactsEnabled(true);
 		}
 		m_Colliders.push_back({Link, Transform(Local.pos, Local.quat.Unit()), std::move(Shape)});
+		m_World.InvalidateCheckpoints();
 	}
 
 	void ArticulatedRobotController::GatherBodyContacts(std::vector<ContactPoint>& Points)
@@ -108,11 +110,13 @@ namespace Riemann
 			if (Pairs.empty())
 				continue;
 			std::vector<const GeometryWorldState*> Ptrs;
-			for (const GeometryWorldState& State : States) Ptrs.push_back(&State);
+			for (const GeometryWorldState &State : States)
+			    Ptrs.push_back(&State);
 			std::vector<ContactManifold*> Manifolds;
 			m_Contacts->CollisionDetection(GeometryWorldStateSpan(Ptrs.data(), Ptrs.size()), Pairs, &Manifolds);
-			for (const ContactManifold* M : Manifolds) for (int I = 0; I < M->NumContactPointCount; ++I)
-			{
+			for (const ContactManifold *M : Manifolds)
+			    for (int I = 0; I < M->NumContactPointCount; ++I)
+			    {
 				const Contact& P = M->ContactPoints[I];
 				if (P.PenetrationDepth > 0 && P.Normal.SquareLength() > 0.5f)
 					Points.push_back({C.Link, Link.WorldToLocal(P.PositionWorldA), -P.Normal.Unit(), -P.PenetrationDepth, false});
@@ -125,6 +129,31 @@ namespace Riemann
 		if (!std::isfinite(WorldVelocity.SquareLength()))
 			throw std::invalid_argument("Invalid robot velocity command");
 		m_Command = WorldVelocity;
+	}
+
+	void ArticulatedRobotController::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(m_Settings, m_Command, m_Tick, m_Remainder, m_Supported);
+		if (m_Settings.CaptureActuatorState)
+		{
+			m_Settings.CaptureActuatorState(state);
+		}
+		if (m_Settings.Backend == RobotDynamicsBackend::SparseJointSpaceDynamics)
+		{
+			state.Save(static_cast<SparseJointSpaceDynamics&>(*m_Dynamics));
+		}
+		else
+		{
+			state.Save(*m_Dynamics);
+		}
+		for (Collider& collider : m_Colliders)
+		{
+			collider.Shape->CaptureState(state);
+		}
+		if (m_Contacts)
+		{
+			m_Contacts->CaptureState(state);
+		}
 	}
 
 	void ArticulatedRobotController::Simulate(float Dt)
@@ -146,7 +175,8 @@ namespace Riemann
 			m_Settings.Actuate(*m_Dynamics, m_Command, m_Tick, Torque);
 		const std::vector<double> Acceleration = m_Dynamics->ComputeAcceleration(Torque, m_Settings.Gravity);
 		std::vector<double> Velocity = m_Dynamics->GetVelocity();
-		for (size_t J = 0; J < Velocity.size(); ++J) Velocity[J] += Dt * Acceleration[J];
+		for (size_t J = 0; J < Velocity.size(); ++J)
+		    Velocity[J] += Dt * Acceleration[J];
 
 		const Vector3 Up = -m_Settings.Gravity.Unit();
 		std::vector<ContactPoint> Points;

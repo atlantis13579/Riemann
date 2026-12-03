@@ -370,7 +370,7 @@ namespace Riemann
 			BuildEdgeMap(Triangles, EdgeMap);
 
 			int Removed = 0;
-			for (const auto& Pair : EdgeMap)
+			for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& Pair : EdgeMap)
 			{
 				const std::vector<EdgeUse>& Uses = Pair.second;
 				if (Uses.size() <= 2)
@@ -485,7 +485,7 @@ namespace Riemann
 
 				DisjointSet LocalSet;
 				LocalSet.Reset(Incidents.size());
-				for (const auto& Pair : EdgeMap)
+				for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& Pair : EdgeMap)
 				{
 					if (Pair.first.A != V && Pair.first.B != V)
 					{
@@ -559,7 +559,7 @@ namespace Riemann
 
 			std::vector<BoundaryEdge> BoundaryEdges;
 			std::unordered_map<uint32_t, std::vector<int>> FromEdge;
-			for (const auto& Pair : EdgeMap)
+			for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& Pair : EdgeMap)
 			{
 				if (Pair.second.size() != 1)
 				{
@@ -707,7 +707,7 @@ namespace Riemann
 
 			std::unordered_map<EdgeKey, std::vector<EdgeUse>, EdgeKeyHash> EdgeMap;
 			BuildEdgeMap(Triangles, EdgeMap);
-			for (const auto& Pair : EdgeMap)
+			for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& Pair : EdgeMap)
 			{
 				const std::vector<EdgeUse>& Uses = Pair.second;
 				for (size_t I = 1; I < Uses.size(); ++I)

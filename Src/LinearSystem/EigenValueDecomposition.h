@@ -129,7 +129,8 @@ private:
 			}
 		}
 
-		if (heap_mem) delete[]heap_mem;
+		if (heap_mem)
+		    delete[] heap_mem;
 	}
 
 	static T compute_norm(T* v, int k)

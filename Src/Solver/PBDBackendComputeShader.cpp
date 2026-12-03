@@ -27,7 +27,11 @@ namespace Riemann
 	{
 		template <class T> void SafeRelease(T*& Object)
 		{
-			if (Object) { Object->Release(); Object = nullptr; }
+		    if (Object)
+		    {
+			Object->Release();
+			Object = nullptr;
+		    }
 		}
 
 		const char* ShaderSource = R"HLSL(
@@ -100,11 +104,12 @@ precise float4 MultiplyRotation(float4 A, float4 B)
 
 precise float3 InverseInertia(Body B, float3 V)
 {
-	if (B.Flags.x == 0) return float3(0, 0, 0);
-	precise float3 Local = RotateVector(float4(-B.Rotation.xyz, B.Rotation.w), V);
-	precise float3 Result = float3(Dot3(B.InverseInertia0.xyz, Local),
-		Dot3(B.InverseInertia1.xyz, Local), Dot3(B.InverseInertia2.xyz, Local));
-	return RotateVector(B.Rotation, Result);
+    if (B.Flags.x == 0)
+        return float3(0, 0, 0);
+    precise float3 Local = RotateVector(float4(-B.Rotation.xyz, B.Rotation.w), V);
+    precise float3 Result = float3(Dot3(B.InverseInertia0.xyz, Local),
+                                   Dot3(B.InverseInertia1.xyz, Local), Dot3(B.InverseInertia2.xyz, Local));
+    return RotateVector(B.Rotation, Result);
 }
 
 precise float EffectiveMass(Body A, Body B, float3 RA, float3 RB, float3 Axis)
@@ -123,61 +128,67 @@ precise float3 PointVelocity(Body B, float3 Offset)
 
 void PositionImpulse(inout Body B, float3 Impulse, float3 Offset)
 {
-	if (B.Flags.x == 0 || Dot3(Impulse, Impulse) <= 1.0e-20f) return;
-	precise float3 Angular = InverseInertia(B, Cross3(Offset, Impulse));
-	precise float3 Position = B.Position.xyz + Impulse * B.Position.w;
-	B.Position.xyz = Position;
-	precise float Angle = sqrt(Dot3(Angular, Angular));
-	if (Angle > 1.0e-8f)
-	{
-		precise float3 Axis = float3(Angular.x / Angle, Angular.y / Angle, Angular.z / Angle);
-		precise float AxisLength = sqrt(Dot3(Axis, Axis));
-		Axis = float3(Axis.x / AxisLength, Axis.y / AxisLength, Axis.z / AxisLength);
-		precise float Sine = sin(Angle * 0.5f);
-		precise float4 Delta = float4(Axis * Sine, cos(Angle * 0.5f));
-		precise float4 Result = MultiplyRotation(Delta, B.Rotation);
-		precise float Length = sqrt(((Result.w * Result.w + Result.x * Result.x)
-			+ Result.y * Result.y) + Result.z * Result.z);
-		B.Rotation = float4(Result.x / Length, Result.y / Length, Result.z / Length, Result.w / Length);
-	}
+    if (B.Flags.x == 0 || Dot3(Impulse, Impulse) <= 1.0e-20f)
+        return;
+    precise float3 Angular = InverseInertia(B, Cross3(Offset, Impulse));
+    precise float3 Position = B.Position.xyz + Impulse * B.Position.w;
+    B.Position.xyz = Position;
+    precise float Angle = sqrt(Dot3(Angular, Angular));
+    if (Angle > 1.0e-8f)
+    {
+        precise float3 Axis = float3(Angular.x / Angle, Angular.y / Angle, Angular.z / Angle);
+        precise float AxisLength = sqrt(Dot3(Axis, Axis));
+        Axis = float3(Axis.x / AxisLength, Axis.y / AxisLength, Axis.z / AxisLength);
+        precise float Sine = sin(Angle * 0.5f);
+        precise float4 Delta = float4(Axis * Sine, cos(Angle * 0.5f));
+        precise float4 Result = MultiplyRotation(Delta, B.Rotation);
+        precise float Length = sqrt(((Result.w * Result.w + Result.x * Result.x) + Result.y * Result.y) + Result.z * Result.z);
+        B.Rotation = float4(Result.x / Length, Result.y / Length, Result.z / Length, Result.w / Length);
+    }
 	B.Flags.z = 1;
 }
 
 void VelocityImpulse(inout Body B, float3 Impulse, float3 Offset)
 {
-	if (B.Flags.x == 0 || Dot3(Impulse, Impulse) <= 1.0e-20f) return;
-	precise float3 Linear = B.LinearVelocity.xyz + Impulse * B.Position.w;
-	precise float3 Angular = B.AngularVelocity.xyz + InverseInertia(B, Cross3(Offset, Impulse));
-	B.LinearVelocity.xyz = Linear;
-	B.AngularVelocity.xyz = Angular;
-	B.Flags.z = 1;
+    if (B.Flags.x == 0 || Dot3(Impulse, Impulse) <= 1.0e-20f)
+        return;
+    precise float3 Linear = B.LinearVelocity.xyz + Impulse * B.Position.w;
+    precise float3 Angular = B.AngularVelocity.xyz + InverseInertia(B, Cross3(Offset, Impulse));
+    B.LinearVelocity.xyz = Linear;
+    B.AngularVelocity.xyz = Angular;
+    B.Flags.z = 1;
 }
 
 void ProjectPosition(inout Body A, inout Body B, inout Contact C, float3 RA, float3 RB)
 {
 	precise float Weight = EffectiveMass(A, B, RA, RB, C.Normal.xyz);
-	if (!isfinite(Weight) || Weight <= 1.0e-9f) return;
-	precise float3 PA = A.Position.xyz + RA, PB = B.Position.xyz + RB;
+        if (!isfinite(Weight) || Weight <= 1.0e-9f)
+            return;
+        precise float3 PA = A.Position.xyz + RA, PB = B.Position.xyz + RB;
 	precise float Slop = C.Bodies.z ? C.AnchorA.w : PenetrationSlop;
 	precise float Error = Dot3(PB - PA, C.Normal.xyz) - C.Material.w + Slop;
 	precise float Delta;
-	if (Alpha == 0.0f) Delta = -Error / Weight;
-	else
+        if (Alpha == 0.0f)
+            Delta = -Error / Weight;
+        else
 	{
 		precise float Scale = max(Weight, Alpha);
 		precise float Denominator = Weight / Scale + Alpha / Scale;
 		Delta = -(Error / Scale) / Denominator - C.Lambda.x * ((Alpha / Scale) / Denominator);
 	}
 	Delta = max(-C.Lambda.x, Delta);
-	if (!isfinite(Delta)) return;
-	precise float Translation = max(A.Position.w, B.Position.w) * abs(Delta);
+        if (!isfinite(Delta))
+            return;
+        precise float Translation = max(A.Position.w, B.Position.w) * abs(Delta);
 	precise float3 AngularA = InverseInertia(A, Cross3(RA, C.Normal.xyz));
 	precise float3 AngularB = InverseInertia(B, Cross3(RB, C.Normal.xyz));
 	precise float Rotation = max(sqrt(Dot3(AngularA, AngularA)), sqrt(Dot3(AngularB, AngularB))) * abs(Delta);
 	precise float Scale = 1.0f;
-	if (Translation > MaxPositionCorrection) Scale = min(Scale, MaxPositionCorrection / Translation);
-	if (Rotation > MaxAngularCorrection) Scale = min(Scale, MaxAngularCorrection / Rotation);
-	Delta *= Scale;
+        if (Translation > MaxPositionCorrection)
+            Scale = min(Scale, MaxPositionCorrection / Translation);
+        if (Rotation > MaxAngularCorrection)
+            Scale = min(Scale, MaxAngularCorrection / Rotation);
+        Delta *= Scale;
 	C.Lambda.x += Delta;
 	PositionImpulse(A, -C.Normal.xyz * Delta, RA);
 	PositionImpulse(B, C.Normal.xyz * Delta, RB);
@@ -186,8 +197,9 @@ void ProjectPosition(inout Body A, inout Body B, inout Contact C, float3 RA, flo
 void ProjectVelocity(inout Body A, inout Body B, inout Contact C, float3 RA, float3 RB)
 {
 	precise float Weight = EffectiveMass(A, B, RA, RB, C.Normal.xyz);
-	if (!isfinite(Weight) || Weight <= 1.0e-9f) return;
-	precise float Separation = Dot3((B.Position.xyz + RB) - (A.Position.xyz + RA), C.Normal.xyz) - C.Material.w;
+        if (!isfinite(Weight) || Weight <= 1.0e-9f)
+            return;
+        precise float Separation = Dot3((B.Position.xyz + RB) - (A.Position.xyz + RA), C.Normal.xyz) - C.Material.w;
 	bool OpenGap = C.Bodies.z != 0 && Separation > 0.0f;
 	precise float TargetVelocity = OpenGap ? -Separation / DeltaTime : C.Material.x;
 	precise float Speed = Dot3(PointVelocity(B, RB) - PointVelocity(A, RA), C.Normal.xyz);
@@ -199,16 +211,18 @@ void ProjectVelocity(inout Body A, inout Body B, inout Contact C, float3 RA, flo
 	C.Lambda.y += Delta;
 	VelocityImpulse(A, -C.Normal.xyz * Delta, RA);
 	VelocityImpulse(B, C.Normal.xyz * Delta, RB);
-	if (C.Bodies.w != 0) return;
+        if (C.Bodies.w != 0)
+            return;
 
-	precise float3 Relative = PointVelocity(B, RB) - PointVelocity(A, RA);
+        precise float3 Relative = PointVelocity(B, RB) - PointVelocity(A, RA);
 	precise float KT = EffectiveMass(A, B, RA, RB, C.Tangent.xyz);
 	precise float KB = EffectiveMass(A, B, RA, RB, C.Binormal.xyz);
 	precise float KTB = Dot3(Cross3(RA, C.Tangent.xyz), InverseInertia(A, Cross3(RA, C.Binormal.xyz)))
 		+ Dot3(Cross3(RB, C.Tangent.xyz), InverseInertia(B, Cross3(RB, C.Binormal.xyz)));
 	precise float Determinant = KT * KB - KTB * KTB;
-	if (!isfinite(Determinant) || Determinant <= 1.0e-12f) return;
-	precise float VT = Dot3(Relative, C.Tangent.xyz), VB = Dot3(Relative, C.Binormal.xyz);
+        if (!isfinite(Determinant) || Determinant <= 1.0e-12f)
+            return;
+        precise float VT = Dot3(Relative, C.Tangent.xyz) - C.Tangent.w, VB = Dot3(Relative, C.Binormal.xyz) - C.Binormal.w;
 	precise float Tangent = C.Lambda.z - (KB * VT - KTB * VB) / Determinant;
 	precise float Binormal = C.Lambda.w - (KT * VB - KTB * VT) / Determinant;
 	precise float Magnitude = sqrt(Tangent * Tangent + Binormal * Binormal);
@@ -226,27 +240,31 @@ void ProjectVelocity(inout Body A, inout Body B, inout Contact C, float3 RA, flo
 	VelocityImpulse(B, FrictionImpulse, RB);
 }
 
-[numthreads(64, 1, 1)]
-void SolveContacts(uint3 Id : SV_DispatchThreadID)
+[numthreads(64, 1, 1)] void SolveContacts(uint3 Id : SV_DispatchThreadID)
 {
-	if (Id.x >= RowCount) return;
-	uint Row = RowIndices[RowStart + Id.x];
-	Contact C = Contacts[Row];
-	Body A = Bodies[C.Bodies.x], B = Bodies[C.Bodies.y];
-	precise float3 RA = RotateVector(A.Rotation, C.AnchorA.xyz);
-	precise float3 RB = RotateVector(B.Rotation, C.AnchorB.xyz);
-	if (Stage == 0) ProjectPosition(A, B, C, RA, RB);
-	else if (Stage == 1)
-	{
-		precise float3 Impulse = C.Normal.xyz * (C.Lambda.x / DeltaTime);
-		VelocityImpulse(A, -Impulse, RA);
-		VelocityImpulse(B, Impulse, RB);
-	}
-	else ProjectVelocity(A, B, C, RA, RB);
-	// Static and kinematic bodies are shared read-only among independent rows.
-	if (A.Flags.x != 0) Bodies[C.Bodies.x] = A;
-	if (B.Flags.x != 0) Bodies[C.Bodies.y] = B;
-	Contacts[Row] = C;
+    if (Id.x >= RowCount)
+        return;
+    uint Row = RowIndices[RowStart + Id.x];
+    Contact C = Contacts[Row];
+    Body A = Bodies[C.Bodies.x], B = Bodies[C.Bodies.y];
+    precise float3 RA = RotateVector(A.Rotation, C.AnchorA.xyz);
+    precise float3 RB = RotateVector(B.Rotation, C.AnchorB.xyz);
+    if (Stage == 0)
+        ProjectPosition(A, B, C, RA, RB);
+    else if (Stage == 1)
+    {
+        precise float3 Impulse = C.Normal.xyz * (C.Lambda.x / DeltaTime);
+        VelocityImpulse(A, -Impulse, RA);
+        VelocityImpulse(B, Impulse, RB);
+    }
+    else
+        ProjectVelocity(A, B, C, RA, RB);
+    // Static and kinematic bodies are shared read-only among independent rows.
+    if (A.Flags.x != 0)
+        Bodies[C.Bodies.x] = A;
+    if (B.Flags.x != 0)
+        Bodies[C.Bodies.y] = B;
+    Contacts[Row] = C;
 }
 )HLSL";
 
@@ -305,7 +323,8 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 			if (Result == E_INVALIDARG)
 				Result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
 					Levels + 1, 1, D3D11_SDK_VERSION, &Context.Device, &Level, &Context.DeviceContext);
-			if (FAILED(Result) || Level < D3D_FEATURE_LEVEL_11_0) return false;
+			if (FAILED(Result) || Level < D3D_FEATURE_LEVEL_11_0)
+			    return false;
 
 			ID3DBlob* Code = nullptr;
 			ID3DBlob* Errors = nullptr;
@@ -315,10 +334,15 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 			if (FAILED(Result) && Errors)
 				std::fprintf(stderr, "PBD compute shader compilation failed: %s\n", static_cast<const char*>(Errors->GetBufferPointer()));
 			SafeRelease(Errors);
-			if (FAILED(Result) || !Code) { SafeRelease(Code); return false; }
+			if (FAILED(Result) || !Code)
+			{
+			    SafeRelease(Code);
+			    return false;
+			}
 			Result = Context.Device->CreateComputeShader(Code->GetBufferPointer(), Code->GetBufferSize(), nullptr, &Context.Shader);
 			SafeRelease(Code);
-			if (FAILED(Result)) return false;
+			if (FAILED(Result))
+			    return false;
 			D3D11_BUFFER_DESC Description = {};
 			Description.ByteWidth = sizeof(SolverConstants);
 			Description.Usage = D3D11_USAGE_DYNAMIC;
@@ -330,40 +354,47 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 		bool EnsureCapacity(ComputeContext& Context, StructuredBuffer& Resource,
 			uint32_t Count, uint32_t Stride, bool Writable)
 		{
-			if (Resource.Buffer && Resource.Capacity >= Count) return true;
-			const uint32_t Maximum = std::numeric_limits<uint32_t>::max() / Stride;
-			if (Count == 0 || Count > Maximum) return false;
-			uint32_t Capacity = std::max(64u, Resource.Capacity);
-			while (Capacity < Count)
+		    if (Resource.Buffer && Resource.Capacity >= Count)
+			return true;
+		    const uint32_t Maximum = std::numeric_limits<uint32_t>::max() / Stride;
+		    if (Count == 0 || Count > Maximum)
+			return false;
+		    uint32_t Capacity = std::max(64u, Resource.Capacity);
+		    while (Capacity < Count)
+		    {
+			const uint32_t Growth = std::max(64u, Capacity / 2);
+			if (Capacity > Maximum - Growth)
 			{
-				const uint32_t Growth = std::max(64u, Capacity / 2);
-				if (Capacity > Maximum - Growth) { Capacity = Count; break; }
-				Capacity += Growth;
+			    Capacity = Count;
+			    break;
 			}
-			if (Capacity > Maximum) return false;
-			StructuredBuffer Candidate;
-			D3D11_BUFFER_DESC Description = {};
-			Description.ByteWidth = Capacity * Stride;
-			Description.Usage = D3D11_USAGE_DEFAULT;
-			Description.BindFlags = Writable ? D3D11_BIND_UNORDERED_ACCESS : D3D11_BIND_SHADER_RESOURCE;
-			Description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-			Description.StructureByteStride = Stride;
-			HRESULT Result = Context.Device->CreateBuffer(&Description, nullptr, &Candidate.Buffer);
-			if (SUCCEEDED(Result) && Writable)
+			Capacity += Growth;
+		    }
+		    if (Capacity > Maximum)
+			return false;
+		    StructuredBuffer Candidate;
+		    D3D11_BUFFER_DESC Description = {};
+		    Description.ByteWidth = Capacity * Stride;
+		    Description.Usage = D3D11_USAGE_DEFAULT;
+		    Description.BindFlags = Writable ? D3D11_BIND_UNORDERED_ACCESS : D3D11_BIND_SHADER_RESOURCE;
+		    Description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+		    Description.StructureByteStride = Stride;
+		    HRESULT Result = Context.Device->CreateBuffer(&Description, nullptr, &Candidate.Buffer);
+		    if (SUCCEEDED(Result) && Writable)
+		    {
+			D3D11_UNORDERED_ACCESS_VIEW_DESC View = {};
+			View.Format = DXGI_FORMAT_UNKNOWN;
+			View.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+			View.Buffer.NumElements = Capacity;
+			Result = Context.Device->CreateUnorderedAccessView(Candidate.Buffer, &View, &Candidate.Output);
+			if (SUCCEEDED(Result))
 			{
-				D3D11_UNORDERED_ACCESS_VIEW_DESC View = {};
-				View.Format = DXGI_FORMAT_UNKNOWN;
-				View.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-				View.Buffer.NumElements = Capacity;
-				Result = Context.Device->CreateUnorderedAccessView(Candidate.Buffer, &View, &Candidate.Output);
-				if (SUCCEEDED(Result))
-				{
-					Description = {};
-					Description.ByteWidth = Capacity * Stride;
-					Description.Usage = D3D11_USAGE_STAGING;
-					Description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-					Result = Context.Device->CreateBuffer(&Description, nullptr, &Candidate.Readback);
-				}
+			    Description = {};
+			    Description.ByteWidth = Capacity * Stride;
+			    Description.Usage = D3D11_USAGE_STAGING;
+			    Description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+			    Result = Context.Device->CreateBuffer(&Description, nullptr, &Candidate.Readback);
+			}
 			}
 			else if (SUCCEEDED(Result))
 			{
@@ -373,7 +404,11 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 				View.Buffer.NumElements = Capacity;
 				Result = Context.Device->CreateShaderResourceView(Candidate.Buffer, &View, &Candidate.Input);
 			}
-			if (FAILED(Result)) { Candidate.Release(); return false; }
+			if (FAILED(Result))
+			{
+			    Candidate.Release();
+			    return false;
+			}
 			Candidate.Capacity = Capacity;
 			Resource.Release();
 			Resource = Candidate;
@@ -395,9 +430,11 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 		{
 			Context.DeviceContext->CopyResource(Resource.Readback, Resource.Buffer);
 			D3D11_MAPPED_SUBRESOURCE Mapped = {};
-			if (FAILED(Context.DeviceContext->Map(Resource.Readback, 0, D3D11_MAP_READ, 0, &Mapped))) return false;
+			if (FAILED(Context.DeviceContext->Map(Resource.Readback, 0, D3D11_MAP_READ, 0, &Mapped)))
+			    return false;
 			const bool Valid = Mapped.pData != nullptr;
-			if (Valid) std::memcpy(Output, Mapped.pData, Bytes);
+			if (Valid)
+			    std::memcpy(Output, Mapped.pData, Bytes);
 			Context.DeviceContext->Unmap(Resource.Readback, 0);
 			return Valid;
 		}
@@ -406,8 +443,13 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 	void* CreatePBDComputeShaderContext()
 	{
 		ComputeContext* Context = new (std::nothrow) ComputeContext();
-		if (!Context) return nullptr;
-		if (!Initialize(*Context)) { delete Context; return nullptr; }
+		if (!Context)
+		    return nullptr;
+		if (!Initialize(*Context))
+		{
+		    delete Context;
+		    return nullptr;
+		}
 		return Context;
 	}
 
@@ -426,33 +468,31 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 		const uint32_t* LayerOffsets, uint32_t LayerCount,
 		const PBDBackendParameters& Parameters, PBDBackendStage Stage)
 	{
-		if (ContactCount == 0) return true;
-		if (!Opaque || !Bodies || !Contacts || !RowIndices || !LayerOffsets || BodyCount == 0 || LayerCount == 0
-			|| LayerCount > ContactCount || !std::isfinite(Parameters.DeltaTime) || Parameters.DeltaTime <= 0.0f
-			|| !std::isfinite(Parameters.Alpha) || Parameters.Alpha < 0.0f
-			|| !std::isfinite(Parameters.PenetrationSlop) || Parameters.PenetrationSlop < 0.0f
-			|| !std::isfinite(Parameters.MaxPositionCorrection) || Parameters.MaxPositionCorrection <= 0.0f
-			|| !std::isfinite(Parameters.MaxAngularCorrection) || Parameters.MaxAngularCorrection <= 0.0f
-			|| LayerOffsets[0] != 0 || LayerOffsets[LayerCount] != ContactCount
-			|| (uint32_t)Stage > (uint32_t)PBDBackendStage::Velocity) return false;
-		for (uint32_t Layer = 0; Layer < LayerCount; ++Layer)
-			if (LayerOffsets[Layer] >= LayerOffsets[Layer + 1] || LayerOffsets[Layer + 1] > ContactCount) return false;
-		for (uint32_t Row = 0; Row < ContactCount; ++Row)
-			if (RowIndices[Row] >= ContactCount || Contacts[Row].Bodies.x >= BodyCount || Contacts[Row].Bodies.y >= BodyCount) return false;
-		ComputeContext& Context = *static_cast<ComputeContext*>(Opaque);
-		std::lock_guard<std::mutex> Lock(Context.Mutex);
-		if (FAILED(Context.Device->GetDeviceRemovedReason())
-			|| !EnsureCapacity(Context, Context.Bodies, BodyCount, sizeof(PBDBackendBody), true)
-			|| !EnsureCapacity(Context, Context.Contacts, ContactCount, sizeof(PBDBackendContact), true)
-			|| !EnsureCapacity(Context, Context.Rows, ContactCount, sizeof(uint32_t), false)) return false;
-		try
-		{
-			// Upload complete capacity spans; some drivers access beyond partial upload boxes.
-			Context.HostBodies.resize(Context.Bodies.Capacity);
-			Context.HostContacts.resize(Context.Contacts.Capacity);
-			Context.HostRows.resize(Context.Rows.Capacity);
-		}
-		catch (const std::bad_alloc&) { return false; }
+	    if (ContactCount == 0)
+		return true;
+	    if (!Opaque || !Bodies || !Contacts || !RowIndices || !LayerOffsets || BodyCount == 0 || LayerCount == 0 || LayerCount > ContactCount || !std::isfinite(Parameters.DeltaTime) || Parameters.DeltaTime <= 0.0f || !std::isfinite(Parameters.Alpha) || Parameters.Alpha < 0.0f || !std::isfinite(Parameters.PenetrationSlop) || Parameters.PenetrationSlop < 0.0f || !std::isfinite(Parameters.MaxPositionCorrection) || Parameters.MaxPositionCorrection <= 0.0f || !std::isfinite(Parameters.MaxAngularCorrection) || Parameters.MaxAngularCorrection <= 0.0f || LayerOffsets[0] != 0 || LayerOffsets[LayerCount] != ContactCount || (uint32_t)Stage > (uint32_t)PBDBackendStage::Velocity)
+		return false;
+	    for (uint32_t Layer = 0; Layer < LayerCount; ++Layer)
+		if (LayerOffsets[Layer] >= LayerOffsets[Layer + 1] || LayerOffsets[Layer + 1] > ContactCount)
+		    return false;
+	    for (uint32_t Row = 0; Row < ContactCount; ++Row)
+		if (RowIndices[Row] >= ContactCount || Contacts[Row].Bodies.x >= BodyCount || Contacts[Row].Bodies.y >= BodyCount)
+		    return false;
+	    ComputeContext &Context = *static_cast<ComputeContext *>(Opaque);
+	    std::lock_guard<std::mutex> Lock(Context.Mutex);
+	    if (FAILED(Context.Device->GetDeviceRemovedReason()) || !EnsureCapacity(Context, Context.Bodies, BodyCount, sizeof(PBDBackendBody), true) || !EnsureCapacity(Context, Context.Contacts, ContactCount, sizeof(PBDBackendContact), true) || !EnsureCapacity(Context, Context.Rows, ContactCount, sizeof(uint32_t), false))
+		return false;
+	    try
+	    {
+		// Upload complete capacity spans; some drivers access beyond partial upload boxes.
+		Context.HostBodies.resize(Context.Bodies.Capacity);
+		Context.HostContacts.resize(Context.Contacts.Capacity);
+		Context.HostRows.resize(Context.Rows.Capacity);
+	    }
+	    catch (const std::bad_alloc &)
+	    {
+		return false;
+	    }
 		std::memcpy(Context.HostBodies.data(), Bodies, size_t(BodyCount) * sizeof(PBDBackendBody));
 		std::memcpy(Context.HostContacts.data(), Contacts, size_t(ContactCount) * sizeof(PBDBackendContact));
 		std::memcpy(Context.HostRows.data(), RowIndices, size_t(ContactCount) * sizeof(uint32_t));
@@ -493,7 +533,8 @@ void SolveContacts(uint3 Id : SV_DispatchThreadID)
 		if (!Success || !Readback(Context, Context.Bodies, Context.HostBodies.data(), size_t(BodyCount) * sizeof(PBDBackendBody))
 			|| !Readback(Context, Context.Contacts, Context.HostContacts.data(), size_t(ContactCount) * sizeof(PBDBackendContact))
 			|| FAILED(Context.Device->GetDeviceRemovedReason())
-			|| !ValidatePBDBackendOutput(Context.HostBodies.data(), BodyCount, Context.HostContacts.data(), ContactCount)) return false;
+			|| !ValidatePBDBackendOutput(Context.HostBodies.data(), BodyCount, Context.HostContacts.data(), ContactCount))
+			return false;
 		// Commit both record arrays only after every dispatch and readback has succeeded.
 		std::memcpy(Bodies, Context.HostBodies.data(), size_t(BodyCount) * sizeof(PBDBackendBody));
 		std::memcpy(Contacts, Context.HostContacts.data(), size_t(ContactCount) * sizeof(PBDBackendContact));

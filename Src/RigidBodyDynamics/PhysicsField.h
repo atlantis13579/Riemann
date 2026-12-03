@@ -8,6 +8,7 @@ namespace Riemann
 {
 	struct PhysicsFieldNode;
 	class PhysicsFieldSystem;
+	class PhysicsStateRecorder;
 	class PhysicsWorld;
 	class RigidBody;
 	enum class FieldFalloff { Linear, Smooth, Constant };
@@ -82,6 +83,7 @@ namespace Riemann
 		const PhysicsFieldStats& GetStats() const;
 	private:
 		friend class PhysicsWorld;
+		void CaptureState(PhysicsStateRecorder& state);
 		void BeginFrame();
 		void ApplyBoundary();
 		void ApplyForces();

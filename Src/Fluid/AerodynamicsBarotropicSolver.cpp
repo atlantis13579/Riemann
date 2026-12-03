@@ -196,18 +196,20 @@ namespace Riemann
 
 	void AerodynamicsBarotropicSolver::Reset()
 	{
-		if (!m_Initialized) return;
-		std::fill(m_GridDensity.begin(), m_GridDensity.end(), m_Settings.AmbientDensity);
-		std::fill(m_GridPressure.begin(), m_GridPressure.end(), m_Settings.AmbientPressure);
-		std::fill(m_GridVelocity.begin(), m_GridVelocity.end(), Vector3::Zero());
-		m_Particles.clear();
-		m_ParticleBuckets.clear();
-		m_ReferenceParticleBuckets.clear();
-		m_TimeRemainder = 0.0f; m_Time = 0;
-		if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
-		{
-			SeedAmbientParticles();
-		}
+	    if (!m_Initialized)
+		return;
+	    std::fill(m_GridDensity.begin(), m_GridDensity.end(), m_Settings.AmbientDensity);
+	    std::fill(m_GridPressure.begin(), m_GridPressure.end(), m_Settings.AmbientPressure);
+	    std::fill(m_GridVelocity.begin(), m_GridVelocity.end(), Vector3::Zero());
+	    m_Particles.clear();
+	    m_ParticleBuckets.clear();
+	    m_ReferenceParticleBuckets.clear();
+	    m_TimeRemainder = 0.0f;
+	    m_Time = 0;
+	    if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
+	    {
+		SeedAmbientParticles();
+	    }
 	}
 
 	bool AerodynamicsBarotropicSolver::SetMethod(FluidSimulationMethod Method, bool PreserveState)
@@ -217,7 +219,8 @@ namespace Riemann
 		{
 			return false;
 		}
-		if (Method == m_Settings.Method) return true;
+		if (Method == m_Settings.Method)
+		    return true;
 		if (PreserveState)
 		{
 			bool Converted = false;
@@ -230,7 +233,8 @@ namespace Riemann
 			{
 				return false;
 			}
-			if (!Converted) return false;
+			if (!Converted)
+			    return false;
 			m_Settings.Method = Method;
 			return true;
 		}
@@ -269,38 +273,37 @@ namespace Riemann
 	Vector3 AerodynamicsBarotropicSolver::GridFaceCenter(int X, int Y, int Z, int Component) const
 	{
 		Vector3 Position = GridCellCenter(X, Y, Z);
-		if (Component == 0) Position.x += 0.5f * m_CellSize.x;
-		if (Component == 1) Position.y += 0.5f * m_CellSize.y;
-		if (Component == 2) Position.z += 0.5f * m_CellSize.z;
+		if (Component == 0)
+		    Position.x += 0.5f * m_CellSize.x;
+		if (Component == 1)
+		    Position.y += 0.5f * m_CellSize.y;
+		if (Component == 2)
+		    Position.z += 0.5f * m_CellSize.z;
 		return Position;
 	}
 
 	float AerodynamicsBarotropicSolver::SampleGridScalar(const std::vector<float>& Field,
 		const Vector3& Position) const
 	{
-		if (Field.empty() || !IsFiniteVector(Position)) return 0.0f;
-		const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		const int X0 = ClampInt((int)std::floor(GridPosition.x), 0, m_Settings.Resolution.x - 1);
-		const int Y0 = ClampInt((int)std::floor(GridPosition.y), 0, m_Settings.Resolution.y - 1);
-		const int Z0 = ClampInt((int)std::floor(GridPosition.z), 0, m_Settings.Resolution.z - 1);
-		const int X1 = std::min(X0 + 1, m_Settings.Resolution.x - 1);
-		const int Y1 = std::min(Y0 + 1, m_Settings.Resolution.y - 1);
-		const int Z1 = std::min(Z0 + 1, m_Settings.Resolution.z - 1);
-		const float TX = ClampFloat(GridPosition.x - (float)X0, 0.0f, 1.0f);
-		const float TY = ClampFloat(GridPosition.y - (float)Y0, 0.0f, 1.0f);
-		const float TZ = ClampFloat(GridPosition.z - (float)Z0, 0.0f, 1.0f);
-		const float C00 = Field[(size_t)GridIndex(X0, Y0, Z0)] * (1.0f - TX)
-			+ Field[(size_t)GridIndex(X1, Y0, Z0)] * TX;
-		const float C10 = Field[(size_t)GridIndex(X0, Y1, Z0)] * (1.0f - TX)
-			+ Field[(size_t)GridIndex(X1, Y1, Z0)] * TX;
-		const float C01 = Field[(size_t)GridIndex(X0, Y0, Z1)] * (1.0f - TX)
-			+ Field[(size_t)GridIndex(X1, Y0, Z1)] * TX;
-		const float C11 = Field[(size_t)GridIndex(X0, Y1, Z1)] * (1.0f - TX)
-			+ Field[(size_t)GridIndex(X1, Y1, Z1)] * TX;
-		return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ)
-			+ (C01 * (1.0f - TY) + C11 * TY) * TZ;
+	    if (Field.empty() || !IsFiniteVector(Position))
+		return 0.0f;
+	    const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
+				       (Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
+				       (Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
+	    const int X0 = ClampInt((int)std::floor(GridPosition.x), 0, m_Settings.Resolution.x - 1);
+	    const int Y0 = ClampInt((int)std::floor(GridPosition.y), 0, m_Settings.Resolution.y - 1);
+	    const int Z0 = ClampInt((int)std::floor(GridPosition.z), 0, m_Settings.Resolution.z - 1);
+	    const int X1 = std::min(X0 + 1, m_Settings.Resolution.x - 1);
+	    const int Y1 = std::min(Y0 + 1, m_Settings.Resolution.y - 1);
+	    const int Z1 = std::min(Z0 + 1, m_Settings.Resolution.z - 1);
+	    const float TX = ClampFloat(GridPosition.x - (float)X0, 0.0f, 1.0f);
+	    const float TY = ClampFloat(GridPosition.y - (float)Y0, 0.0f, 1.0f);
+	    const float TZ = ClampFloat(GridPosition.z - (float)Z0, 0.0f, 1.0f);
+	    const float C00 = Field[(size_t)GridIndex(X0, Y0, Z0)] * (1.0f - TX) + Field[(size_t)GridIndex(X1, Y0, Z0)] * TX;
+	    const float C10 = Field[(size_t)GridIndex(X0, Y1, Z0)] * (1.0f - TX) + Field[(size_t)GridIndex(X1, Y1, Z0)] * TX;
+	    const float C01 = Field[(size_t)GridIndex(X0, Y0, Z1)] * (1.0f - TX) + Field[(size_t)GridIndex(X1, Y0, Z1)] * TX;
+	    const float C11 = Field[(size_t)GridIndex(X0, Y1, Z1)] * (1.0f - TX) + Field[(size_t)GridIndex(X1, Y1, Z1)] * TX;
+	    return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ) + (C01 * (1.0f - TY) + C11 * TY) * TZ;
 	}
 
 	float AerodynamicsBarotropicSolver::SampleGridVelocityComponent(const std::vector<Vector3>& Field,
@@ -309,25 +312,29 @@ namespace Riemann
 		const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
 			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
 			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		if (Component == 0) return SampleMACComponent<0>(Field.data(), m_Settings.Resolution, GridPosition);
-		if (Component == 1) return SampleMACComponent<1>(Field.data(), m_Settings.Resolution, GridPosition);
+		if (Component == 0)
+		    return SampleMACComponent<0>(Field.data(), m_Settings.Resolution, GridPosition);
+		if (Component == 1)
+		    return SampleMACComponent<1>(Field.data(), m_Settings.Resolution, GridPosition);
 		return SampleMACComponent<2>(Field.data(), m_Settings.Resolution, GridPosition);
 	}
 
 	Vector3 AerodynamicsBarotropicSolver::SampleGridVelocity(const std::vector<Vector3>& Field,
 		const Vector3& Position) const
 	{
-		if (Field.empty() || !IsFiniteVector(Position)) return Vector3::Zero();
-		const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		return SampleMACVelocity(Field.data(), m_Settings.Resolution, GridPosition);
+	    if (Field.empty() || !IsFiniteVector(Position))
+		return Vector3::Zero();
+	    const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
+				       (Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
+				       (Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
+	    return SampleMACVelocity(Field.data(), m_Settings.Resolution, GridPosition);
 	}
 
 	void AerodynamicsBarotropicSolver::SetDensityBox(const Vector3& Min, const Vector3& Max, float Density)
 	{
 		if (!m_Initialized || !IsFiniteVector(Min) || !IsFiniteVector(Max)
-			|| !std::isfinite(Density) || Density <= 0.0f || Density > 1.0e6f) return;
+			|| !std::isfinite(Density) || Density <= 0.0f || Density > 1.0e6f)
+			return;
 		const Vector3 ClippedMin = Min.Max(m_Settings.BoundsMin);
 		const Vector3 ClippedMax = Max.Min(m_Settings.BoundsMax);
 		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
@@ -362,7 +369,8 @@ namespace Riemann
 	void AerodynamicsBarotropicSolver::SetDensitySphere(const Vector3& Center, float Radius, float Density)
 	{
 		if (!m_Initialized || !IsFiniteVector(Center) || !std::isfinite(Radius)
-			|| !std::isfinite(Density) || Radius <= 0.0f || Density <= 0.0f || Density > 1.0e6f) return;
+			|| !std::isfinite(Density) || Radius <= 0.0f || Density <= 0.0f || Density > 1.0e6f)
+			return;
 		const float RadiusSquared = Radius * Radius;
 		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
 		{
@@ -387,20 +395,19 @@ namespace Riemann
 	void AerodynamicsBarotropicSolver::SetVelocityBox(const Vector3& Min, const Vector3& Max,
 		const Vector3& Velocity)
 	{
-		if (!m_Initialized || !IsFiniteVector(Min) || !IsFiniteVector(Max) || !IsFiniteVector(Velocity)) return;
-		const Vector3 ClippedMin = Min.Max(m_Settings.BoundsMin);
-		const Vector3 ClippedMax = Max.Min(m_Settings.BoundsMax);
-		if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
+	    if (!m_Initialized || !IsFiniteVector(Min) || !IsFiniteVector(Max) || !IsFiniteVector(Velocity))
+		return;
+	    const Vector3 ClippedMin = Min.Max(m_Settings.BoundsMin);
+	    const Vector3 ClippedMax = Max.Min(m_Settings.BoundsMax);
+	    if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
+	    {
+		for (AirParticle &Particle : m_Particles)
 		{
-			for (AirParticle& Particle : m_Particles)
-			{
-				if (Particle.Position.x >= ClippedMin.x && Particle.Position.x <= ClippedMax.x
-					&& Particle.Position.y >= ClippedMin.y && Particle.Position.y <= ClippedMax.y
-					&& Particle.Position.z >= ClippedMin.z && Particle.Position.z <= ClippedMax.z)
-					Particle.Velocity = Velocity;
-			}
-			return;
+		    if (Particle.Position.x >= ClippedMin.x && Particle.Position.x <= ClippedMax.x && Particle.Position.y >= ClippedMin.y && Particle.Position.y <= ClippedMax.y && Particle.Position.z >= ClippedMin.z && Particle.Position.z <= ClippedMax.z)
+			Particle.Velocity = Velocity;
 		}
+		return;
+	    }
 		std::vector<uint8_t> Selected(m_GridDensity.size(), 0);
 		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
 		for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
@@ -419,9 +426,12 @@ namespace Riemann
 			const int Index = GridIndex(X, Y, Z);
 			const bool Here = Selected[(size_t)Index] != 0;
 			Vector3& Face = m_GridVelocity[(size_t)Index];
-			if (Here || (X + 1 < m_Settings.Resolution.x && Selected[(size_t)GridIndex(X + 1, Y, Z)])) Face.x = Velocity.x;
-			if (Here || (Y + 1 < m_Settings.Resolution.y && Selected[(size_t)GridIndex(X, Y + 1, Z)])) Face.y = Velocity.y;
-			if (Here || (Z + 1 < m_Settings.Resolution.z && Selected[(size_t)GridIndex(X, Y, Z + 1)])) Face.z = Velocity.z;
+			if (Here || (X + 1 < m_Settings.Resolution.x && Selected[(size_t)GridIndex(X + 1, Y, Z)]))
+			    Face.x = Velocity.x;
+			if (Here || (Y + 1 < m_Settings.Resolution.y && Selected[(size_t)GridIndex(X, Y + 1, Z)]))
+			    Face.y = Velocity.y;
+			if (Here || (Z + 1 < m_Settings.Resolution.z && Selected[(size_t)GridIndex(X, Y, Z + 1)]))
+			    Face.z = Velocity.z;
 		}
 		EnforceEulerianBoundaries();
 	}
@@ -430,7 +440,8 @@ namespace Riemann
 		const Vector3& Impulse)
 	{
 		if (!m_Initialized || !IsFiniteVector(Position) || !IsFiniteVector(Impulse)
-			|| !std::isfinite(Radius) || Radius <= 0.0f) return false;
+			|| !std::isfinite(Radius) || Radius <= 0.0f)
+			return false;
 		const float RadiusSquared = Radius * Radius;
 		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
 		{
@@ -444,7 +455,8 @@ namespace Riemann
 				if ((GridCellCenter(X, Y, Z) - Position).SquareLength() <= RadiusSquared)
 					Mass += m_GridDensity[(size_t)Index] * CellVolume;
 			}
-			if (!(Mass > SmallValue)) return false;
+			if (!(Mass > SmallValue))
+			    return false;
 			const Vector3 DeltaVelocity = Impulse / Mass;
 			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
 			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
@@ -460,8 +472,10 @@ namespace Riemann
 
 		float Mass = 0.0f;
 		for (const AirParticle& Particle : m_Particles)
-			if ((Particle.Position - Position).SquareLength() <= RadiusSquared) Mass += Particle.Mass;
-		if (!(Mass > SmallValue)) return false;
+		    if ((Particle.Position - Position).SquareLength() <= RadiusSquared)
+			Mass += Particle.Mass;
+		if (!(Mass > SmallValue))
+		    return false;
 		const Vector3 DeltaVelocity = Impulse / Mass;
 		for (AirParticle& Particle : m_Particles)
 			if ((Particle.Position - Position).SquareLength() <= RadiusSquared)
@@ -471,20 +485,25 @@ namespace Riemann
 
 	void AerodynamicsBarotropicSolver::Step(float DeltaTime)
 	{
-		if (!m_Initialized || !(DeltaTime > 0.0f) || !std::isfinite(DeltaTime)) return;
-		m_TimeRemainder = std::min((double)std::numeric_limits<float>::max(),
-			m_TimeRemainder + (double)DeltaTime);
-		for (int Substep = 0; Substep < m_Settings.MaxSubsteps && m_TimeRemainder > 0.0; ++Substep)
-		{
-			const float StepLimit = ComputeStableTimeStep();
-			if (!(StepLimit > 0.0f) || !std::isfinite(StepLimit)) break;
-			const float TimeStep = (float)std::min(m_TimeRemainder, (double)StepLimit);
-			if (m_Settings.Method == FluidSimulationMethod::Eulerian) StepEulerian(TimeStep);
-			else StepLagrangian(TimeStep);
-			if (!m_Initialized) break;
-			m_TimeRemainder = std::max(0.0, m_TimeRemainder - (double)TimeStep);
-			m_Time += TimeStep;
-		}
+	    if (!m_Initialized || !(DeltaTime > 0.0f) || !std::isfinite(DeltaTime))
+		return;
+	    m_TimeRemainder = std::min((double)std::numeric_limits<float>::max(),
+				       m_TimeRemainder + (double)DeltaTime);
+	    for (int Substep = 0; Substep < m_Settings.MaxSubsteps && m_TimeRemainder > 0.0; ++Substep)
+	    {
+		const float StepLimit = ComputeStableTimeStep();
+		if (!(StepLimit > 0.0f) || !std::isfinite(StepLimit))
+		    break;
+		const float TimeStep = (float)std::min(m_TimeRemainder, (double)StepLimit);
+		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
+		    StepEulerian(TimeStep);
+		else
+		    StepLagrangian(TimeStep);
+		if (!m_Initialized)
+		    break;
+		m_TimeRemainder = std::max(0.0, m_TimeRemainder - (double)TimeStep);
+		m_Time += TimeStep;
+	    }
 	}
 
 	float AerodynamicsBarotropicSolver::ComputeStableTimeStep() const
@@ -495,7 +514,8 @@ namespace Riemann
 		{
 			for (const Vector3& Velocity : m_GridVelocity)
 				MaxSpeedSquared = std::max(MaxSpeedSquared, Velocity.SquareLength());
-			for (float Density : m_GridDensity) MaxDensity = std::max(MaxDensity, Density);
+			for (float Density : m_GridDensity)
+			    MaxDensity = std::max(MaxDensity, Density);
 		}
 		else
 		{
@@ -536,7 +556,8 @@ namespace Riemann
 		AdvectEulerianVelocity(DeltaTime, OldVelocity);
 		UpdateEulerianPressure();
 		ApplyEulerianPressureAndForces(DeltaTime);
-		if (!m_Initialized) return;
+		if (!m_Initialized)
+		    return;
 		EnforceEulerianBoundaries();
 	}
 
@@ -544,30 +565,40 @@ namespace Riemann
 		const std::vector<float>& OldDensity, const std::vector<Vector3>& OldVelocity)
 	{
 		m_GridDensity = OldDensity;
-		auto TransferFace = [&](int Left, int Right, float Velocity, float Spacing)
+		struct TransferFaceCallable
 		{
-			if (Velocity == 0.0f) return;
-			const int Source = Velocity > 0.0f ? Left : Right;
-			const int Destination = Velocity > 0.0f ? Right : Left;
-			const double Desired = std::fabs((double)Velocity) * (double)DeltaTime
-				* (double)OldDensity[(size_t)Source] / (double)Spacing;
-			const float Amount = (float)std::min(Desired,
-				(double)std::max(0.0f, m_GridDensity[(size_t)Source]));
-			m_GridDensity[(size_t)Source] -= Amount;
-			m_GridDensity[(size_t)Destination] += Amount;
+			AerodynamicsBarotropicSolver* capturedOwner;
+			float& DeltaTime;
+			const std::vector<float>& OldDensity;
+
+			void operator()(int Left, int Right, float Velocity, float Spacing) const
+			{
+			    if (Velocity == 0.0f)
+				return;
+			    const int Source = Velocity > 0.0f ? Left : Right;
+			    const int Destination = Velocity > 0.0f ? Right : Left;
+			    const double Desired = std::fabs((double)Velocity) * (double)DeltaTime * (double)OldDensity[(size_t)Source] / (double)Spacing;
+			    const float Amount = (float)std::min(Desired,
+								 (double)std::max(0.0f, capturedOwner->m_GridDensity[(size_t)Source]));
+			    capturedOwner->m_GridDensity[(size_t)Source] -= Amount;
+			    capturedOwner->m_GridDensity[(size_t)Destination] += Amount;
+			}
 		};
+		TransferFaceCallable TransferFace{this, DeltaTime, OldDensity};
 		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
 		for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
 		{
 			for (int X = m_Settings.Resolution.x - 2; X >= 0; --X)
 			{
 				const int I = GridIndex(X, Y, Z); const float V = OldVelocity[(size_t)I].x;
-				if (V > 0.0f) TransferFace(I, GridIndex(X + 1, Y, Z), V, m_CellSize.x);
+				if (V > 0.0f)
+				    TransferFace(I, GridIndex(X + 1, Y, Z), V, m_CellSize.x);
 			}
 			for (int X = 0; X + 1 < m_Settings.Resolution.x; ++X)
 			{
 				const int I = GridIndex(X, Y, Z); const float V = OldVelocity[(size_t)I].x;
-				if (V < 0.0f) TransferFace(I, GridIndex(X + 1, Y, Z), V, m_CellSize.x);
+				if (V < 0.0f)
+				    TransferFace(I, GridIndex(X + 1, Y, Z), V, m_CellSize.x);
 			}
 		}
 		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
@@ -576,12 +607,14 @@ namespace Riemann
 			for (int Y = m_Settings.Resolution.y - 2; Y >= 0; --Y)
 			{
 				const int I = GridIndex(X, Y, Z); const float V = OldVelocity[(size_t)I].y;
-				if (V > 0.0f) TransferFace(I, GridIndex(X, Y + 1, Z), V, m_CellSize.y);
+				if (V > 0.0f)
+				    TransferFace(I, GridIndex(X, Y + 1, Z), V, m_CellSize.y);
 			}
 			for (int Y = 0; Y + 1 < m_Settings.Resolution.y; ++Y)
 			{
 				const int I = GridIndex(X, Y, Z); const float V = OldVelocity[(size_t)I].y;
-				if (V < 0.0f) TransferFace(I, GridIndex(X, Y + 1, Z), V, m_CellSize.y);
+				if (V < 0.0f)
+				    TransferFace(I, GridIndex(X, Y + 1, Z), V, m_CellSize.y);
 			}
 		}
 		for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
@@ -590,12 +623,14 @@ namespace Riemann
 			for (int Z = m_Settings.Resolution.z - 2; Z >= 0; --Z)
 			{
 				const int I = GridIndex(X, Y, Z); const float V = OldVelocity[(size_t)I].z;
-				if (V > 0.0f) TransferFace(I, GridIndex(X, Y, Z + 1), V, m_CellSize.z);
+				if (V > 0.0f)
+				    TransferFace(I, GridIndex(X, Y, Z + 1), V, m_CellSize.z);
 			}
 			for (int Z = 0; Z + 1 < m_Settings.Resolution.z; ++Z)
 			{
 				const int I = GridIndex(X, Y, Z); const float V = OldVelocity[(size_t)I].z;
-				if (V < 0.0f) TransferFace(I, GridIndex(X, Y, Z + 1), V, m_CellSize.z);
+				if (V < 0.0f)
+				    TransferFace(I, GridIndex(X, Y, Z + 1), V, m_CellSize.z);
 			}
 		}
 	}
@@ -621,9 +656,12 @@ namespace Riemann
 				Source.y = ClampFloat(Source.y, m_Settings.BoundsMin.y, m_Settings.BoundsMax.y);
 				Source.z = ClampFloat(Source.z, m_Settings.BoundsMin.z, m_Settings.BoundsMax.z);
 				const float Sampled = SampleGridVelocityComponent(OldVelocity, Source, Component);
-				if (Component == 0) Value.x = Sampled;
-				if (Component == 1) Value.y = Sampled;
-				if (Component == 2) Value.z = Sampled;
+				if (Component == 0)
+				    Value.x = Sampled;
+				if (Component == 1)
+				    Value.y = Sampled;
+				if (Component == 2)
+				    Value.z = Sampled;
 			}
 		});
 		m_GridVelocity.swap(Advected);
@@ -664,7 +702,11 @@ namespace Riemann
 					|| (Component == 1 && Y + 1 == m_Settings.Resolution.y)
 					|| (Component == 2 && Z + 1 == m_Settings.Resolution.z);
 				float* Value = Component == 0 ? &FaceVelocity.x : (Component == 1 ? &FaceVelocity.y : &FaceVelocity.z);
-				if (Boundary) { *Value = 0.0f; continue; }
+				if (Boundary)
+				{
+				    *Value = 0.0f;
+				    continue;
+				}
 				const int Neighbor = Component == 0 ? GridIndex(X + 1, Y, Z)
 					: (Component == 1 ? GridIndex(X, Y + 1, Z) : GridIndex(X, Y, Z + 1));
 				const float Spacing = Component == 0 ? m_CellSize.x : (Component == 1 ? m_CellSize.y : m_CellSize.z);
@@ -685,7 +727,8 @@ namespace Riemann
 					for (int N = 0; N < 6; ++N)
 					{
 						const int NX = X + Offset[N][0], NY = Y + Offset[N][1], NZ = Z + Offset[N][2];
-						if (!IsGridCoordinateValid(NX, NY, NZ)) continue;
+						if (!IsGridCoordinateValid(NX, NY, NZ))
+						    continue;
 						const float H = N < 2 ? m_CellSize.x : (N < 4 ? m_CellSize.y : m_CellSize.z);
 						const float InvH2 = 1.0f / (H * H);
 						const Vector3& Other = OldVelocity[(size_t)GridIndex(NX, NY, NZ)];
@@ -712,8 +755,13 @@ namespace Riemann
 			m_GridVelocity.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
 			&m_BackendResult))
 		{
-			if (m_Settings.AllowBackendFallback) m_GridVelocity.swap(NewVelocity);
-			else { m_Initialized = false; return; }
+		    if (m_Settings.AllowBackendFallback)
+			m_GridVelocity.swap(NewVelocity);
+		    else
+		    {
+			m_Initialized = false;
+			return;
+		    }
 		}
 	}
 
@@ -724,9 +772,12 @@ namespace Riemann
 		for (int X = 0; X < m_Settings.Resolution.x; ++X)
 		{
 			Vector3& Velocity = m_GridVelocity[(size_t)GridIndex(X, Y, Z)];
-			if (X + 1 == m_Settings.Resolution.x) Velocity.x = 0.0f;
-			if (Y + 1 == m_Settings.Resolution.y) Velocity.y = 0.0f;
-			if (Z + 1 == m_Settings.Resolution.z) Velocity.z = 0.0f;
+			if (X + 1 == m_Settings.Resolution.x)
+			    Velocity.x = 0.0f;
+			if (Y + 1 == m_Settings.Resolution.y)
+			    Velocity.y = 0.0f;
+			if (Z + 1 == m_Settings.Resolution.z)
+			    Velocity.z = 0.0f;
 		}
 	}
 
@@ -740,7 +791,8 @@ namespace Riemann
 			(size_t)std::floor((double)Extent.y / (double)m_Settings.ParticleSpacing));
 		const size_t CountZ = std::max((size_t)1,
 			(size_t)std::floor((double)Extent.z / (double)m_Settings.ParticleSpacing));
-		if (CountX > MaxParticleCount / CountY || CountX * CountY > MaxParticleCount / CountZ) return;
+		if (CountX > MaxParticleCount / CountY || CountX * CountY > MaxParticleCount / CountZ)
+		    return;
 		const Vector3 Spacing(Extent.x / (float)CountX, Extent.y / (float)CountY, Extent.z / (float)CountZ);
 		m_Particles.reserve(CountX * CountY * CountZ);
 		const float Mass = m_Settings.AmbientDensity * Spacing.x * Spacing.y * Spacing.z;
@@ -819,8 +871,9 @@ namespace Riemann
 		for (int DX = -1; DX <= 1; ++DX)
 		{
 			const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-			auto It = m_ReferenceParticleBuckets.Find(Key);
-			if (It == nullptr) continue;
+			const Riemann::ParticleBucketGrid::Bucket * It = m_ReferenceParticleBuckets.Find(Key);
+			if (It == nullptr)
+			    continue;
 			for (int NeighborIndex : It->Indices)
 			{
 				const AirParticle& Neighbor = m_Particles[(size_t)NeighborIndex];
@@ -855,8 +908,9 @@ namespace Riemann
 			for (int DX = -1; DX <= 1; ++DX)
 			{
 				const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-				auto It = m_ParticleBuckets.Find(Key);
-				if (It == nullptr) continue;
+				const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+				if (It == nullptr)
+				    continue;
 				for (int NeighborIndex : It->Indices)
 				{
 					const AirParticle& Neighbor = m_Particles[(size_t)NeighborIndex];
@@ -893,32 +947,34 @@ namespace Riemann
 			for (int DX = -1; DX <= 1; ++DX)
 			{
 				const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-				auto It = m_ParticleBuckets.Find(Key);
-				if (It == nullptr) continue;
+				const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+				if (It == nullptr)
+				    continue;
 				for (int NeighborIndex : It->Indices)
 				{
-					if (NeighborIndex == (int)ParticleIndex) continue;
-					const AirParticle& Neighbor = m_Particles[(size_t)NeighborIndex];
-					const Vector3 Difference = Particle.Position - Neighbor.Position;
-					const float DistanceSquared = Difference.SquareLength();
-					if (DistanceSquared >= H * H) continue;
-					const float Distance = std::sqrt(DistanceSquared);
-					if (!(Distance > SmallValue && Distance < H)) continue;
-					const float KernelDistance = H - Distance;
-					const Vector3 Gradient = Difference * (Spiky * KernelDistance * KernelDistance / Distance);
-					const float PressureA = std::max(Particle.Pressure - m_Settings.AmbientPressure, MinGauge);
-					const float PressureB = std::max(Neighbor.Pressure - m_Settings.AmbientPressure, MinGauge);
-					float ArtificialPressure = 0.0f;
-					const Vector3 RelativeVelocity = Particle.Velocity - Neighbor.Velocity;
-					const float ApproachingSpeed = RelativeVelocity.Dot(Difference);
-					if (ApproachingSpeed < 0.0f && m_Settings.ArtificialViscosity > 0.0f)
-					{
-						const float Mu = H * ApproachingSpeed
-							/ (Difference.SquareLength() + 0.01f * H * H);
-						const float AverageDensity = 0.5f * (Particle.Density + Neighbor.Density);
-						ArtificialPressure = (-m_Settings.ArtificialViscosity * m_Settings.SpeedOfSound * Mu
-							+ 2.0f * m_Settings.ArtificialViscosity * Mu * Mu) / AverageDensity;
-					}
+				    if (NeighborIndex == (int)ParticleIndex)
+					continue;
+				    const AirParticle &Neighbor = m_Particles[(size_t)NeighborIndex];
+				    const Vector3 Difference = Particle.Position - Neighbor.Position;
+				    const float DistanceSquared = Difference.SquareLength();
+				    if (DistanceSquared >= H * H)
+					continue;
+				    const float Distance = std::sqrt(DistanceSquared);
+				    if (!(Distance > SmallValue && Distance < H))
+					continue;
+				    const float KernelDistance = H - Distance;
+				    const Vector3 Gradient = Difference * (Spiky * KernelDistance * KernelDistance / Distance);
+				    const float PressureA = std::max(Particle.Pressure - m_Settings.AmbientPressure, MinGauge);
+				    const float PressureB = std::max(Neighbor.Pressure - m_Settings.AmbientPressure, MinGauge);
+				    float ArtificialPressure = 0.0f;
+				    const Vector3 RelativeVelocity = Particle.Velocity - Neighbor.Velocity;
+				    const float ApproachingSpeed = RelativeVelocity.Dot(Difference);
+				    if (ApproachingSpeed < 0.0f && m_Settings.ArtificialViscosity > 0.0f)
+				    {
+					const float Mu = H * ApproachingSpeed / (Difference.SquareLength() + 0.01f * H * H);
+					const float AverageDensity = 0.5f * (Particle.Density + Neighbor.Density);
+					ArtificialPressure = (-m_Settings.ArtificialViscosity * m_Settings.SpeedOfSound * Mu + 2.0f * m_Settings.ArtificialViscosity * Mu * Mu) / AverageDensity;
+				    }
 					const float PressureScale = Neighbor.Mass * (PressureA / (Particle.Density * Particle.Density)
 						+ PressureB / (Neighbor.Density * Neighbor.Density) + ArtificialPressure);
 					Acceleration -= Gradient * PressureScale;
@@ -936,35 +992,70 @@ namespace Riemann
 		const float Radius = 0.5f * m_Settings.ParticleSpacing;
 		const Vector3 Min = m_Settings.BoundsMin + Vector3(Radius);
 		const Vector3 Max = m_Settings.BoundsMax - Vector3(Radius);
-		if (Particle.Position.x < Min.x) { Particle.Position.x = Min.x; if (Particle.Velocity.x < 0.0f) Particle.Velocity.x *= -m_Settings.BoundaryRestitution; }
-		if (Particle.Position.x > Max.x) { Particle.Position.x = Max.x; if (Particle.Velocity.x > 0.0f) Particle.Velocity.x *= -m_Settings.BoundaryRestitution; }
-		if (Particle.Position.y < Min.y) { Particle.Position.y = Min.y; if (Particle.Velocity.y < 0.0f) Particle.Velocity.y *= -m_Settings.BoundaryRestitution; }
-		if (Particle.Position.y > Max.y) { Particle.Position.y = Max.y; if (Particle.Velocity.y > 0.0f) Particle.Velocity.y *= -m_Settings.BoundaryRestitution; }
-		if (Particle.Position.z < Min.z) { Particle.Position.z = Min.z; if (Particle.Velocity.z < 0.0f) Particle.Velocity.z *= -m_Settings.BoundaryRestitution; }
-		if (Particle.Position.z > Max.z) { Particle.Position.z = Max.z; if (Particle.Velocity.z > 0.0f) Particle.Velocity.z *= -m_Settings.BoundaryRestitution; }
+		if (Particle.Position.x < Min.x)
+		{
+		    Particle.Position.x = Min.x;
+		    if (Particle.Velocity.x < 0.0f)
+			Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
+		}
+		if (Particle.Position.x > Max.x)
+		{
+		    Particle.Position.x = Max.x;
+		    if (Particle.Velocity.x > 0.0f)
+			Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
+		}
+		if (Particle.Position.y < Min.y)
+		{
+		    Particle.Position.y = Min.y;
+		    if (Particle.Velocity.y < 0.0f)
+			Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
+		}
+		if (Particle.Position.y > Max.y)
+		{
+		    Particle.Position.y = Max.y;
+		    if (Particle.Velocity.y > 0.0f)
+			Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
+		}
+		if (Particle.Position.z < Min.z)
+		{
+		    Particle.Position.z = Min.z;
+		    if (Particle.Velocity.z < 0.0f)
+			Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
+		}
+		if (Particle.Position.z > Max.z)
+		{
+		    Particle.Position.z = Max.z;
+		    if (Particle.Velocity.z > 0.0f)
+			Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
+		}
 	}
 
 	void AerodynamicsBarotropicSolver::StepLagrangian(float DeltaTime)
 	{
-		if (m_Particles.empty()) return;
-		// Positions and densities are synchronized at the end of the previous step.
-		ComputeParticleAccelerations();
-		m_VelocityScratch.resize(m_Particles.size());
-		m_VelocityDelta.resize(m_Particles.size());
-		m_VelocityOutput.resize(m_Particles.size());
-		std::vector<Vector3>& Velocity = m_VelocityScratch;
-		std::vector<Vector3>& Delta = m_VelocityDelta;
-		std::vector<Vector3>& Integrated = m_VelocityOutput;
-		for (size_t Index = 0; Index < m_Particles.size(); ++Index)
-		{
-			Velocity[Index] = m_Particles[Index].Velocity;
-			Delta[Index] = m_Particles[Index].Acceleration * DeltaTime;
-		}
+	    if (m_Particles.empty())
+		return;
+	    // Positions and densities are synchronized at the end of the previous step.
+	    ComputeParticleAccelerations();
+	    m_VelocityScratch.resize(m_Particles.size());
+	    m_VelocityDelta.resize(m_Particles.size());
+	    m_VelocityOutput.resize(m_Particles.size());
+	    std::vector<Vector3> &Velocity = m_VelocityScratch;
+	    std::vector<Vector3> &Delta = m_VelocityDelta;
+	    std::vector<Vector3> &Integrated = m_VelocityOutput;
+	    for (size_t Index = 0; Index < m_Particles.size(); ++Index)
+	    {
+		Velocity[Index] = m_Particles[Index].Velocity;
+		Delta[Index] = m_Particles[Index].Acceleration * DeltaTime;
+	    }
 		if (!ApplyFluidVelocityDelta(Velocity.data(), Delta.data(), Velocity.size(),
 			Integrated.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
 			&m_BackendResult))
 		{
-			if (!m_Settings.AllowBackendFallback) { m_Initialized = false; return; }
+		    if (!m_Settings.AllowBackendFallback)
+		    {
+			m_Initialized = false;
+			return;
+		    }
 			for (size_t Index = 0; Index < Integrated.size(); ++Index)
 				Integrated[Index] = Velocity[Index] + Delta[Index];
 		}
@@ -991,8 +1082,9 @@ namespace Riemann
 		for (int DX = -1; DX <= 1; ++DX)
 		{
 			const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-			auto It = m_ParticleBuckets.Find(Key);
-			if (It == nullptr) continue;
+			const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+			if (It == nullptr)
+			    continue;
 			for (int ParticleIndex : It->Indices)
 			{
 				const AirParticle& Particle = m_Particles[(size_t)ParticleIndex];
@@ -1021,8 +1113,9 @@ namespace Riemann
 		for (int DX = -1; DX <= 1; ++DX)
 		{
 			const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-			auto It = m_ParticleBuckets.Find(Key);
-			if (It == nullptr) continue;
+			const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+			if (It == nullptr)
+			    continue;
 			for (int ParticleIndex : It->Indices)
 			{
 				const AirParticle& Particle = m_Particles[(size_t)ParticleIndex];
@@ -1056,7 +1149,8 @@ namespace Riemann
 		if (!m_Initialized || !IsFiniteVector(Position)
 			|| Position.x < m_Settings.BoundsMin.x || Position.x > m_Settings.BoundsMax.x
 			|| Position.y < m_Settings.BoundsMin.y || Position.y > m_Settings.BoundsMax.y
-			|| Position.z < m_Settings.BoundsMin.z || Position.z > m_Settings.BoundsMax.z) return Result;
+			|| Position.z < m_Settings.BoundsMin.z || Position.z > m_Settings.BoundsMax.z)
+			return Result;
 		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
 		{
 			Result.Density = SampleGridScalar(m_GridDensity, Position);
@@ -1092,24 +1186,33 @@ namespace Riemann
 
 	float AerodynamicsBarotropicSolver::GetTotalMass() const
 	{
-		if (!m_Initialized) return 0.0f;
-		if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
-		{
-			float Mass = 0.0f; for (const AirParticle& Particle : m_Particles) Mass += Particle.Mass; return Mass;
-		}
+	    if (!m_Initialized)
+		return 0.0f;
+	    if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
+	    {
+		float Mass = 0.0f;
+		for (const AirParticle &Particle : m_Particles)
+		    Mass += Particle.Mass;
+		return Mass;
+	    }
 		const float Volume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
-		float Mass = 0.0f; for (float Density : m_GridDensity) Mass += Density * Volume; return Mass;
+		float Mass = 0.0f;
+		for (float Density : m_GridDensity)
+		    Mass += Density * Volume;
+		return Mass;
 	}
 
 	Vector3 AerodynamicsBarotropicSolver::GetTotalMomentum() const
 	{
-		if (!m_Initialized) return Vector3::Zero();
-		Vector3 Momentum = Vector3::Zero();
-		if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
-		{
-			for (const AirParticle& Particle : m_Particles) Momentum += Particle.Velocity * Particle.Mass;
-			return Momentum;
-		}
+	    if (!m_Initialized)
+		return Vector3::Zero();
+	    Vector3 Momentum = Vector3::Zero();
+	    if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
+	    {
+		for (const AirParticle &Particle : m_Particles)
+		    Momentum += Particle.Velocity * Particle.Mass;
+		return Momentum;
+	    }
 		const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
 		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
 		for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
@@ -1124,12 +1227,13 @@ namespace Riemann
 
 	bool AerodynamicsBarotropicSolver::BuildDensityField(std::vector<float>* DensityField) const
 	{
-		if (!m_Initialized || DensityField == nullptr) return false;
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
-		{
-			*DensityField = m_GridDensity;
-			return true;
-		}
+	    if (!m_Initialized || DensityField == nullptr)
+		return false;
+	    if (m_Settings.Method == FluidSimulationMethod::Eulerian)
+	    {
+		*DensityField = m_GridDensity;
+		return true;
+	    }
 
 		DensityField->assign(m_GridDensity.size(), m_Settings.AmbientDensity);
 		FluidParallelFor((int)m_GridDensity.size(), [&](int Index)
@@ -1146,10 +1250,12 @@ namespace Riemann
 
 	bool AerodynamicsBarotropicSolver::ConvertEulerianToLagrangian()
 	{
-		if (m_GridDensity.size() > MaxParticleCount) return false;
-		m_Particles.clear(); m_Particles.reserve(m_GridDensity.size());
-		const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
+	    if (m_GridDensity.size() > MaxParticleCount)
+		return false;
+	    m_Particles.clear();
+	    m_Particles.reserve(m_GridDensity.size());
+	    const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
+	    for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
 		for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
 		for (int X = 0; X < m_Settings.Resolution.x; ++X)
 		{
@@ -1208,19 +1314,22 @@ namespace Riemann
 			{
 				const int N = GridIndex(X + 1, Y, Z);
 				const float Weight = Mass[(size_t)I] + Mass[(size_t)N];
-				if (Weight > 0.0f) Face.x = (Momentum[(size_t)I].x + Momentum[(size_t)N].x) / Weight;
+				if (Weight > 0.0f)
+				    Face.x = (Momentum[(size_t)I].x + Momentum[(size_t)N].x) / Weight;
 			}
 			if (Y + 1 < m_Settings.Resolution.y)
 			{
 				const int N = GridIndex(X, Y + 1, Z);
 				const float Weight = Mass[(size_t)I] + Mass[(size_t)N];
-				if (Weight > 0.0f) Face.y = (Momentum[(size_t)I].y + Momentum[(size_t)N].y) / Weight;
+				if (Weight > 0.0f)
+				    Face.y = (Momentum[(size_t)I].y + Momentum[(size_t)N].y) / Weight;
 			}
 			if (Z + 1 < m_Settings.Resolution.z)
 			{
 				const int N = GridIndex(X, Y, Z + 1);
 				const float Weight = Mass[(size_t)I] + Mass[(size_t)N];
-				if (Weight > 0.0f) Face.z = (Momentum[(size_t)I].z + Momentum[(size_t)N].z) / Weight;
+				if (Weight > 0.0f)
+				    Face.z = (Momentum[(size_t)I].z + Momentum[(size_t)N].z) / Weight;
 			}
 		}
 		UpdateEulerianPressure(); EnforceEulerianBoundaries(); return true;

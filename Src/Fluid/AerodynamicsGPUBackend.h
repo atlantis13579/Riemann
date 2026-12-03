@@ -6,6 +6,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	struct AerodynamicsSimulationSettings;
 	struct AerodynamicsGridRegion { Vector3i Min, Max; };
 	// K maps pressure impulses to mass-scaled surface velocity. The pressure
@@ -34,12 +35,14 @@ namespace Riemann
 			const std::vector<unsigned char>& Solid);
 		static std::unique_ptr<AerodynamicsGPUBackend> CreateCUDA(const AerodynamicsSimulationSettings& Settings,
 			const std::vector<unsigned char>& Solid);
+		virtual void CaptureState(PhysicsStateRecorder& state) = 0;
 		virtual void Reset() = 0;
 		virtual bool UpdateObstacles(const std::vector<unsigned char>& Solid, const std::vector<Vector3>& Velocity, const AerodynamicsGridRegion* Region = nullptr) = 0;
 		virtual void Step(float Dt, float Time, bool Transport = true, bool ProjectPressure = true) = 0;
 		virtual void TransportScalars() = 0;
 		virtual void ApplyImpulse(const Vector3& Position, float Radius, const Vector3& Change) = 0;
-		virtual bool Readback(std::vector<float>& Density, std::vector<float>& Temperature) = 0;
+		virtual bool Readback(std::vector<float>& Density, std::vector<float>& Temperature,
+			std::vector<float>& Fuel, std::vector<float>& BurnRate) = 0;
 		virtual bool ReadVelocity(std::vector<Vector3>& Velocity) const = 0;
 		virtual bool ReadPressure(std::vector<float>& Pressure) const = 0;
 		virtual bool ProjectSurfaceMass(const AerodynamicsPressureSystem& System, std::vector<float>& Response) = 0;

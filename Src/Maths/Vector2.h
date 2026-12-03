@@ -5,7 +5,7 @@
 #undef max
 #undef min 
 
-#include <math.h>
+#include <cmath>
 #include <algorithm>
 #include <limits>
 
@@ -87,7 +87,7 @@ namespace Maths
 
 		inline T	Length() const
 		{
-			return (T)sqrtf(x * x + y * y);
+			return static_cast<T>(std::sqrt(x * x + y * y));
 		}
 
 		inline T	SquareLength() const

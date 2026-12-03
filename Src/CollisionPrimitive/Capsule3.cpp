@@ -53,7 +53,7 @@ namespace Riemann
 			else
 			{
 				float time;
-				const bool hit = delta < 1e-4;
+				const bool hit = delta < 1e-4f;
 				if (hit)
 				{
 					time = (a == 0) ? 0 : (-b / a);
@@ -828,12 +828,12 @@ static bool SweepCapsuleTriangleTOI(const Capsule3& capsule, const Vector3& dire
 	return true;
 }
 
-static void TestCapsuleTriangleForBestSweep(const Capsule3& capsule, const Vector3& direction, const Vector3& unitDir, const Vector3& A, const Vector3& B, const Vector3& C, float& bestDistance, float& bestAlignment, Vector3 bestTri[3], bool& hit)
+static bool TestCapsuleTriangleForBestSweep(const Capsule3& capsule, const Vector3& direction, const Vector3& unitDir, const Vector3& A, const Vector3& B, const Vector3& C, float& bestDistance, float& bestAlignment, Vector3 bestTri[3], bool& hit)
 {
 	float currentDistance;
 	if (!SweepCapsuleTriangleTOI(capsule, direction, A, B, C, bestDistance, currentDistance))
 	{
-		return;
+		return false;
 	}
 
 	Vector3 triNormal = (B - A).Cross(C - A);
@@ -851,7 +851,9 @@ static void TestCapsuleTriangleForBestSweep(const Capsule3& capsule, const Vecto
 		bestTri[1] = B;
 		bestTri[2] = C;
 		hit = true;
+		return true;
 	}
+	return false;
 }
 
 struct CapsuleMeshSweepContext
@@ -862,13 +864,15 @@ struct CapsuleMeshSweepContext
 	float BestAlignment;
 	Vector3 BestTriangle[3];
 	bool Hit;
+	uint32_t FaceIndex;
 };
 
-static void TestCapsuleMeshSweepTriangle(void* Context, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
+static void TestCapsuleMeshSweepTriangle(void* Context, uint32_t TriangleIndex, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
 {
 	CapsuleMeshSweepContext* Sweep = static_cast<CapsuleMeshSweepContext*>(Context);
-	TestCapsuleTriangleForBestSweep(*Sweep->Shape, *Sweep->Direction, Sweep->UnitDirection,
-		A, B, C, BestDistance, Sweep->BestAlignment, Sweep->BestTriangle, Sweep->Hit);
+	if (TestCapsuleTriangleForBestSweep(*Sweep->Shape, *Sweep->Direction, Sweep->UnitDirection,
+		A, B, C, BestDistance, Sweep->BestAlignment, Sweep->BestTriangle, Sweep->Hit))
+		Sweep->FaceIndex = TriangleIndex;
 }
 
 bool Capsule3::SweepTriangle(const Vector3& Direction, const Vector3 &A, const Vector3 &B, const Vector3 &C, Vector3* p, Vector3* n, float* t) const
@@ -883,7 +887,7 @@ bool Capsule3::SweepTriangle(const Vector3& Direction, const Vector3 &A, const V
 	return true;
 }
 
-bool Capsule3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t) const
+bool Capsule3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (hf == nullptr || hf->Cells == nullptr || hf->nX < 2 || hf->nZ < 2 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -945,7 +949,8 @@ bool Capsule3::SweepHeightField(const Vector3& Direction, const HeightField3* hf
 			const int numTriVerts = hf->GetCellTriangle(i, j, tris);
 			for (int k = 0; k < numTriVerts; k += 3)
 			{
-				TestCapsuleTriangleForBestSweep(*this, Direction, unitDir, tris[k], tris[k + 1], tris[k + 2], bestDistance, bestAlignment, bestTri, hit);
+				if (TestCapsuleTriangleForBestSweep(*this, Direction, unitDir, tris[k], tris[k + 1], tris[k + 2], bestDistance, bestAlignment, bestTri, hit) && FaceIndex)
+					*FaceIndex = hf->GetTriangleFaceIndex(i, j, k / 3);
 			}
 		}
 	}
@@ -959,7 +964,7 @@ bool Capsule3::SweepHeightField(const Vector3& Direction, const HeightField3* hf
 	return true;
 }
 
-bool Capsule3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t) const
+bool Capsule3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (trimesh == nullptr || trimesh->NumTriangles == 0 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -982,6 +987,8 @@ bool Capsule3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* t
 	{
 		return false;
 	}
+	if (FaceIndex)
+		*FaceIndex = Context.FaceIndex;
 
 	ComputeCapsuleTriangleSweepResult(*this, Direction, bestDistance,
 		Context.BestTriangle[0], Context.BestTriangle[1], Context.BestTriangle[2], p, n, t);
@@ -1027,7 +1034,13 @@ void Capsule3::GetMesh(std::vector<Vector3>& Vertices, std::vector<uint16_t>& In
 
 	GetVertices(stackCount, sliceCount, Vertices, &Normals);
 
-	const auto u16 = [](int value) { return static_cast<uint16_t>(value); };
+	struct U16Callable
+	{
+
+		uint16_t operator()(int value) const
+		{ return static_cast<uint16_t>(value); }
+	};
+	const U16Callable u16{};
 	for (int i = 1; i <= sliceCount; i++)
 	{
 		Indices.push_back(0);
@@ -1115,7 +1128,8 @@ void Capsule3::GetVertices(int stackCount, int sliceCount, std::vector<Vector3>&
 	float Length = (X1 - X0).Length();
 
 	Vertices.push_back(Vector3(0, Length * 0.5f + Radius, 0));
-	if (Normals) Normals->push_back(Vector3::UnitY());
+	if (Normals)
+	    Normals->push_back(Vector3::UnitY());
 
 	for (int i = 1; i < stackCount; i++)
 	{
@@ -1127,11 +1141,13 @@ void Capsule3::GetVertices(int stackCount, int sliceCount, std::vector<Vector3>&
 			Vector3 normal = Vector3(sinf(phi) * cosf(theta), cosf(phi), sinf(phi) * sinf(theta));
 			Vector3 p = Vector3(Radius * normal.x, height + Radius * normal.y, Radius * normal.z);
 			Vertices.push_back(p);
-			if (Normals) Normals->push_back(normal);
+			if (Normals)
+			    Normals->push_back(normal);
 		}
 	}
 	Vertices.push_back(Vector3(0, -Length * 0.5f - Radius, 0));
-	if (Normals) Normals->push_back(-Vector3::UnitY());
+	if (Normals)
+	    Normals->push_back(-Vector3::UnitY());
 
 	if (!IsYAxisAligned())
 	{

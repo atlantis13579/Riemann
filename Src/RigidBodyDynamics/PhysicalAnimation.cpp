@@ -52,13 +52,16 @@ namespace Riemann
 		}
 		Vector3 AngularRate(const Quaternion& Previous, const Quaternion& Current, float Dt)
 		{
-			Quaternion Delta = (Current * Previous.Conjugate()).Unit(); if (Delta.w < 0) Delta = -Delta;
-			const Vector3 Imaginary(Delta.x, Delta.y, Delta.z); const float Sine = Imaginary.Length();
-			return Sine > 0 ? Imaginary * (2 * std::atan2(Sine, Delta.w) / (Sine * Dt)) : Vector3::Zero();
+		    Quaternion Delta = (Current * Previous.Conjugate()).Unit();
+		    if (Delta.w < 0)
+			Delta = -Delta;
+		    const Vector3 Imaginary(Delta.x, Delta.y, Delta.z);
+		    const float Sine = Imaginary.Length();
+		    return Sine > 0 ? Imaginary * (2 * std::atan2(Sine, Delta.w) / (Sine * Dt)) : Vector3::Zero();
 		}
 		JointDriveSettings Scaled(const JointDriveSettings& Input, float Strength)
 		{
-			auto Output = Input; Output.Stiffness *= Strength; Output.Damping *= Strength; Output.MaxForce *= Strength; return Output;
+			Riemann::JointDriveSettings Output = Input; Output.Stiffness *= Strength; Output.Damping *= Strength; Output.MaxForce *= Strength; return Output;
 		}
 	}
 	PhysicalAnimationControl::PhysicalAnimationControl()
@@ -80,19 +83,26 @@ namespace Riemann
 		m_Animation = m_Targets = GetPhysicsPose(); m_AnimationStart = m_AnimationEnd = m_Animation;
 		try
 		{
-			for (const auto& Bone : Bones)
+			for (const Riemann::PhysicalAnimationBone& Bone : Bones)
 			{
-				auto* Reference = Bone.Parent < 0 ? (RigidBody*)m_Reference.get() : Bones[Bone.Parent].Body;
-				auto* Drive = m_World.CreatePoseDriveConstraint(Reference, Bone.Body);
-				if (!Drive) throw std::invalid_argument("Failed to bind physical animation drive");
+				Riemann::RigidBody* Reference = Bone.Parent < 0 ? (RigidBody*)m_Reference.get() : Bones[Bone.Parent].Body;
+				Riemann::PoseDriveConstraint* Drive = m_World.CreatePoseDriveConstraint(Reference, Bone.Body);
+				if (!Drive)
+				    throw std::invalid_argument("Failed to bind physical animation drive");
 				m_Drives.push_back(Drive); Drive->SetEnabled(false);
 			}
 		}
-		catch (...) { for (auto* Drive : m_Drives) m_World.RemoveConstraint(Drive); throw; }
+		catch (...)
+		{
+		    for (Riemann::PoseDriveConstraint *Drive : m_Drives)
+			m_World.RemoveConstraint(Drive);
+		    throw;
+		}
 	}
 	PhysicalAnimation::~PhysicalAnimation()
 	{
-		for (auto* Drive : m_Drives) m_World.RemoveConstraint(Drive);
+	    for (Riemann::PoseDriveConstraint *Drive : m_Drives)
+		m_World.RemoveConstraint(Drive);
 	}
 	bool PhysicalAnimation::UsesBody(const RigidBody* Body) const
 	{
@@ -102,23 +112,38 @@ namespace Riemann
 	{
 		return std::find(m_Drives.begin(), m_Drives.end(), Constraint) != m_Drives.end();
 	}
-	void PhysicalAnimation::Wakeup() { for (const auto& Bone : m_Bones) Bone.Body->Wakeup(); }
+	void PhysicalAnimation::Wakeup()
+	{
+	    for (const Riemann::PhysicalAnimationBone &Bone : m_Bones)
+		Bone.Body->Wakeup();
+	}
 	void PhysicalAnimation::SetControl(size_t Bone, const PhysicalAnimationControl& Control)
 	{
-		if (!Control.IsValid()) throw std::invalid_argument("Invalid physical animation control");
-		m_Controls.at(Bone) = Control; Wakeup();
+	    if (!Control.IsValid())
+		throw std::invalid_argument("Invalid physical animation control");
+	    m_Controls.at(Bone) = Control;
+	    Wakeup();
 	}
 	void PhysicalAnimation::SetControlBelow(size_t Bone, const PhysicalAnimationControl& Control, bool IncludeSelf)
 	{
-		if (Bone >= m_Bones.size() || !Control.IsValid()) throw std::invalid_argument("Invalid physical animation subtree control");
-		for (size_t I = 0; I < m_Bones.size(); ++I)
-			for (int Ancestor = IncludeSelf ? (int)I : m_Bones[I].Parent; Ancestor >= 0; Ancestor = m_Bones[Ancestor].Parent)
-				if ((size_t)Ancestor == Bone) { m_Controls[I] = Control; break; }
+	    if (Bone >= m_Bones.size() || !Control.IsValid())
+		throw std::invalid_argument("Invalid physical animation subtree control");
+	    for (size_t I = 0; I < m_Bones.size(); ++I)
+		for (int Ancestor = IncludeSelf ? (int)I : m_Bones[I].Parent; Ancestor >= 0; Ancestor = m_Bones[Ancestor].Parent)
+		    if ((size_t)Ancestor == Bone)
+		    {
+			m_Controls[I] = Control;
+			break;
+		    }
 		Wakeup();
 	}
 	std::vector<Transform> PhysicalAnimation::GetPhysicsPose() const
 	{
-		std::vector<Transform> Pose; Pose.reserve(m_Bones.size()); for (const auto& Bone : m_Bones) Pose.emplace_back(Bone.Body->X, Bone.Body->Q); return Pose;
+	    std::vector<Transform> Pose;
+	    Pose.reserve(m_Bones.size());
+	    for (const Riemann::PhysicalAnimationBone &Bone : m_Bones)
+		Pose.emplace_back(Bone.Body->X, Bone.Body->Q);
+	    return Pose;
 	}
 	std::vector<Transform> PhysicalAnimation::BlendPoses(const std::vector<Transform>& A, const std::vector<Transform>& B, const std::vector<float>& Weights) const
 	{
@@ -126,7 +151,7 @@ namespace Riemann
 		for (size_t I = 0; I < m_Bones.size(); ++I)
 		{
 			const int Parent = m_Bones[I].Parent;
-			const auto Local = Interpolate(Parent < 0 ? A[I] : A[Parent].TransformInv(A[I]), Parent < 0 ? B[I] : B[Parent].TransformInv(B[I]), Weights[I]);
+			const Maths::Transform Local = Interpolate(Parent < 0 ? A[I] : A[Parent].TransformInv(A[I]), Parent < 0 ? B[I] : B[Parent].TransformInv(B[I]), Weights[I]);
 			Output[I] = Parent < 0 ? Local : Output[Parent] * Local;
 		}
 		return Output;
@@ -135,11 +160,12 @@ namespace Riemann
 	{
 		if (WorldPose.size() != m_Bones.size() || !std::isfinite(BlendTime) || BlendTime < 0)
 			throw std::invalid_argument("Invalid physical animation sample");
-		auto Pose = WorldPose;
-		for (auto& T : Pose)
+		std::vector<Maths::Transform> Pose = WorldPose;
+		for (Maths::Transform& T : Pose)
 		{
 			PoseDriveSettings Validation; Validation.Target = T;
-			if (!Validation.IsValid()) throw std::invalid_argument("Invalid physical animation transform");
+			if (!Validation.IsValid())
+			    throw std::invalid_argument("Invalid physical animation transform");
 			T.quat = T.quat.Unit();
 		}
 		m_AnimationStart = m_Animation; m_AnimationEnd = Pose; m_AnimationTime = 0; m_AnimationDuration = BlendTime;
@@ -147,14 +173,16 @@ namespace Riemann
 		if (BlendTime == 0)
 		{
 			m_Animation = Pose;
-			if (m_State != PhysicalAnimationState::Recovering) m_Targets = Pose;
+			if (m_State != PhysicalAnimationState::Recovering)
+			    m_Targets = Pose;
 		}
 		if (m_State != PhysicalAnimationState::Passive && m_Strength > 0 && m_World.GetJointDrivesEnabled())
 			for (size_t I = 0; I < m_Controls.size(); ++I)
 			{
-				const auto& C = m_Controls[I];
+				const Riemann::PhysicalAnimationControl& C = m_Controls[I];
 				if (C.Enabled && C.Strength > 0 && (C.Space == PhysicalAnimationSpace::World || m_Bones[I].Parent >= 0)
-					&& (C.Linear.IsActive() || C.Angular.IsActive())) { Wakeup(); break; }
+					&& (C.Linear.IsActive() || C.Angular.IsActive()))
+					{ Wakeup(); break; }
 			}
 	}
 	float PhysicalAnimation::GetRecoveryProgress() const
@@ -164,31 +192,41 @@ namespace Riemann
 	}
 	void PhysicalAnimation::SetStrength(float Strength)
 	{
-		if (!UnitInterval(Strength)) throw std::invalid_argument("Physical animation strength must be in [0,1]");
-		m_Strength = Strength; Wakeup();
+	    if (!UnitInterval(Strength))
+		throw std::invalid_argument("Physical animation strength must be in [0,1]");
+	    m_Strength = Strength;
+	    Wakeup();
 	}
 	void PhysicalAnimation::SetActive(bool Active)
 	{
 		m_State = Active ? PhysicalAnimationState::Active : PhysicalAnimationState::Passive; m_Targets = m_Animation; Wakeup();
-		if (!Active) for (auto* Drive : m_Drives) Drive->SetEnabled(false);
+		if (!Active)
+		    for (Riemann::PoseDriveConstraint *Drive : m_Drives)
+			Drive->SetEnabled(false);
 	}
 	void PhysicalAnimation::BeginRecovery(float Duration)
 	{
-		if (!std::isfinite(Duration) || Duration < 0) throw std::invalid_argument("Invalid physical animation recovery time");
-		if (Duration == 0) { SetActive(true); return; }
+	    if (!std::isfinite(Duration) || Duration < 0)
+		throw std::invalid_argument("Invalid physical animation recovery time");
+	    if (Duration == 0)
+	    {
+		SetActive(true);
+		return;
+	    }
 		m_RecoveryStart = m_Targets = GetPhysicsPose(); m_RecoveryTime = 0; m_RecoveryDuration = Duration;
 		m_State = PhysicalAnimationState::Recovering; Wakeup();
 	}
 	std::vector<Transform> PhysicalAnimation::GetBlendedPose() const
 	{
 		const float Progress = SmoothStep(GetRecoveryProgress()); std::vector<float> Weights; Weights.reserve(m_Bones.size());
-		for (const auto& Control : m_Controls) Weights.push_back(1 + (Control.PhysicsBlend - 1) * Progress);
+		for (const Riemann::PhysicalAnimationControl &Control : m_Controls)
+		    Weights.push_back(1 + (Control.PhysicsBlend - 1) * Progress);
 		return BlendPoses(m_Targets, GetPhysicsPose(), Weights);
 	}
 	const JointReaction& PhysicalAnimation::GetReaction(size_t Bone) const { return m_Drives.at(Bone)->GetReaction(); }
 	void PhysicalAnimation::BeginStep(float Dt)
 	{
-		const auto Previous = m_Targets;
+		const std::vector<Maths::Transform> Previous = m_Targets;
 		if (m_AnimationDuration > 0)
 		{
 			m_AnimationTime = std::min(m_AnimationTime + Dt, m_AnimationDuration);
@@ -197,18 +235,23 @@ namespace Riemann
 		if (m_State == PhysicalAnimationState::Recovering)
 		{
 			m_RecoveryTime = std::min(m_RecoveryTime + Dt, m_RecoveryDuration);
-			if (m_RecoveryTime >= m_RecoveryDuration) m_State = PhysicalAnimationState::Active;
+			if (m_RecoveryTime >= m_RecoveryDuration)
+			    m_State = PhysicalAnimationState::Active;
 			m_Targets = BlendPoses(m_RecoveryStart, m_Animation, std::vector<float>(m_Bones.size(), SmoothStep(GetRecoveryProgress())));
 		}
-		else m_Targets = m_Animation;
+		else
+			m_Targets = m_Animation;
 		const float Strength = m_Strength * SmoothStep(GetRecoveryProgress());
 		for (size_t I = 0; I < m_Bones.size(); ++I)
 		{
-			const auto& Control = m_Controls[I]; const int Parent = m_Bones[I].Parent;
+			const Riemann::PhysicalAnimationControl& Control = m_Controls[I]; const int Parent = m_Bones[I].Parent;
 			const bool Local = Control.Space == PhysicalAnimationSpace::Parent;
 			const bool Enabled = Control.Enabled && Strength * Control.Strength > 0 && (!Local || Parent >= 0)
 				&& (Control.Linear.IsActive() || Control.Angular.IsActive()) && m_World.GetJointDrivesEnabled();
-			auto* Drive = m_Drives[I]; Drive->SetEnabled(Enabled); if (!Enabled) continue;
+			Riemann::PoseDriveConstraint *Drive = m_Drives[I];
+			Drive->SetEnabled(Enabled);
+			if (!Enabled)
+			    continue;
 			Drive->SetReference(Local ? (RigidBody*)m_Bones[Parent].Body : m_Reference.get());
 			const Transform Current = Local ? m_Targets[Parent].TransformInv(m_Targets[I]) : m_Targets[I];
 			const Transform Before = m_ResetTargetVelocity ? Current : Local ? Previous[Parent].TransformInv(Previous[I]) : Previous[I];

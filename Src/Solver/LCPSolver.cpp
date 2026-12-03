@@ -1,3 +1,4 @@
+#include "../RigidBodyDynamics/WorldState.h"
 #include "LCPSolver.h"
 #include "../RigidBodyDynamics/ConstraintSolver.h"
 #include "../RigidBodyDynamics/Island.h"
@@ -505,16 +506,19 @@ namespace Riemann
 			return false;
 		}
 		if (Matrix.RowOffsets.front() != 0
-			|| Matrix.RowOffsets.back() != (int)Matrix.Columns.size()) return false;
+			|| Matrix.RowOffsets.back() != (int)Matrix.Columns.size())
+			return false;
 		for (int Row = 0; Row < Problem.Dimension; ++Row)
 		{
 			const int Start = Matrix.RowOffsets[(size_t)Row];
 			const int End = Matrix.RowOffsets[(size_t)Row + 1];
-			if (Start < 0 || End < Start || (size_t)End > Matrix.Columns.size()) return false;
+			if (Start < 0 || End < Start || (size_t)End > Matrix.Columns.size())
+			    return false;
 			for (int Entry = Start; Entry < End; ++Entry)
 			{
 				if (Matrix.Columns[(size_t)Entry] < 0 || Matrix.Columns[(size_t)Entry] >= Problem.Dimension
-					|| !std::isfinite(Matrix.Values[(size_t)Entry])) return false;
+					|| !std::isfinite(Matrix.Values[(size_t)Entry]))
+					return false;
 			}
 			const float Lower = Problem.LowerBounds ? Problem.LowerBounds[Row] : 0.0f;
 			const float Upper = Problem.UpperBounds ? Problem.UpperBounds[Row] : FLT_MAX;
@@ -604,10 +608,12 @@ namespace Riemann
 		static bool IsDenseGPUBackend(SolverBackend Backend)
 		{
 #if defined(RIEMANN_ENABLE_COMPUTE_SHADER)
-			if (Backend == SolverBackend::ComputeShader) return true;
+		    if (Backend == SolverBackend::ComputeShader)
+			return true;
 #endif
 #if defined(RIEMANN_ENABLE_METAL)
-			if (Backend == SolverBackend::Metal) return true;
+		    if (Backend == SolverBackend::Metal)
+			return true;
 #endif
 #if defined(RIEMANN_ENABLE_CUDA)
 			return Backend == SolverBackend::CUDA;
@@ -865,7 +871,8 @@ namespace Riemann
 				+ VelocityB.w.Cross(ContactPoint.PositionLocalB)
 				- VelocityA.v - VelocityA.w.Cross(ContactPoint.PositionLocalA);
 			float ClosingSpeed = RelativeVelocity.Dot(ContactPoint.Normal);
-			if (ContactPoint.SolverSlop >= 0.0f && ContactPoint.PenetrationDepth < 0.0f) return -ContactPoint.PenetrationDepth / Dt;
+			if (ContactPoint.SolverSlop >= 0.0f && ContactPoint.PenetrationDepth < 0.0f)
+			    return -ContactPoint.PenetrationDepth / Dt;
 			const float RestitutionSlop = 1.0f;
 			ClosingSpeed = std::min(ClosingSpeed + RestitutionSlop, 0.0f);
 			ClosingSpeed = ClosingSpeed < -RestitutionSlop ? ClosingSpeed : 0.0f;
@@ -874,7 +881,7 @@ namespace Riemann
 			const float MaximumDepenetrationVelocity = 0.5f;
 			const float Baumgarte = std::max(-MaximumDepenetrationVelocity, -(0.1f / Dt)
 				* std::max(ContactPoint.PenetrationDepth - PenetrationSlop, 0.0f));
-			const float Restitution = std::max(BodyA->GetRestitution(), BodyB->GetRestitution());
+			const float Restitution = ContactPoint.Surface.ResolveRestitution(std::max(BodyA->GetRestitution(), BodyB->GetRestitution()));
 			return Baumgarte + Restitution * ClosingSpeed;
 		}
 
@@ -974,6 +981,11 @@ namespace Riemann
 				++m_CacheEpoch;
 			}
 
+			void CaptureState(PhysicsStateRecorder& state) override
+			{
+				m_Friction.CaptureState(state);
+				state.Save(m_ImpulseCache, m_FrameId, m_CacheEpoch);
+			}
 			void ResetState() override final
 			{
 				m_ImpulseCache.clear();
@@ -1013,8 +1025,11 @@ namespace Riemann
 					}
 				}
 
-				for (auto* Joint : Joints) if (Joint && Joint->IsEnabled())
-					for (auto* Body : { Joint->GetBodyA(), Joint->GetBodyB() }) if (Body && BodySlots.emplace(Body, (int)m_Bodies.size()).second) m_Bodies.push_back(Body);
+				for (Riemann::PositionConstraint *Joint : Joints)
+				    if (Joint && Joint->IsEnabled())
+					for (Riemann::RigidBody *Body : {Joint->GetBodyA(), Joint->GetBodyB()})
+					    if (Body && BodySlots.emplace(Body, (int)m_Bodies.size()).second)
+						m_Bodies.push_back(Body);
 
 				m_Velocities.resize(m_Bodies.size());
 				for (size_t BodySlot = 0; BodySlot < m_Bodies.size(); ++BodySlot)
@@ -1055,8 +1070,11 @@ namespace Riemann
 			{
 				JointVelocityPass JointPass(m_Bodies, m_Velocities.data(), Joints);
 				const bool PatchFriction = m_Friction.GetSettings().Enabled;
-				if (PatchFriction) m_Friction.Prepare(Geometries, Manifolds, Dt);
-				if (Manifolds.empty() && Dt > 0.0f) for (int Iteration = 0; Iteration < JointIterations; ++Iteration) JointPass.Solve(Dt);
+				if (PatchFriction)
+				    m_Friction.Prepare(Geometries, Manifolds, Dt);
+				if (Manifolds.empty() && Dt > 0.0f)
+				    for (int Iteration = 0; Iteration < JointIterations; ++Iteration)
+					JointPass.Solve(Dt);
 				if (Manifolds.empty() || m_Bodies.empty() || Dt <= 0.0f)
 				{
 					return;
@@ -1090,7 +1108,7 @@ namespace Riemann
 					return;
 				}
 #if defined(RIEMANN_ENABLE_CUDA) && defined(RIEMANN_CUDA_PROFILE)
-				const auto ProfileRowBuildBegin = std::chrono::steady_clock::now();
+				const std::chrono::steady_clock::time_point ProfileRowBuildBegin = std::chrono::steady_clock::now();
 #endif
 
 				std::vector<LCPContactRow> Rows;
@@ -1196,12 +1214,12 @@ namespace Riemann
 						// The two independent tangent bounds form an inscribed friction pyramid,
 						// so their combined impulse cannot exceed the Coulomb circle radius.
 						const float Friction = ContactPoint.SolverSlop >= 0.0f && ContactPoint.PenetrationDepth < 0.0f ? 0.0f : 0.70710678118f
-							* BodyA->GetFrictionDynamic() * BodyB->GetFrictionDynamic();
+							* ContactPoint.Surface.ResolveDynamicFriction(BodyA->GetFrictionDynamic() * BodyB->GetFrictionDynamic());
 						const int TangentRow = PatchFriction ? -1 : AppendContactRow(&Rows, BodySlotA, BodySlotB,
-							BodyA, BodyB, ContactPoint, ContactPoint.Tangent, 0.0f,
+							BodyA, BodyB, ContactPoint, ContactPoint.Tangent, -ContactPoint.Surface.TargetVelocity.Dot(ContactPoint.Tangent),
 							-FLT_MAX, FLT_MAX, NormalRow, Friction);
 						const int BinormalRow = PatchFriction ? -1 : AppendContactRow(&Rows, BodySlotA, BodySlotB,
-							BodyA, BodyB, ContactPoint, ContactPoint.Binormal, 0.0f,
+							BodyA, BodyB, ContactPoint, ContactPoint.Binormal, -ContactPoint.Surface.TargetVelocity.Dot(ContactPoint.Binormal),
 							-FLT_MAX, FLT_MAX, NormalRow, Friction);
 						WriteBacks.push_back({ &ContactPoint, BodyA, BodyB,
 							NormalRow, TangentRow, BinormalRow, InitialImpulse });
@@ -1211,8 +1229,9 @@ namespace Riemann
 				const int Dimension = (int)Rows.size();
 				if (Dimension == 0)
 				{
-					for (int Iteration = 0; Iteration < JointIterations; ++Iteration) JointPass.Solve(Dt);
-					return;
+				    for (int Iteration = 0; Iteration < JointIterations; ++Iteration)
+					JointPass.Solve(Dt);
+				    return;
 				}
 				const bool UseDenseMatrix = IsDenseGPUBackend(m_Settings.Backend);
 				std::vector<float> Matrix;
@@ -1318,23 +1337,34 @@ namespace Riemann
 					// This lets a later sweep release an earlier impulse instead of
 					// treating every joint/contact alternation as another impact.
 					LCPSparseMatrix Sparse;
-					if (!UseDenseMatrix && !BuildSparseLCPMatrix(Rows, m_Bodies.size(), &Sparse)) return;
+					if (!UseDenseMatrix && !BuildSparseLCPMatrix(Rows, m_Bodies.size(), &Sparse))
+					    return;
 					LCPSolverSettings SweepSettings = m_Settings; SweepSettings.MaxIterations = 1;
 					std::vector<size_t> ContactSlots;
 					ContactSlots.reserve(Rows.size() * 2);
-					for (const auto& Row : Rows) { ContactSlots.push_back(Row.BodyA); ContactSlots.push_back(Row.BodyB); }
+					for (const Riemann::LCPContactRow &Row : Rows)
+					{
+					    ContactSlots.push_back(Row.BodyA);
+					    ContactSlots.push_back(Row.BodyB);
+					}
 					std::sort(ContactSlots.begin(), ContactSlots.end());
 					ContactSlots.erase(std::unique(ContactSlots.begin(), ContactSlots.end()), ContactSlots.end());
 					std::vector<GeneralizedVelocity> ContactVelocity(m_Velocities.size(), { Vector3::Zero(), Vector3::Zero() });
-					auto Accumulate = [&](const std::vector<float>& Impulses, std::vector<GeneralizedVelocity>& Velocities, float Scale)
+					struct AccumulateCallable
 					{
-						for (size_t I = 0; I < Rows.size(); ++I)
+						std::vector<LCPContactRow>& Rows;
+
+						void operator()(const std::vector<float>& Impulses, std::vector<GeneralizedVelocity>& Velocities, float Scale) const
 						{
-							const auto& R = Rows[I]; const float Impulse = Impulses[I] * Scale;
-							Velocities[R.BodyA].v += R.InverseMassLinearA * Impulse; Velocities[R.BodyA].w += R.InverseMassAngularA * Impulse;
-							Velocities[R.BodyB].v += R.InverseMassLinearB * Impulse; Velocities[R.BodyB].w += R.InverseMassAngularB * Impulse;
+							for (size_t I = 0; I < Rows.size(); ++I)
+							{
+								const Riemann::LCPContactRow& R = Rows[I]; const float Impulse = Impulses[I] * Scale;
+								Velocities[R.BodyA].v += R.InverseMassLinearA * Impulse; Velocities[R.BodyA].w += R.InverseMassAngularA * Impulse;
+								Velocities[R.BodyB].v += R.InverseMassLinearB * Impulse; Velocities[R.BodyB].w += R.InverseMassAngularB * Impulse;
+							}
 						}
 					};
+					AccumulateCallable Accumulate{Rows};
 					Accumulate(Lambda, ContactVelocity, 1.0f); Accumulate(Lambda, m_Velocities, 1.0f);
 					std::vector<GeneralizedVelocity> FreeVelocity(m_Velocities.size());
 					for (int Iteration = 0; Iteration < std::max(JointIterations, m_Settings.MaxIterations); ++Iteration)
@@ -1345,14 +1375,24 @@ namespace Riemann
 							FreeVelocity[I].v = m_Velocities[I].v - ContactVelocity[I].v;
 							FreeVelocity[I].w = m_Velocities[I].w - ContactVelocity[I].w;
 						}
-						for (size_t I = 0; I < Rows.size(); ++I) Bias[I] = Rows[I].Bias + CalculateRowVelocity(Rows[I], FreeVelocity);
-						const auto PreviousLambda = Lambda;
+						for (size_t I = 0; I < Rows.size(); ++I)
+						    Bias[I] = Rows[I].Bias + CalculateRowVelocity(Rows[I], FreeVelocity);
+						const std::vector<float> PreviousLambda = Lambda;
 						LCPSolverResult Result;
 						const bool Solved = UseDenseMatrix ? LCPSolver::SolveProjectedGaussSeidel(Problem, Lambda.data(), SweepSettings, &Result)
 							: LCPSolver::SolveSparseProjectedGaussSeidel(Problem, Sparse, Lambda.data(), SweepSettings, &Result);
-						if (!Solved) { Lambda = PreviousLambda; break; }
-						if (Result.UsedFallback) { m_Settings.Backend = Result.Backend; SweepSettings.Backend = Result.Backend; }
-						for (size_t I : ContactSlots) ContactVelocity[I] = { Vector3::Zero(), Vector3::Zero() };
+						if (!Solved)
+						{
+						    Lambda = PreviousLambda;
+						    break;
+						}
+						if (Result.UsedFallback)
+						{
+						    m_Settings.Backend = Result.Backend;
+						    SweepSettings.Backend = Result.Backend;
+						}
+						for (size_t I : ContactSlots)
+						    ContactVelocity[I] = {Vector3::Zero(), Vector3::Zero()};
 						Accumulate(Lambda, ContactVelocity, 1.0f);
 						for (size_t I : ContactSlots)
 						{
@@ -1361,8 +1401,9 @@ namespace Riemann
 						}
 						if (PatchFriction)
 						{
-							for (const auto& WriteBack : WriteBacks) WriteBack.ContactPoint->totalImpulseNormal = Lambda[WriteBack.NormalRow];
-							m_Friction.Solve(Dt);
+						    for (const Riemann::LCPContactWriteBack &WriteBack : WriteBacks)
+							WriteBack.ContactPoint->totalImpulseNormal = Lambda[WriteBack.NormalRow];
+						    m_Friction.Solve(Dt);
 						}
 					}
 					Accumulate(Lambda, m_Velocities, -1.0f);
@@ -1423,7 +1464,7 @@ namespace Riemann
 					return;
 				}
 #if defined(RIEMANN_ENABLE_CUDA) && defined(RIEMANN_CUDA_PROFILE)
-				const auto ProfileBatchPackBegin = std::chrono::steady_clock::now();
+				const std::chrono::steady_clock::time_point ProfileBatchPackBegin = std::chrono::steady_clock::now();
 #endif
 
 				const int IslandCount = (int)m_PendingDenseIslands.size();
@@ -1536,7 +1577,7 @@ namespace Riemann
 #if defined(RIEMANN_CUDA_PROFILE)
 					m_ProfileBatchPackMilliseconds += std::chrono::duration<double, std::milli>(
 						std::chrono::steady_clock::now() - ProfileBatchPackBegin).count();
-					const auto ProfileAPIBegin = std::chrono::steady_clock::now();
+					const std::chrono::steady_clock::time_point ProfileAPIBegin = std::chrono::steady_clock::now();
 #endif
 					Solved = SolveProjectedGaussSeidelCUDABatched(
 						m_CUDABatchContext, Matrices.data(), MatrixOffsets.data(),
@@ -1653,7 +1694,7 @@ namespace Riemann
 					}
 					UpdatedImpulses[PairKey].push_back({ LocalLow, LocalHigh, Impulse });
 				}
-				for (auto& Updated : UpdatedImpulses)
+				for (std::pair<const Riemann::ContactPairKey, std::vector<Riemann::CachedContactImpulse>>& Updated : UpdatedImpulses)
 				{
 					auto CachedIt = m_ImpulseCache.find(Updated.first);
 					if (CachedIt != m_ImpulseCache.end()

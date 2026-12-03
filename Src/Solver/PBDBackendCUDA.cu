@@ -39,14 +39,16 @@ namespace Riemann
 		public:
 			explicit ScopedCUDADevice(int Device)
 			{
-				if (cudaGetDevice(&m_Previous) != cudaSuccess) return;
-				m_Changed = m_Previous != Device;
-				m_Valid = !m_Changed || cudaSetDevice(Device) == cudaSuccess;
+			    if (cudaGetDevice(&m_Previous) != cudaSuccess)
+				return;
+			    m_Changed = m_Previous != Device;
+			    m_Valid = !m_Changed || cudaSetDevice(Device) == cudaSuccess;
 			}
 
 			~ScopedCUDADevice()
 			{
-				if (m_Valid && m_Changed) (void)cudaSetDevice(m_Previous);
+			    if (m_Valid && m_Changed)
+				(void)cudaSetDevice(m_Previous);
 			}
 
 			bool IsValid() const { return m_Valid; }
@@ -61,11 +63,16 @@ namespace Riemann
 		bool GrowthCapacity(size_t Required, size_t& Capacity)
 		{
 			const size_t Maximum = std::numeric_limits<size_t>::max() / sizeof(T);
-			if (Required > Maximum) return false;
+			if (Required > Maximum)
+			    return false;
 			Capacity = 64;
 			while (Capacity < Required)
 			{
-				if (Capacity > Maximum / 2) { Capacity = Required; break; }
+			    if (Capacity > Maximum / 2)
+			    {
+				Capacity = Required;
+				break;
+			    }
 				Capacity *= 2;
 			}
 			return true;
@@ -74,18 +81,22 @@ namespace Riemann
 		template<typename T>
 		bool GrowTransferBuffer(T*& Device, std::unique_ptr<T[]>& Host, size_t& Capacity, size_t Required)
 		{
-			if (Required <= Capacity) return true;
-			size_t NewCapacity = 0;
-			if (!GrowthCapacity<T>(Required, NewCapacity)) return false;
-			std::unique_ptr<T[]> NewHost(new (std::nothrow) T[NewCapacity]);
-			if (!NewHost) return false;
-			void* NewDevice = nullptr;
-			if (cudaMalloc(&NewDevice, NewCapacity * sizeof(T)) != cudaSuccess) return false;
-			if (Device && cudaFree(Device) != cudaSuccess)
-			{
-				(void)cudaFree(NewDevice);
-				return false;
-			}
+		    if (Required <= Capacity)
+			return true;
+		    size_t NewCapacity = 0;
+		    if (!GrowthCapacity<T>(Required, NewCapacity))
+			return false;
+		    std::unique_ptr<T[]> NewHost(new (std::nothrow) T[NewCapacity]);
+		    if (!NewHost)
+			return false;
+		    void *NewDevice = nullptr;
+		    if (cudaMalloc(&NewDevice, NewCapacity * sizeof(T)) != cudaSuccess)
+			return false;
+		    if (Device && cudaFree(Device) != cudaSuccess)
+		    {
+			(void)cudaFree(NewDevice);
+			return false;
+		    }
 			Device = static_cast<T*>(NewDevice);
 			Host.swap(NewHost);
 			Capacity = NewCapacity;
@@ -94,16 +105,19 @@ namespace Riemann
 
 		bool GrowRowBuffer(PBDCUDAContext& Context, size_t Required)
 		{
-			if (Required <= Context.RowCapacity) return true;
-			size_t NewCapacity = 0;
-			if (!GrowthCapacity<uint32_t>(Required, NewCapacity)) return false;
-			void* NewDevice = nullptr;
-			if (cudaMalloc(&NewDevice, NewCapacity * sizeof(uint32_t)) != cudaSuccess) return false;
-			if (Context.DeviceRows && cudaFree(Context.DeviceRows) != cudaSuccess)
-			{
-				(void)cudaFree(NewDevice);
-				return false;
-			}
+		    if (Required <= Context.RowCapacity)
+			return true;
+		    size_t NewCapacity = 0;
+		    if (!GrowthCapacity<uint32_t>(Required, NewCapacity))
+			return false;
+		    void *NewDevice = nullptr;
+		    if (cudaMalloc(&NewDevice, NewCapacity * sizeof(uint32_t)) != cudaSuccess)
+			return false;
+		    if (Context.DeviceRows && cudaFree(Context.DeviceRows) != cudaSuccess)
+		    {
+			(void)cudaFree(NewDevice);
+			return false;
+		    }
 			Context.DeviceRows = static_cast<uint32_t*>(NewDevice);
 			Context.RowCapacity = NewCapacity;
 			return true;
@@ -148,30 +162,39 @@ namespace Riemann
 
 	void* CreatePBDCUDAContext()
 	{
-		if (!IsPBDCUDAAvailable()) return nullptr;
-		std::unique_ptr<PBDCUDAContext> Context(new (std::nothrow) PBDCUDAContext());
-		if (!Context || cudaGetDevice(&Context->Device) != cudaSuccess) return nullptr;
-		cudaDeviceProp Properties;
-		if (cudaGetDeviceProperties(&Properties, Context->Device) != cudaSuccess
-			|| Properties.maxGridSize[0] <= 0 || Properties.maxThreadsPerBlock < 128) return nullptr;
-		Context->MaxGridSize = static_cast<uint32_t>(Properties.maxGridSize[0]);
-		if (cudaStreamCreateWithFlags(&Context->Stream, cudaStreamNonBlocking) != cudaSuccess) return nullptr;
-		return Context.release();
+	    if (!IsPBDCUDAAvailable())
+		return nullptr;
+	    std::unique_ptr<PBDCUDAContext> Context(new (std::nothrow) PBDCUDAContext());
+	    if (!Context || cudaGetDevice(&Context->Device) != cudaSuccess)
+		return nullptr;
+	    cudaDeviceProp Properties;
+	    if (cudaGetDeviceProperties(&Properties, Context->Device) != cudaSuccess || Properties.maxGridSize[0] <= 0 || Properties.maxThreadsPerBlock < 128)
+		return nullptr;
+	    Context->MaxGridSize = static_cast<uint32_t>(Properties.maxGridSize[0]);
+	    if (cudaStreamCreateWithFlags(&Context->Stream, cudaStreamNonBlocking) != cudaSuccess)
+		return nullptr;
+	    return Context.release();
 	}
 
 	void DestroyPBDCUDAContext(void* OpaqueContext)
 	{
 		PBDCUDAContext* Context = static_cast<PBDCUDAContext*>(OpaqueContext);
-		if (!Context) return;
+		if (!Context)
+		    return;
 		{
 			ScopedCUDADevice Device(Context->Device);
 			if (Device.IsValid())
 			{
-				if (Context->Stream) (void)cudaStreamSynchronize(Context->Stream);
-				if (Context->DeviceRows) (void)cudaFree(Context->DeviceRows);
-				if (Context->DeviceContacts) (void)cudaFree(Context->DeviceContacts);
-				if (Context->DeviceBodies) (void)cudaFree(Context->DeviceBodies);
-				if (Context->Stream) (void)cudaStreamDestroy(Context->Stream);
+			    if (Context->Stream)
+				(void)cudaStreamSynchronize(Context->Stream);
+			    if (Context->DeviceRows)
+				(void)cudaFree(Context->DeviceRows);
+			    if (Context->DeviceContacts)
+				(void)cudaFree(Context->DeviceContacts);
+			    if (Context->DeviceBodies)
+				(void)cudaFree(Context->DeviceBodies);
+			    if (Context->Stream)
+				(void)cudaStreamDestroy(Context->Stream);
 			}
 		}
 		delete Context;
@@ -182,28 +205,29 @@ namespace Riemann
 		const uint32_t* LayerOffsets, uint32_t LayerCount,
 		const PBDBackendParameters& Parameters, PBDBackendStage Stage)
 	{
-		if (ContactCount == 0) return true;
-		PBDCUDAContext* Context = static_cast<PBDCUDAContext*>(OpaqueContext);
-		if (!Context || Context->Failed || !Bodies || BodyCount == 0 || !Contacts
-			|| !RowIndices || !LayerOffsets || LayerCount == 0 || LayerCount > ContactCount
-			|| LayerOffsets[0] != 0 || LayerOffsets[LayerCount] != ContactCount
-			|| (Stage != PBDBackendStage::Position && Stage != PBDBackendStage::Reconstruct
-				&& Stage != PBDBackendStage::Velocity)) return false;
-		for (uint32_t Layer = 0; Layer < LayerCount; ++Layer)
-		{
-			if (LayerOffsets[Layer] >= LayerOffsets[Layer + 1]
-				|| LayerOffsets[Layer + 1] > ContactCount) return false;
-		}
+	    if (ContactCount == 0)
+		return true;
+	    PBDCUDAContext *Context = static_cast<PBDCUDAContext *>(OpaqueContext);
+	    if (!Context || Context->Failed || !Bodies || BodyCount == 0 || !Contacts || !RowIndices || !LayerOffsets || LayerCount == 0 || LayerCount > ContactCount || LayerOffsets[0] != 0 || LayerOffsets[LayerCount] != ContactCount || (Stage != PBDBackendStage::Position && Stage != PBDBackendStage::Reconstruct && Stage != PBDBackendStage::Velocity))
+		return false;
+	    for (uint32_t Layer = 0; Layer < LayerCount; ++Layer)
+	    {
+		if (LayerOffsets[Layer] >= LayerOffsets[Layer + 1] || LayerOffsets[Layer + 1] > ContactCount)
+		    return false;
+	    }
 		for (uint32_t Row = 0; Row < ContactCount; ++Row)
 		{
 			if (RowIndices[Row] >= ContactCount || Contacts[Row].Bodies.x >= BodyCount
-				|| Contacts[Row].Bodies.y >= BodyCount) return false;
+				|| Contacts[Row].Bodies.y >= BodyCount)
+				return false;
 		}
 		ScopedCUDADevice Device(Context->Device);
-		if (!Device.IsValid()) return false;
+		if (!Device.IsValid())
+		    return false;
 		if (!GrowTransferBuffer(Context->DeviceBodies, Context->HostBodies, Context->BodyCapacity, BodyCount)
 			|| !GrowTransferBuffer(Context->DeviceContacts, Context->HostContacts, Context->ContactCapacity, ContactCount)
-			|| !GrowRowBuffer(*Context, ContactCount)) return AbortExecution(*Context);
+			|| !GrowRowBuffer(*Context, ContactCount))
+			return AbortExecution(*Context);
 		const size_t BodyBytes = size_t(BodyCount) * sizeof(PBDBackendBody);
 		const size_t ContactBytes = size_t(ContactCount) * sizeof(PBDBackendContact);
 		const size_t RowBytes = size_t(ContactCount) * sizeof(uint32_t);
@@ -220,11 +244,13 @@ namespace Riemann
 			// kernels, preserving the original Gauss-Seidel body dependencies.
 			SolveContactLayerKernel<<<Blocks, 128, 0, Context->Stream>>>(Context->DeviceBodies,
 				Context->DeviceContacts, Context->DeviceRows, Begin, End, Parameters, Stage);
-			if (cudaGetLastError() != cudaSuccess) return AbortExecution(*Context);
+			if (cudaGetLastError() != cudaSuccess)
+			    return AbortExecution(*Context);
 		}
 		if (cudaMemcpyAsync(Context->HostBodies.get(), Context->DeviceBodies, BodyBytes, cudaMemcpyDeviceToHost, Context->Stream) != cudaSuccess
 			|| cudaMemcpyAsync(Context->HostContacts.get(), Context->DeviceContacts, ContactBytes, cudaMemcpyDeviceToHost, Context->Stream) != cudaSuccess
-			|| cudaStreamSynchronize(Context->Stream) != cudaSuccess) return AbortExecution(*Context);
+			|| cudaStreamSynchronize(Context->Stream) != cudaSuccess)
+			return AbortExecution(*Context);
 		if (!ValidatePBDBackendOutput(Context->HostBodies.get(), BodyCount, Context->HostContacts.get(), ContactCount))
 			return false;
 		// The two caller arrays are untouched until every kernel, readback and

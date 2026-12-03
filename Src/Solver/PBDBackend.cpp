@@ -67,19 +67,17 @@ namespace Riemann
 	bool ValidatePBDBackendOutput(const PBDBackendBody* Bodies, uint32_t BodyCount,
 		const PBDBackendContact* Contacts, uint32_t ContactCount)
 	{
-		if ((!Bodies && BodyCount) || (!Contacts && ContactCount)) return false;
-		for (uint32_t Index = 0; Index < BodyCount; ++Index)
-		{
-			const PBDBackendBody& Body = Bodies[Index];
-			if (!Finite(Body.Position) || !Finite(Body.Rotation) || !Finite(Body.LinearVelocity)
-				|| !Finite(Body.AngularVelocity) || !Finite(Body.InverseInertia0)
-				|| !Finite(Body.InverseInertia1) || !Finite(Body.InverseInertia2)
-				|| Body.Position.w < 0.0f || Body.LinearVelocity.w < 0.0f
-				|| Body.Flags.x > 1 || Body.Flags.y > 1 || Body.Flags.z > 1
-				|| (!Body.Flags.x && (Body.Position.w != 0.0f || Body.Flags.z != 0))) return false;
-			const float Norm = PBDBackendMath::Scalar::Dot(Body.Rotation, Body.Rotation) + Body.Rotation.w * Body.Rotation.w;
-			if (!std::isfinite(Norm) || std::abs(Norm - 1.0f) > 0.01f) return false;
-		}
+	    if ((!Bodies && BodyCount) || (!Contacts && ContactCount))
+		return false;
+	    for (uint32_t Index = 0; Index < BodyCount; ++Index)
+	    {
+		const PBDBackendBody &Body = Bodies[Index];
+		if (!Finite(Body.Position) || !Finite(Body.Rotation) || !Finite(Body.LinearVelocity) || !Finite(Body.AngularVelocity) || !Finite(Body.InverseInertia0) || !Finite(Body.InverseInertia1) || !Finite(Body.InverseInertia2) || Body.Position.w < 0.0f || Body.LinearVelocity.w < 0.0f || Body.Flags.x > 1 || Body.Flags.y > 1 || Body.Flags.z > 1 || (!Body.Flags.x && (Body.Position.w != 0.0f || Body.Flags.z != 0)))
+		    return false;
+		const float Norm = PBDBackendMath::Scalar::Dot(Body.Rotation, Body.Rotation) + Body.Rotation.w * Body.Rotation.w;
+		if (!std::isfinite(Norm) || std::abs(Norm - 1.0f) > 0.01f)
+		    return false;
+	    }
 		for (uint32_t Index = 0; Index < ContactCount; ++Index)
 		{
 			const PBDBackendContact& Contact = Contacts[Index];
@@ -87,7 +85,8 @@ namespace Riemann
 				|| !Finite(Contact.AnchorA) || !Finite(Contact.AnchorB) || !Finite(Contact.Normal)
 				|| !Finite(Contact.Tangent) || !Finite(Contact.Binormal) || !Finite(Contact.Lambda)
 				|| !Finite(Contact.Material) || Contact.Lambda.x < 0.0f || Contact.Material.x < 0.0f
-				|| Contact.Material.y < 0.0f || Contact.Material.z < 0.0f) return false;
+				|| Contact.Material.y < 0.0f || Contact.Material.z < 0.0f)
+				return false;
 		}
 		return true;
 	}
@@ -121,13 +120,17 @@ namespace Riemann
 
 	void PBDBackend::ReleaseContext()
 	{
-		if (!m_Context) return;
-		if (m_Statistics.Backend == SolverBackend::ComputeShader) DestroyPBDComputeShaderContext(m_Context);
+	    if (!m_Context)
+		return;
+	    if (m_Statistics.Backend == SolverBackend::ComputeShader)
+		DestroyPBDComputeShaderContext(m_Context);
 #if defined(RIEMANN_ENABLE_METAL)
-		if (m_Statistics.Backend == SolverBackend::Metal) DestroyPBDMetalContext(m_Context);
+	    if (m_Statistics.Backend == SolverBackend::Metal)
+		DestroyPBDMetalContext(m_Context);
 #endif
 #if defined(RIEMANN_ENABLE_CUDA)
-		else if (m_Statistics.Backend == SolverBackend::CUDA) DestroyPBDCUDAContext(m_Context);
+	    else if (m_Statistics.Backend == SolverBackend::CUDA)
+		DestroyPBDCUDAContext(m_Context);
 #endif
 		m_Context = nullptr;
 	}
@@ -158,7 +161,8 @@ namespace Riemann
 		if (!Available)
 		{
 			m_Statistics.Message = "Requested PBD solver backend is unavailable";
-			if (!AllowFallback) return false;
+			if (!AllowFallback)
+			    return false;
 			m_Statistics.Backend = SolverBackend::CPU;
 			m_Statistics.UsedFallback = true;
 			m_Statistics.Message += "; using CPU";
@@ -170,37 +174,43 @@ namespace Riemann
 	bool PBDBackend::Execute(std::vector<PBDBackendBody>& Bodies, std::vector<PBDBackendContact>& Contacts,
 		const PBDBackendParameters& Parameters, PBDBackendStage Stage)
 	{
-		if (!m_Ready) return false;
-		if (Bodies.size() > UINT32_MAX || Contacts.size() > (size_t)std::numeric_limits<int>::max() || !ValidParameters(Parameters, Stage)
-			|| !ValidatePBDBackendOutput(Bodies.data(), (uint32_t)Bodies.size(), Contacts.data(), (uint32_t)Contacts.size()))
-		{
-			m_Statistics.Message = "Invalid PBD contact batch";
-			return false;
-		}
-		if (Contacts.empty()) return true;
+	    if (!m_Ready)
+		return false;
+	    if (Bodies.size() > UINT32_MAX || Contacts.size() > (size_t)std::numeric_limits<int>::max() || !ValidParameters(Parameters, Stage) || !ValidatePBDBackendOutput(Bodies.data(), (uint32_t)Bodies.size(), Contacts.data(), (uint32_t)Contacts.size()))
+	    {
+		m_Statistics.Message = "Invalid PBD contact batch";
+		return false;
+	    }
+	    if (Contacts.empty())
+		return true;
 
-		// Dependency levels preserve every original read/write dependency. Read-only
-		// ground and kinematic bodies do not serialize otherwise independent contacts.
-		std::vector<int> LastLayer(Bodies.size(), -1);
-		std::vector<uint32_t> Layers(Contacts.size());
-		uint32_t LayerCount = 0;
-		for (size_t Index = 0; Index < Contacts.size(); ++Index)
-		{
-			const PBDBackendContact& Contact = Contacts[Index];
-			const uint32_t A = Contact.Bodies.x, B = Contact.Bodies.y;
-			const uint32_t Layer = (uint32_t)std::max(Bodies[A].Flags.x ? LastLayer[A] + 1 : 0,
-				Bodies[B].Flags.x ? LastLayer[B] + 1 : 0);
-			Layers[Index] = Layer;
-			LayerCount = std::max(LayerCount, Layer + 1);
-			if (Bodies[A].Flags.x) LastLayer[A] = (int)Layer;
-			if (Bodies[B].Flags.x) LastLayer[B] = (int)Layer;
-		}
+	    // Dependency levels preserve every original read/write dependency. Read-only
+	    // ground and kinematic bodies do not serialize otherwise independent contacts.
+	    std::vector<int> LastLayer(Bodies.size(), -1);
+	    std::vector<uint32_t> Layers(Contacts.size());
+	    uint32_t LayerCount = 0;
+	    for (size_t Index = 0; Index < Contacts.size(); ++Index)
+	    {
+		const PBDBackendContact &Contact = Contacts[Index];
+		const uint32_t A = Contact.Bodies.x, B = Contact.Bodies.y;
+		const uint32_t Layer = (uint32_t)std::max(Bodies[A].Flags.x ? LastLayer[A] + 1 : 0,
+							  Bodies[B].Flags.x ? LastLayer[B] + 1 : 0);
+		Layers[Index] = Layer;
+		LayerCount = std::max(LayerCount, Layer + 1);
+		if (Bodies[A].Flags.x)
+		    LastLayer[A] = (int)Layer;
+		if (Bodies[B].Flags.x)
+		    LastLayer[B] = (int)Layer;
+	    }
 		m_LayerOffsets.assign((size_t)LayerCount + 1, 0);
-		for (uint32_t Layer : Layers) ++m_LayerOffsets[(size_t)Layer + 1];
-		for (uint32_t Layer = 0; Layer < LayerCount; ++Layer) m_LayerOffsets[Layer + 1] += m_LayerOffsets[Layer];
+		for (uint32_t Layer : Layers)
+		    ++m_LayerOffsets[(size_t)Layer + 1];
+		for (uint32_t Layer = 0; Layer < LayerCount; ++Layer)
+		    m_LayerOffsets[Layer + 1] += m_LayerOffsets[Layer];
 		std::vector<uint32_t> Cursor = m_LayerOffsets;
 		m_RowIndices.resize(Contacts.size());
-		for (uint32_t Index = 0; Index < Contacts.size(); ++Index) m_RowIndices[Cursor[Layers[Index]]++] = Index;
+		for (uint32_t Index = 0; Index < Contacts.size(); ++Index)
+		    m_RowIndices[Cursor[Layers[Index]]++] = Index;
 
 		m_WorkBodies = Bodies;
 		m_WorkContacts = Contacts;
@@ -222,7 +232,11 @@ namespace Riemann
 		{
 			m_Statistics.Message = "PBD device execution failed";
 			ReleaseContext();
-			if (!m_AllowFallback) { m_Ready = false; return false; }
+			if (!m_AllowFallback)
+			{
+			    m_Ready = false;
+			    return false;
+			}
 			m_Statistics.Backend = SolverBackend::CPU;
 			m_Statistics.UsedFallback = true;
 			m_Statistics.Message += "; using CPU";
@@ -248,10 +262,14 @@ namespace Riemann
 		}
 		Bodies.swap(m_WorkBodies);
 		Contacts.swap(m_WorkContacts);
-		if (!m_Statistics.UsedFallback) m_Statistics.Message.clear();
-		if (Stage == PBDBackendStage::Position) m_Statistics.PositionDispatches += LayerCount;
-		else if (Stage == PBDBackendStage::Reconstruct) m_Statistics.ReconstructionDispatches += LayerCount;
-		else m_Statistics.VelocityDispatches += LayerCount;
+		if (!m_Statistics.UsedFallback)
+		    m_Statistics.Message.clear();
+		if (Stage == PBDBackendStage::Position)
+		    m_Statistics.PositionDispatches += LayerCount;
+		else if (Stage == PBDBackendStage::Reconstruct)
+		    m_Statistics.ReconstructionDispatches += LayerCount;
+		else
+		    m_Statistics.VelocityDispatches += LayerCount;
 		m_Statistics.ContactRows += Contacts.size();
 		for (uint32_t Layer = 0; Layer < LayerCount; ++Layer)
 			m_Statistics.MaxBatchSize = std::max(m_Statistics.MaxBatchSize, m_LayerOffsets[Layer + 1] - m_LayerOffsets[Layer]);

@@ -92,6 +92,9 @@ namespace Riemann
 	struct SurfaceColliderPlane { Vector3 Point, Normal; };
 	struct SurfaceCollider
 	{
+		SurfaceCollider() = default;
+		SurfaceCollider(const SurfaceCollider& other);
+		SurfaceCollider(SurfaceCollider&&) = default;
 		RigidBody* Body=nullptr;
 		const Geometry* Source=nullptr;
 		float Radius=0, ArcBound=0;
@@ -101,6 +104,7 @@ namespace Riemann
 		std::vector<SurfaceColliderPlane> Planes;
 		std::unique_ptr<SurfaceCollisionMesh> Index;
 		Transform Previous, FrameEnd, StepStart, StepEnd;
+		bool SweptBounds = false;
 		bool Initialize(Geometry* Shape);
 		bool InitializeCapsule(RigidBody* Owner, float Radius, const Vector3& A, const Vector3& B);
 		bool Prepare();

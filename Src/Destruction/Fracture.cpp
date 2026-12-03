@@ -969,12 +969,30 @@ namespace Riemann
 					const float Z1 = Bounds.Min.z + Size.z * ((float)(ZIdx + 1) / (float)CountZ);
 					Vector3 CellMin(X0, Y0, Z0);
 					Vector3 CellMax(X1, Y1, Z1);
-					if (XIdx == 0) { CellMin.x -= Padding; }
-					if (YIdx == 0) { CellMin.y -= Padding; }
-					if (ZIdx == 0) { CellMin.z -= Padding; }
-					if (XIdx == CountX - 1) { CellMax.x += Padding; }
-					if (YIdx == CountY - 1) { CellMax.y += Padding; }
-					if (ZIdx == CountZ - 1) { CellMax.z += Padding; }
+					if (XIdx == 0)
+					{
+					    CellMin.x -= Padding;
+					}
+					if (YIdx == 0)
+					{
+					    CellMin.y -= Padding;
+					}
+					if (ZIdx == 0)
+					{
+					    CellMin.z -= Padding;
+					}
+					if (XIdx == CountX - 1)
+					{
+					    CellMax.x += Padding;
+					}
+					if (YIdx == CountY - 1)
+					{
+					    CellMax.y += Padding;
+					}
+					if (ZIdx == CountZ - 1)
+					{
+					    CellMax.z += Padding;
+					}
 					Cells.emplace_back(CellMin, CellMax);
 				}
 			}

@@ -23,6 +23,7 @@ namespace Riemann
 	class Geometry;
 	class RenderThread;
 	class FluidSimulation;
+	class PhaseChangeMPM;
 	class FluidRigidCoupling;
 	class AerodynamicsSimulation;
 	class AerodynamicsRigidCoupling;
@@ -94,9 +95,11 @@ private:
 		void DeactivateFluidDemo();
 		void UpdateFluidDemo();
 		void SubmitFluidSurface();
+		void DeactivateFieldSimulation();
 		void DeactivateGasDemo();
-		void UpdateGasDemo(float deltaTime);
-		void SubmitGasDensity();
+		void UpdateWaxDemo(float dt);
+		void UpdateGasDemo();
+		void SubmitGasDensity(bool CameraMoved = false);
 		bool ActivateSnowDemo(bool Sand = false);
 		void DeactivateSnowDemo();
 		void UpdateSnowDemo(float dt);
@@ -132,6 +135,7 @@ private:
 		std::string ResolveTestDataFile(const char* fileName) const;
 		void RefreshSceneList();
 		void ApplySceneCamera();
+		bool SupportsCheckpoint() const;
 		void ApplyImguiCommands();
 		void UpdateImguiState();
 		int GetCurrentSceneDemoIndex() const;
@@ -148,6 +152,7 @@ private:
 		BackendCapabilities m_BackendCapabilities;
 		std::unique_ptr<SceneWorld> m_World;
 		std::unique_ptr<FluidSimulation> m_FluidSimulation;
+		std::unique_ptr<PhaseChangeMPM> m_Wax;
 		AerodynamicsSimulation* m_AerodynamicsSimulation = nullptr;
 		FluidRigidCoupling* m_FluidCoupling;
 		AerodynamicsRigidCoupling* m_AerodynamicsCoupling;
@@ -224,11 +229,13 @@ private:
 		bool m_ShowGeometryQueryBounds;
 		RenderMode m_RenderMode;
 		uint32_t m_RenderRevision;
+		uint64_t m_NextProjectileId = 0;
 		unsigned int m_SceneGeneration = 0;
 		bool m_FluidDemoActive;
 		int m_FluidRenderFrame;
 		bool m_GasDemoActive;
 		int m_GasRenderFrame;
+		Vector3 m_LastFlameSliceView = Vector3::Zero();
 
 		mutable std::mutex m_ImguiMutex;
 		struct VehiclePanelState
@@ -265,7 +272,7 @@ private:
 			bool Active = false, TimeLimited = false;
 			bool Available[5]{};
 			int Quality = 0, Backend = 0, Transfer = 2;
-			float Fraction = 1, Viscosity = 2, SolveMilliseconds = 0, SurfaceMilliseconds = 0;
+			float Fraction = 1, Viscosity = 2, Seepage = 0.04f, SolveMilliseconds = 0, SurfaceMilliseconds = 0;
 			size_t ParticleCount = 0;
 			unsigned int SceneGeneration = 0;
 			std::string Status;
@@ -292,9 +299,34 @@ private:
 		};
 		AerodynamicsPanelState m_ImguiAerodynamicsPanel, m_ImguiPendingAerodynamicsPanel;
 		bool m_ImguiPendingAerodynamicsApply = false;
+		struct BunnyPressPanelState
+		{
+			bool Active = false;
+			float YoungModulus = 26000.0f;
+			float Damping = 8.0f;
+			float Travel = 0.4f;
+			float Frequency = 1.0f;
+			unsigned int SceneGeneration = 0;
+		};
+		BunnyPressPanelState m_ImguiBunnyPressPanel, m_ImguiPendingBunnyPressPanel;
+		bool m_ImguiPendingBunnyPressChange = false;
 		bool m_AerodynamicsPaused = false;
 		bool m_ViewerPaused = false;
 		bool m_ImguiViewerPaused = false;
+		bool m_StepRequested = false;
+		bool m_ImguiPendingStep = false;
+		unsigned int m_ImguiStepGeneration = 0;
+		enum class CheckpointAction { None, Save, Restore };
+		std::unique_ptr<PhysicsWorldState> m_Checkpoint;
+		CheckpointAction m_ImguiCheckpointAction = CheckpointAction::None;
+		unsigned int m_ImguiCheckpointGeneration = 0;
+		bool m_ImguiCanSave = false;
+		bool m_ImguiCanRestore = false;
+		uint64_t m_ImguiCheckpointTick = 0;
+		std::string m_CheckpointError, m_ImguiCheckpointError;
+		uint64_t m_ImguiTick = 0;
+		size_t m_ImguiContactCount = 0;
+		void DrawDebugContacts();
 		bool m_ImguiPendingPauseToggle = false;
 		unsigned int m_ImguiPendingPauseGeneration = 0;
 		SolverPanelState m_ImguiSolverPanel;

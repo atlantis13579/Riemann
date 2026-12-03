@@ -41,16 +41,22 @@ namespace Riemann
 		int Substeps = 0;
 		bool TimeLimited = false;
 	};
+	class PhysicsStateRecorder;
 	class SnowGPUBackend;
 	class SnowSimulation
 	{
 	public:
 		explicit SnowSimulation(const SnowSettings& Settings = {});
+		SnowSimulation(const SnowSimulation&) = delete;
+		SnowSimulation& operator=(const SnowSimulation&) = delete;
 		~SnowSimulation();
+		void CaptureState(PhysicsStateRecorder& state);
 		void Reset(SnowQuality Quality = SnowQuality::Realtime);
 		void Clear();
 		void AddBox(MPM::Vector Minimum, MPM::Vector Maximum, float Spacing, MPM::Vector Velocity = {});
 		void Step(float DeltaTime);
+		// Fixed-tick replay uses the physical substep limits without a wall-clock cutoff.
+		void Step(float DeltaTime, bool useFrameBudget);
 		bool SetBackend(SnowBackend Backend);
 		static bool IsBackendAvailable(SnowBackend Backend);
 		void SetCapsuleTarget(float X, float Z) { m_CapsuleTarget = {X,0,Z}; }
@@ -76,7 +82,7 @@ namespace Riemann
 		int m_Width = 0, m_Height = 0, m_Depth = 0;
 		float m_PendingTime = 0;
 		SnowBackend m_Backend = SnowBackend::CPU;
-		std::unique_ptr<SnowGPUBackend> m_GPU;
+		std::shared_ptr<SnowGPUBackend> m_GPU;
 		std::string m_BackendError;
 	};
 }

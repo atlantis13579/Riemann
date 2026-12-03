@@ -43,14 +43,17 @@ namespace Riemann
 		m_Ranks.clear();
 		m_Edges.clear();
 		m_Islands.clear();
-		for (RigidBodyDynamic* Body : Bodies) Node(Body);
+		for (RigidBodyDynamic *Body : Bodies)
+		    Node(Body);
 	}
 	size_t ConstraintGraph::Node(RigidBody* Body)
 	{
 		RigidBodyDynamic* Dynamic = Body ? Body->CastDynamic() : nullptr;
-		if (!Dynamic || Dynamic->Freezing) return InvalidNode;
+		if (!Dynamic || Dynamic->Freezing)
+		    return InvalidNode;
 		const auto Found = m_Nodes.find(Body);
-		if (Found != m_Nodes.end()) return Found->second;
+		if (Found != m_Nodes.end())
+		    return Found->second;
 		const size_t Index = m_Bodies.size();
 		m_Nodes.emplace(Body, Index);
 		m_Bodies.push_back(Dynamic);
@@ -58,8 +61,9 @@ namespace Riemann
 		m_Ranks.push_back(0);
 		if (Body->ReducedRagdoll)
 		{
-			const auto Owner = m_ReducedRagdollNodes.emplace(Body->ReducedRagdoll, Index);
-			if (!Owner.second) Connect(Index, Owner.first->second);
+			const std::pair<std::unordered_map<const void*, size_t>::iterator, bool> Owner = m_ReducedRagdollNodes.emplace(Body->ReducedRagdoll, Index);
+			if (!Owner.second)
+			    Connect(Index, Owner.first->second);
 		}
 		return Index;
 	}
@@ -75,31 +79,39 @@ namespace Riemann
 
 	void ConstraintGraph::Connect(size_t A, size_t B)
 	{
-		if (A == InvalidNode || B == InvalidNode) return;
-		A = Root(A);
-		B = Root(B);
-		if (A == B) return;
-		if (m_Ranks[A] < m_Ranks[B]) std::swap(A, B);
-		m_Parents[B] = A;
-		if (m_Ranks[A] == m_Ranks[B]) ++m_Ranks[A];
+	    if (A == InvalidNode || B == InvalidNode)
+		return;
+	    A = Root(A);
+	    B = Root(B);
+	    if (A == B)
+		return;
+	    if (m_Ranks[A] < m_Ranks[B])
+		std::swap(A, B);
+	    m_Parents[B] = A;
+	    if (m_Ranks[A] == m_Ranks[B])
+		++m_Ranks[A];
 	}
 
 	void ConstraintGraph::AddContact(RigidBody* A, RigidBody* B, ContactManifold* Contact, size_t Index)
 	{
-		if (!A || !B || A == B) return;
-		const size_t NodeA = Node(A), NodeB = Node(B);
-		if (NodeA == InvalidNode && NodeB == InvalidNode) return;
-		Connect(NodeA, NodeB);
-		m_Edges.push_back({ NodeA, NodeB, Contact, nullptr, Index });
+	    if (!A || !B || A == B)
+		return;
+	    const size_t NodeA = Node(A), NodeB = Node(B);
+	    if (NodeA == InvalidNode && NodeB == InvalidNode)
+		return;
+	    Connect(NodeA, NodeB);
+	    m_Edges.push_back({NodeA, NodeB, Contact, nullptr, Index});
 	}
 
 	void ConstraintGraph::AddJoint(PositionConstraint* Joint)
 	{
-		if (!Joint || !Joint->IsEnabled() || Joint->GetBodyA() == Joint->GetBodyB()) return;
-		const size_t A = Node(Joint->GetBodyA()), B = Node(Joint->GetBodyB());
-		if (A == InvalidNode && B == InvalidNode) return;
-		Connect(A, B);
-		m_Edges.push_back({ A, B, nullptr, Joint, InvalidNode });
+	    if (!Joint || !Joint->IsEnabled() || Joint->GetBodyA() == Joint->GetBodyB())
+		return;
+	    const size_t A = Node(Joint->GetBodyA()), B = Node(Joint->GetBodyB());
+	    if (A == InvalidNode && B == InvalidNode)
+		return;
+	    Connect(A, B);
+	    m_Edges.push_back({A, B, nullptr, Joint, InvalidNode});
 	}
 
 	void ConstraintGraph::Finish()
@@ -120,9 +132,12 @@ namespace Riemann
 		{
 			const size_t DynamicNode = Constraint.A != InvalidNode ? Constraint.A : Constraint.B;
 			ConstraintIsland& Island = m_Islands[Slots[Root(DynamicNode)]];
-			if (Constraint.Contact) Island.Contacts.push_back(Constraint.Contact);
-			if (Constraint.Joint) Island.Joints.push_back(Constraint.Joint);
-			if (Constraint.Index != InvalidNode) Island.ContactIndices.push_back(Constraint.Index);
+			if (Constraint.Contact)
+			    Island.Contacts.push_back(Constraint.Contact);
+			if (Constraint.Joint)
+			    Island.Joints.push_back(Constraint.Joint);
+			if (Constraint.Index != InvalidNode)
+			    Island.ContactIndices.push_back(Constraint.Index);
 		}
 	}
 
@@ -133,13 +148,39 @@ namespace Riemann
 		for (ContactManifold* Contact : Contacts)
 		{
 			if (!Contact || Contact->NumContactPointCount <= 0 || Contact->indexA < 0 || Contact->indexB < 0
-				|| (size_t)Contact->indexA >= Geometries.size() || (size_t)Contact->indexB >= Geometries.size()) continue;
+				|| (size_t)Contact->indexA >= Geometries.size() || (size_t)Contact->indexB >= Geometries.size())
+				continue;
 			Geometry* A = Geometries[Contact->indexA];
 			Geometry* B = Geometries[Contact->indexB];
 			AddContact(A ? A->GetParent<RigidBody>() : nullptr, B ? B->GetParent<RigidBody>() : nullptr, Contact);
 		}
-		for (PositionConstraint* Joint : Joints) AddJoint(Joint);
+		for (PositionConstraint *Joint : Joints)
+		    AddJoint(Joint);
 		Finish();
+	}
+
+	void ContactSweepSchedule::Add(const void* A, const void* B, size_t Begin, size_t End)
+	{
+		if (Begin == End)
+		{
+			return;
+		}
+		const size_t LevelA = A ? m_NextLevel[A] : 0;
+		const size_t LevelB = B ? m_NextLevel[B] : 0;
+		const size_t Level = std::max(LevelA, LevelB);
+		if (A)
+		{
+			m_NextLevel[A] = Level + 1;
+		}
+		if (B)
+		{
+			m_NextLevel[B] = Level + 1;
+		}
+		if (Level == m_Levels.size())
+		{
+			m_Levels.emplace_back();
+		}
+		m_Levels[Level].push_back({Begin, End});
 	}
 
 	JointVelocityPass::JointVelocityPass(const std::vector<RigidBody*>& Bodies, GeneralizedVelocity* Velocities,
@@ -148,15 +189,18 @@ namespace Riemann
 		std::unordered_set<RigidBody*> Endpoints;
 		for (PositionConstraint* Joint : Joints)
 		{
-			if (!Joint || !Joint->IsEnabled()) continue;
-			Endpoints.insert(Joint->GetBodyA());
-			Endpoints.insert(Joint->GetBodyB());
+		    if (!Joint || !Joint->IsEnabled())
+			continue;
+		    Endpoints.insert(Joint->GetBodyA());
+		    Endpoints.insert(Joint->GetBodyB());
 		}
-		if (Endpoints.empty()) return;
+		if (Endpoints.empty())
+		    return;
 		for (size_t Index = 0; Index < Bodies.size(); ++Index)
 		{
 			RigidBodyDynamic* Body = Bodies[Index] ? Bodies[Index]->CastDynamic() : nullptr;
-			if (Body && !Body->Freezing && Endpoints.count(Body)) m_Slots.push_back({ Body, Index });
+			if (Body && !Body->Freezing && Endpoints.count(Body))
+			    m_Slots.push_back({Body, Index});
 		}
 	}
 
@@ -168,7 +212,8 @@ namespace Riemann
 			Entry.Body->W = m_Velocities[Entry.Index].w;
 		}
 		for (PositionConstraint* Joint : m_Joints)
-			if (Joint && Joint->IsEnabled()) Joint->SolveVelocity(Dt);
+		    if (Joint && Joint->IsEnabled())
+			Joint->SolveVelocity(Dt);
 		float Error = 0.0f;
 		for (const Slot& Entry : m_Slots)
 		{
@@ -205,7 +250,7 @@ namespace Riemann
 	{
 		RigidBodyDynamic* Movable(RigidBody* Body)
 		{
-			auto* Dynamic = Body ? Body->CastDynamic() : nullptr;
+			Riemann::RigidBodyDynamic* Dynamic = Body ? Body->CastDynamic() : nullptr;
 			return Dynamic && !Dynamic->Freezing && Dynamic->InvMass > 0 ? Dynamic : nullptr;
 		}
 		bool Finite(const Vector3& Value)
@@ -227,8 +272,10 @@ namespace Riemann
 	void IslandSleeping::Reset() { m_States.clear(); m_Contacts.clear(); m_Stats = IslandSleepingStats(); }
 	void IslandSleeping::Configure(const IslandSleepingSettings& Settings)
 	{
-		if (!Settings.IsValid()) throw std::invalid_argument("Invalid island sleeping settings");
-		Reset(); m_Settings = Settings;
+	    if (!Settings.IsValid())
+		throw std::invalid_argument("Invalid island sleeping settings");
+	    Reset();
+	    m_Settings = Settings;
 	}
 	float IslandSleeping::GetQuietTime(const RigidBodyDynamic* Body) const
 	{
@@ -239,7 +286,7 @@ namespace Riemann
 	{
 		Record.Position = Body->X; Record.Rotation = Body->Q;
 		Record.LinearVelocity = Body->V; Record.AngularVelocity = Body->W;
-		auto* Dynamic = Body->CastDynamic();
+		Riemann::RigidBodyDynamic* Dynamic = Body->CastDynamic();
 		Record.Sleeping = Dynamic && Dynamic->Sleeping; Record.Frozen = Dynamic && Dynamic->Freezing;
 		Record.WakeRevision = Dynamic ? Dynamic->GetWakeRevision() : 0;
 		Record.Initialized = true;
@@ -251,78 +298,115 @@ namespace Riemann
 	}
 	void IslandSleeping::Activate(RigidBody* Body)
 	{
-		if (Body) { auto& Record = m_States[Body]; Record.Active = true; Record.QuietTime = 0; }
+	    if (Body)
+	    {
+		Riemann::IslandSleeping::State &Record = m_States[Body];
+		Record.Active = true;
+		Record.QuietTime = 0;
+	    }
 	}
 	void IslandSleeping::Observe(RigidBody* Body)
 	{
-		if (!Body) return;
-		auto& Record = m_States[Body]; auto* Dynamic = Body->CastDynamic();
-		if (Record.Initialized && (Record.Position != Body->X || !SameRotation(Record.Rotation, Body->Q)
-			|| (Dynamic && (Record.Sleeping != Dynamic->Sleeping || Record.Frozen != Dynamic->Freezing
-				|| Record.WakeRevision != Dynamic->GetWakeRevision() || Record.LinearVelocity != Body->V || Record.AngularVelocity != Body->W))))
-			Activate(Body);
-		if (Dynamic && (Dynamic->ExtForce != Vector3::Zero() || Dynamic->ExtTorque != Vector3::Zero()
-			|| (Dynamic->Sleeping && (Body->V != Vector3::Zero() || Body->W != Vector3::Zero())))) Activate(Body);
-		if (Body->mRigidType == RigidType::Kinematic && (Body->V != Vector3::Zero() || Body->W != Vector3::Zero())) Activate(Body);
-		if (!Record.Initialized)
-		{
-			if (!Movable(Body)) Activate(Body);
-			Capture(Body, Record);
-		}
+	    if (!Body)
+		return;
+	    Riemann::IslandSleeping::State &Record = m_States[Body];
+	    Riemann::RigidBodyDynamic *Dynamic = Body->CastDynamic();
+	    if (Record.Initialized && (Record.Position != Body->X || !SameRotation(Record.Rotation, Body->Q) || (Dynamic && (Record.Sleeping != Dynamic->Sleeping || Record.Frozen != Dynamic->Freezing || Record.WakeRevision != Dynamic->GetWakeRevision() || Record.LinearVelocity != Body->V || Record.AngularVelocity != Body->W))))
+		Activate(Body);
+	    if (Dynamic && (Dynamic->ExtForce != Vector3::Zero() || Dynamic->ExtTorque != Vector3::Zero() || (Dynamic->Sleeping && (Body->V != Vector3::Zero() || Body->W != Vector3::Zero()))))
+		Activate(Body);
+	    if (Body->mRigidType == RigidType::Kinematic && (Body->V != Vector3::Zero() || Body->W != Vector3::Zero()))
+		Activate(Body);
+	    if (!Record.Initialized)
+	    {
+		if (!Movable(Body))
+		    Activate(Body);
+		Capture(Body, Record);
+	    }
 	}
 	void IslandSleeping::Prepare(const std::vector<RigidBodyDynamic*>& Bodies, const std::vector<PositionConstraint*>& Joints,
 		uint64_t Step, bool Drives, bool SoftJoints)
 	{
 		m_Step = Step; m_Drives = Drives; m_SoftJoints = SoftJoints;
-		for (auto* Body : Bodies) Observe(Body);
-		for (const auto& Entry : m_Contacts)
+		for (Riemann::RigidBodyDynamic *Body : Bodies)
+		    Observe(Body);
+		for (const std::pair<const Pair, uint64_t>& Entry : m_Contacts)
 		{
 			Observe(Entry.first.A); Observe(Entry.first.B);
 			if (!Entry.first.A->CanCollideWith(Entry.first.B))
 			{
-				if (Movable(Entry.first.A)) Activate(Entry.first.A);
-				if (Movable(Entry.first.B)) Activate(Entry.first.B);
+			    if (Movable(Entry.first.A))
+				Activate(Entry.first.A);
+			    if (Movable(Entry.first.B))
+				Activate(Entry.first.B);
 			}
 		}
-		for (auto* Joint : Joints) if (Joint) { Observe(Joint->GetBodyA()); Observe(Joint->GetBodyB()); }
+		for (Riemann::PositionConstraint *Joint : Joints)
+		    if (Joint)
+		    {
+			Observe(Joint->GetBodyA());
+			Observe(Joint->GetBodyB());
+		    }
 		Propagate(Bodies, Joints);
 		for (auto It = m_Contacts.begin(); It != m_Contacts.end();)
-			if (!It->first.A->CanCollideWith(It->first.B)) It = m_Contacts.erase(It); else ++It;
+		    if (!It->first.A->CanCollideWith(It->first.B))
+			It = m_Contacts.erase(It);
+		    else
+			++It;
 	}
 	void IslandSleeping::Propagate(const std::vector<RigidBodyDynamic*>& Bodies, const std::vector<PositionConstraint*>& Joints)
 	{
 		ConstraintGraph Graph; Graph.Begin(Bodies);
-		auto Boundary = [&](RigidBody* A, RigidBody* B)
+		struct BoundaryCallable
 		{
-			if (!Movable(A) && m_States[A].Active) Activate(B);
-			if (!Movable(B) && m_States[B].Active) Activate(A);
+			IslandSleeping* capturedOwner;
+
+			void operator()(RigidBody *A, RigidBody *B) const
+			{
+			    if (!Movable(A) && capturedOwner->m_States[A].Active)
+				capturedOwner->Activate(B);
+			    if (!Movable(B) && capturedOwner->m_States[B].Active)
+				capturedOwner->Activate(A);
+			}
 		};
-		for (const auto& Entry : m_Contacts)
+		BoundaryCallable Boundary{this};
+		for (const std::pair<const Pair, uint64_t>& Entry : m_Contacts)
 		{
 			Graph.AddContact(Entry.first.A, Entry.first.B);
 			Boundary(Entry.first.A, Entry.first.B);
 		}
-		for (auto* Joint : Joints) if (Joint && Joint->IsEnabled())
-		{
+		for (Riemann::PositionConstraint *Joint : Joints)
+		    if (Joint && Joint->IsEnabled())
+		    {
 			Graph.AddJoint(Joint); Boundary(Joint->GetBodyA(), Joint->GetBodyB());
 			if ((m_Drives && Joint->HasActiveDrive()) || (m_SoftJoints
 				&& (Joint->GetLinearCompliance() > 0 || Joint->GetAngularCompliance() > 0)))
-			{ if (Movable(Joint->GetBodyA())) Activate(Joint->GetBodyA()); if (Movable(Joint->GetBodyB())) Activate(Joint->GetBodyB()); }
+			{
+			    if (Movable(Joint->GetBodyA()))
+				Activate(Joint->GetBodyA());
+			    if (Movable(Joint->GetBodyB()))
+				Activate(Joint->GetBodyB());
+			}
 		}
 		Graph.Finish();
-		for (const auto& Island : Graph.GetIslands())
+		for (const Riemann::ConstraintIsland& Island : Graph.GetIslands())
 		{
 			bool Active = false, Awake = false, Asleep = false;
-			for (auto* Body : Island.Bodies)
+			for (Riemann::RigidBodyDynamic* Body : Island.Bodies)
 			{
 				Active = Active || m_States[Body].Active;
 				Awake = Awake || !Body->Sleeping; Asleep = Asleep || Body->Sleeping;
 			}
-			if (!Active && !(Awake && Asleep)) continue;
-			for (auto* Body : Island.Bodies)
+			if (!Active && !(Awake && Asleep))
+			    continue;
+			for (Riemann::RigidBodyDynamic* Body : Island.Bodies)
 			{
 				Activate(Body);
-				if (Body->Sleeping) { Body->Wakeup(); ++m_Stats.WakeTransitions; }
+				if (Body->Sleeping)
+				{
+				    Body->Wakeup();
+				    ++m_Stats.WakeTransitions;
+				}
 			}
 		}
 	}
@@ -330,28 +414,38 @@ namespace Riemann
 	{
 		// Query-wheel supports share contact lifetime and wake propagation without
 		// manufacturing rigid contact manifolds or retaining transient shape pointers.
-		if (!A || !B || A == B || (!Movable(A) && !Movable(B))) return;
-		if (std::less<RigidBody*>()(B, A)) std::swap(A, B);
+		if (!A || !B || A == B || (!Movable(A) && !Movable(B)))
+		    return;
+		if (std::less<RigidBody *>()(B, A))
+		    std::swap(A, B);
 		m_Contacts[{ A, B }] = m_Step;
-		for (auto* Body : { A, B }) if (!m_States[Body].Initialized) Capture(Body, m_States[Body]);
+		for (Riemann::RigidBody *Body : {A, B})
+		    if (!m_States[Body].Initialized)
+			Capture(Body, m_States[Body]);
 	}
 	void IslandSleeping::AddContacts(const std::vector<Geometry*>& Geometries, const std::vector<ContactManifold*>& Contacts,
 		const std::vector<RigidBodyDynamic*>& Bodies, const std::vector<PositionConstraint*>& Joints)
 	{
-		for (auto* Contact : Contacts)
+		for (Riemann::ContactManifold* Contact : Contacts)
 		{
 			if (!Contact || Contact->indexA < 0 || Contact->indexB < 0 || (size_t)Contact->indexA >= Geometries.size()
-				|| (size_t)Contact->indexB >= Geometries.size()) continue;
-			auto* A = Geometries[Contact->indexA]; auto* B = Geometries[Contact->indexB];
-			if (!A || !B || A->IsTriggerEnabled() || B->IsTriggerEnabled() || !A->IsSimulationEnabled() || !B->IsSimulationEnabled()) continue;
+				|| (size_t)Contact->indexB >= Geometries.size())
+				continue;
+			Riemann::Geometry* A = Geometries[Contact->indexA]; Riemann::Geometry* B = Geometries[Contact->indexB];
+			if (!A || !B || A->IsTriggerEnabled() || B->IsTriggerEnabled() || !A->IsSimulationEnabled() || !B->IsSimulationEnabled())
+			    continue;
 			bool Touching = false;
 			for (int I = 0; I < Contact->NumContactPointCount; ++I)
 				Touching = Touching || Contact->ContactPoints[I].PenetrationDepth >= -m_Settings.ContactTolerance;
 			Pair Key = { A->GetParent<RigidBody>(), B->GetParent<RigidBody>() };
-			if (!Touching || !Key.A || !Key.B || Key.A == Key.B || (!Movable(Key.A) && !Movable(Key.B))) continue;
-			if (std::less<RigidBody*>()(Key.B, Key.A)) std::swap(Key.A, Key.B);
+			if (!Touching || !Key.A || !Key.B || Key.A == Key.B || (!Movable(Key.A) && !Movable(Key.B)))
+			    continue;
+			if (std::less<RigidBody *>()(Key.B, Key.A))
+			    std::swap(Key.A, Key.B);
 			m_Contacts[Key] = m_Step;
-			for (auto* Body : { Key.A, Key.B }) if (!m_States[Body].Initialized) Capture(Body, m_States[Body]);
+			for (Riemann::RigidBody *Body : {Key.A, Key.B})
+			    if (!m_States[Body].Initialized)
+				Capture(Body, m_States[Body]);
 		}
 		Propagate(Bodies, Joints);
 	}
@@ -363,23 +457,27 @@ namespace Riemann
 		Propagate(Bodies, Joints);
 		for (auto It = m_Contacts.begin(); It != m_Contacts.end();)
 		{
-			auto* A = Movable(It->first.A); auto* B = Movable(It->first.B);
-			if (It->second != m_Step && ((A && !A->Sleeping) || (B && !B->Sleeping))) It = m_Contacts.erase(It);
-			else ++It;
+			Riemann::RigidBodyDynamic* A = Movable(It->first.A); Riemann::RigidBodyDynamic* B = Movable(It->first.B);
+			if (It->second != m_Step && ((A && !A->Sleeping) || (B && !B->Sleeping)))
+			    It = m_Contacts.erase(It);
+			else
+			    ++It;
 		}
 		Propagate(Bodies, Joints);
 		ConstraintGraph Graph; Graph.Begin(Bodies);
-		for (const auto& Entry : m_Contacts) Graph.AddContact(Entry.first.A, Entry.first.B);
-		for (auto* Joint : Joints) Graph.AddJoint(Joint);
+		for (const std::pair<const Pair, uint64_t> &Entry : m_Contacts)
+		    Graph.AddContact(Entry.first.A, Entry.first.B);
+		for (Riemann::PositionConstraint *Joint : Joints)
+		    Graph.AddJoint(Joint);
 		Graph.Finish();
 		m_Stats.IslandCount = (int)Graph.GetIslands().size();
 		m_Stats.SleepingIslandCount = m_Stats.SleepingBodyCount = 0;
-		for (const auto& Island : Graph.GetIslands())
+		for (const Riemann::ConstraintIsland& Island : Graph.GetIslands())
 		{
 			bool Ready = true;
-			for (auto* Body : Island.Bodies)
+			for (Riemann::RigidBodyDynamic* Body : Island.Bodies)
 			{
-				auto& Record = m_States[Body];
+				Riemann::IslandSleeping::State& Record = m_States[Body];
 				// Pose corrections can move a constraint even when its final velocity is zero.
 				const Quaternion RotationDelta = Body->Q * Record.Rotation.Conjugate();
 				const float RotationAngle = 2 * std::atan2(Vector3(RotationDelta.x, RotationDelta.y, RotationDelta.z).Length(), std::abs(RotationDelta.w));
@@ -388,21 +486,32 @@ namespace Riemann
 				if (Record.Active || Body->SleepThreshold <= 0 || SoftContacts || !Finite(Body->V) || !Finite(Body->W)
 					|| !Finite(Body->X) || !std::isfinite(RotationAngle)
 					|| Linear > m_Settings.LinearThreshold * m_Settings.HysteresisRatio
-					|| Angular > m_Settings.AngularThreshold * m_Settings.HysteresisRatio) Record.QuietTime = 0;
+					|| Angular > m_Settings.AngularThreshold * m_Settings.HysteresisRatio)
+					Record.QuietTime = 0;
 				else if (Linear <= m_Settings.LinearThreshold && Angular <= m_Settings.AngularThreshold)
 					Record.QuietTime = std::min(m_Settings.QuietTime, Record.QuietTime + Dt);
 				Ready = Ready && Record.QuietTime >= m_Settings.QuietTime;
 			}
 			bool Asleep = true;
-			for (auto* Body : Island.Bodies)
+			for (Riemann::RigidBodyDynamic* Body : Island.Bodies)
 			{
-				if (Ready && FinalSubstep && !Body->Sleeping) { Body->Sleep(); ++m_Stats.SleepTransitions; }
+			    if (Ready && FinalSubstep && !Body->Sleeping)
+			    {
+				Body->Sleep();
+				++m_Stats.SleepTransitions;
+			    }
 				Asleep = Asleep && Body->Sleeping;
-				if (Body->Sleeping) ++m_Stats.SleepingBodyCount;
+				if (Body->Sleeping)
+				    ++m_Stats.SleepingBodyCount;
 			}
-			if (Asleep) ++m_Stats.SleepingIslandCount;
+			if (Asleep)
+			    ++m_Stats.SleepingIslandCount;
 		}
-		for (auto& Entry : m_States) { Capture(Entry.first, Entry.second); Entry.second.Active = false; }
+		for (std::pair<Riemann::RigidBody *const, Riemann::IslandSleeping::State> &Entry : m_States)
+		{
+		    Capture(Entry.first, Entry.second);
+		    Entry.second.Active = false;
+		}
 	}
 	void IslandSleeping::Forget(RigidBody* Body)
 	{
@@ -411,10 +520,13 @@ namespace Riemann
 			if (It->first.A == Body || It->first.B == Body)
 			{
 				RigidBody* Other = It->first.A == Body ? It->first.B : It->first.A;
-				Activate(Other); if (auto* Dynamic = Movable(Other)) Dynamic->Wakeup();
+				Activate(Other);
+				if (Riemann::RigidBodyDynamic *Dynamic = Movable(Other))
+				    Dynamic->Wakeup();
 				It = m_Contacts.erase(It);
 			}
-			else ++It;
+			else
+				++It;
 		}
 		m_States.erase(Body);
 	}

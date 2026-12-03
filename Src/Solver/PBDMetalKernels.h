@@ -472,7 +472,7 @@ void ProjectVelocity(Parameters P, thread Body &A, thread Body &B, thread Contac
     if (!isfinite(Determinant) || Determinant <= 1.0e-12f)
         return;
 
-    float VT = Dot3(Relative, C.Tangent.xyz), VB = Dot3(Relative, C.Binormal.xyz);
+    float VT = Dot3(Relative, C.Tangent.xyz) - C.Tangent.w, VB = Dot3(Relative, C.Binormal.xyz) - C.Binormal.w;
 
     float Tangent = C.Lambda.z - (KB * VT - KTB * VB) / Determinant;
 

@@ -6,26 +6,35 @@
 
 namespace Riemann
 {
-	struct HullFace3d
+	template<typename Scalar>
+	struct THullFace3
 	{
-		Vector3				norm;
-		float				w;
+		Maths::TVector3<Scalar>				norm;
+		Scalar				w;
 		std::vector<short>	verts;
 	};
 
-	struct ConvexHull3d
+	template<typename Scalar>
+	struct TConvexHull3
 	{
-		std::vector<Vector3>	verts;
-		std::vector<HullFace3d>	faces;
+		std::vector<Maths::TVector3<Scalar>>	verts;
+		std::vector<THullFace3<Scalar>>	faces;
 	};
 
-	struct ConvexHull3Options
+	template<typename Scalar>
+	struct TConvexHull3Options
 	{
-		float DistanceTolerance = 1e-5f;
+		Scalar DistanceTolerance = Scalar(80) * std::numeric_limits<Scalar>::epsilon();
 	};
 
-	bool BuildConvexHull3(const Vector3* Points, int NumPoints, ConvexHull3d& OutHull, const ConvexHull3Options& Options = ConvexHull3Options());
-	bool BuildConvexHull3(const std::vector<Vector3>& Points, ConvexHull3d& OutHull, const ConvexHull3Options& Options = ConvexHull3Options());
+	template<typename Scalar>
+	bool BuildConvexHull3(const Maths::TVector3<Scalar>* Points, int NumPoints, TConvexHull3<Scalar>& OutHull, const TConvexHull3Options<Scalar>& Options = TConvexHull3Options<Scalar>());
+	template<typename Scalar>
+	bool BuildConvexHull3(const std::vector<Maths::TVector3<Scalar>>& Points, TConvexHull3<Scalar>& OutHull, const TConvexHull3Options<Scalar>& Options = TConvexHull3Options<Scalar>());
+
+	using HullFace3d = THullFace3<float>;
+	using ConvexHull3d = TConvexHull3<float>;
+	using ConvexHull3Options = TConvexHull3Options<float>;
 
 	Matrix3 ComputePointCloudInertiaTensor_PCA(const Vector3* Vertices, int NumVertices);
 

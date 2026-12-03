@@ -1,11 +1,17 @@
 
 #include "BroadPhase.h"
+#include "RigidSweepDevice.h"
+#include "WorldState.h"
 #include "../Collision/DynamicAABBTree.h"
 #include "../Collision/GeometryObject.h"
 #include "../Collision/GeometryQuery.h"
 #include "../Collision/SAP_Incremental.h"
 
 #include <algorithm>
+#include <numeric>
+#if defined(_WIN32) && defined(RIEMANN_ENABLE_COMPUTE_SHADER)
+#include "../Compute/DX11Compute.h"
+#endif
 #include <array>
 #include <cmath>
 #include <limits>
@@ -18,7 +24,8 @@ namespace Riemann
 	void BroadPhaseResult::Clear()
 	{
 		States.clear(); Pairs.clear(); m_Objects.clear();
-		for (auto& Indices : m_PairIndices) Indices.clear();
+		for (std::vector<unsigned int> &Indices : m_PairIndices)
+		    Indices.clear();
 		++m_Revision;
 	}
 	void BroadPhaseResult::SetObject(int Index, BroadPhaseObjectType Type, void* Owner)
@@ -27,33 +34,43 @@ namespace Riemann
 	}
 	void BroadPhaseResult::DispatchPairs(size_t Begin)
 	{
-		if (Begin == 0) for (auto& Indices : m_PairIndices) Indices.clear();
-		if (m_Objects.empty()) return;
-		for (size_t I = Begin; I < Pairs.size(); ++I)
-		{
-			const auto& P = Pairs[I];
-			auto A = GetObjectType(P.index1), B = GetObjectType(P.index2);
-			if (B < A) std::swap(A, B);
-			BroadPhasePairType Type = BroadPhasePairType::Count;
-			if (B == BroadPhaseObjectType::Aerodynamics) Type = BroadPhasePairType::Aerodynamics;
-			else if (A == BroadPhaseObjectType::Rigid)
-				Type = B == BroadPhaseObjectType::Rigid ? BroadPhasePairType::Rigid
-					: B == BroadPhaseObjectType::Cloth ? BroadPhasePairType::ClothRigid : BroadPhasePairType::DeformableRigid;
-			else if (A == B) Type = A == BroadPhaseObjectType::Cloth ? BroadPhasePairType::Cloth : BroadPhasePairType::Deformable;
-			if (Type != BroadPhasePairType::Count) m_PairIndices[(size_t)Type].push_back((uint32_t)I);
-		}
+	    if (Begin == 0)
+		for (std::vector<unsigned int> &Indices : m_PairIndices)
+		    Indices.clear();
+	    if (m_Objects.empty())
+		return;
+	    for (size_t I = Begin; I < Pairs.size(); ++I)
+	    {
+		const Riemann::OverlapPair &P = Pairs[I];
+		Riemann::BroadPhaseObjectType A = GetObjectType(P.index1), B = GetObjectType(P.index2);
+		if (B < A)
+		    std::swap(A, B);
+		BroadPhasePairType Type = BroadPhasePairType::Count;
+		if (B == BroadPhaseObjectType::Aerodynamics)
+		    Type = BroadPhasePairType::Aerodynamics;
+		else if (A == BroadPhaseObjectType::Rigid)
+		    Type = B == BroadPhaseObjectType::Rigid   ? BroadPhasePairType::Rigid
+			   : B == BroadPhaseObjectType::Cloth ? BroadPhasePairType::ClothRigid
+							      : BroadPhasePairType::DeformableRigid;
+		else if (A == B)
+		    Type = A == BroadPhaseObjectType::Cloth ? BroadPhasePairType::Cloth : BroadPhasePairType::Deformable;
+		if (Type != BroadPhasePairType::Count)
+		    m_PairIndices[(size_t)Type].push_back((uint32_t)I);
+	    }
 	}
 	BroadPhasePairView BroadPhaseResult::GetPairs(BroadPhasePairType Type) const
 	{
-		if (m_Objects.empty()) return { Pairs, nullptr, Type == BroadPhasePairType::Rigid ? Pairs.size() : 0 };
-		const auto& Indices = m_PairIndices[(size_t)Type];
-		return { Pairs, &Indices, Indices.size() };
+	    if (m_Objects.empty())
+		return {Pairs, nullptr, Type == BroadPhasePairType::Rigid ? Pairs.size() : 0};
+	    const std::vector<unsigned int> &Indices = m_PairIndices[(size_t)Type];
+	    return {Pairs, &Indices, Indices.size()};
 	}
 	void BroadPhase::BuildStandalone(const std::vector<Geometry*>& Geometries, BroadPhaseResult& Result, BroadPhaseObjectType Type)
 	{
 		Result.Clear();
-		for (auto* G : Geometries) if (G)
-		{
+		for (Riemann::Geometry *G : Geometries)
+		    if (G)
+		    {
 			GeometryWorldState S; S.Geom = G; S.WorldBounds = G->GetBounds(); S.ShapeToWorld = *G->GetTransform();
 			S.NonRigid = true; S.MovingRigid = true; Result.States.push_back(S);
 			Result.SetObject((int)Result.States.size() - 1, Type);
@@ -67,7 +84,11 @@ namespace Riemann
 		bool Expand = m_ContactSettings.SpeculativeContacts;
 		for (size_t Index = 0; Index < States.size() && !Expand; ++Index)
 			Expand = States[Index].FrameMotion > 0.0f || ((m_ContactSettings.UseShapeOffsets || States[Index].NonRigid) && States[Index].Geom && States[Index].Geom->GetContactOffset() > 0.0f);
-		if (!Expand) { ProduceOverlapsImpl(States, Overlaps); return; }
+		if (!Expand)
+		{
+		    ProduceOverlapsImpl(States, Overlaps);
+		    return;
+		}
 		m_ExpandedStates.resize(States.size());
 		m_ExpandedPointers.resize(States.size());
 		for (size_t Index = 0; Index < States.size(); ++Index)
@@ -205,12 +226,10 @@ namespace Riemann
 			}
 		}
 
-		void SetDirty()
+		void CaptureState(PhysicsStateRecorder& state) override
 		{
-			if (m_SAP)
-			{
-				m_SAP->SetDirty();
-			}
+			// SAP endpoints borrow the frame's expanded bounds.
+			state.AfterRestore([this]() { m_SAP->SetDirty(); });
 		}
 
 	public:
@@ -226,7 +245,7 @@ namespace Riemann
 			m_pStates = &states;
 			m_SAP->IncrementalPrune(&m_Overlaps);
 
-			for (auto it : m_Overlaps)
+			for (OverlapKey it : m_Overlaps)
 			{
 				int i, j;
 				SAP::UnpackOverlapKey(it, &i, &j);
@@ -774,6 +793,10 @@ namespace Riemann
 	class BroadPhaseDynamicAABBImplementation : public BroadPhase
 	{
 	public:
+		void CaptureState(PhysicsStateRecorder& state) override
+		{
+			state.Save(m_tree, m_Proxies, m_SyncId);
+		}
 		BroadPhaseDynamicAABBImplementation() {}
 		virtual ~BroadPhaseDynamicAABBImplementation() {}
 
@@ -950,6 +973,164 @@ namespace Riemann
 	BroadPhase* BroadPhase::Create_DynamicAABB()
 	{
 		return new BroadPhaseDynamicAABBImplementation();
+	}
+
+#if defined(_WIN32) && defined(RIEMANN_ENABLE_COMPUTE_SHADER)
+	namespace
+	{
+		const char* SweepShader = R"(
+			RWByteAddressBuffer Bounds : register(u0);
+			RWByteAddressBuffer Rows : register(u1);
+			RWByteAddressBuffer Pairs : register(u2);
+			cbuffer Params : register(b0) { uint Count; uint Begin; uint End; uint Emit; };
+			[numthreads(256, 1, 1)]
+			void Sweep(uint3 id : SV_DispatchThreadID)
+			{
+				uint row = Begin + id.x;
+				if (row >= End)
+				{
+					return;
+				}
+				float3 lo = asfloat(Bounds.Load3(24 * row));
+				float3 hi = asfloat(Bounds.Load3(24 * row + 12));
+				uint offset = 0;
+				if (Emit)
+				{
+					offset = Rows.Load(4 * id.x);
+				}
+				uint found = 0;
+				for (uint other = row + 1; other < Count; ++other)
+				{
+					float3 b = asfloat(Bounds.Load3(24 * other));
+					if (b.x > hi.x)
+					{
+						break;
+					}
+					float3 t = asfloat(Bounds.Load3(24 * other + 12));
+					if (all(b.yz <= hi.yz) && all(t.yz >= lo.yz))
+					{
+						if (Emit)
+						{
+							Pairs.Store(4 * (offset + found), other);
+						}
+						++found;
+					}
+				}
+				if (!Emit)
+				{
+					Rows.Store(4 * id.x, found);
+				}
+			}
+		)";
+		class DirectComputeSweep final : public ShaderRigidSweep<DX11Compute::DX11Device, DX11Compute::Constants>
+		{
+		public:
+			DirectComputeSweep() : ShaderRigidSweep(SweepShader) {}
+			DX11Compute::DX11Device* GetDirectComputeDevice() override { return &m_Device; }
+		};
+	}
+#endif
+	namespace
+	{
+		class ComputeBroadPhase final : public BroadPhase
+		{
+		public:
+			ComputeBroadPhase(SolverBackend backend, std::unique_ptr<RigidSweepDevice> device)
+				: m_Backend(backend), m_Device(std::move(device)) {}
+			SolverBackend GetBackend() const override { return m_Backend; }
+			DX11Compute::DX11Device* GetComputeDevice() override { return m_Device->GetDirectComputeDevice(); }
+			void ProduceOverlapsImpl(GeometryWorldStateSpan states, std::vector<OverlapPair>* pairs) override
+			{
+				pairs->clear();
+				if (states.size() < 2)
+				{
+					return;
+				}
+				const size_t count = states.size();
+				std::vector<int> order(count);
+				std::iota(order.begin(), order.end(), 0);
+				std::stable_sort(order.begin(), order.end(), [&](int a, int b)
+				{
+					return states[a].WorldBounds.Min.x < states[b].WorldBounds.Min.x;
+				});
+				std::vector<Vector3> bounds;
+				bounds.reserve(2 * count);
+				for (int index : order)
+				{
+					bounds.push_back(states[index].WorldBounds.Min);
+					bounds.push_back(states[index].WorldBounds.Max);
+				}
+				std::vector<uint32_t> counts(count);
+				m_Device->Count(&bounds.front().x, static_cast<uint32_t>(count), counts.data());
+				// Compact consecutive sweep rows in bounded batches without losing dense overlaps.
+				for (size_t first = 0; first < count;)
+				{
+					size_t last = first;
+					uint32_t total = 0;
+					std::vector<uint32_t> offsets;
+					do
+					{
+						offsets.push_back(total);
+						total += counts[last++];
+					} while (last < count && total + counts[last] <= (1u << 20));
+					if (total > 0)
+					{
+						std::vector<uint32_t> indices(total);
+						m_Device->Emit(static_cast<uint32_t>(first), static_cast<uint32_t>(last - first),
+							offsets.data(), total, indices.data());
+						for (size_t row = first; row < last; ++row)
+						{
+							const int a = order[row];
+							for (uint32_t k = 0; k < counts[row]; ++k)
+							{
+								const int b = order[indices[offsets[row - first] + k]];
+								if (AllowsPair(states[a], states[b], m_Filter))
+								{
+									pairs->emplace_back(std::min(a, b), std::max(a, b));
+								}
+							}
+						}
+					}
+					first = last;
+				}
+				std::sort(pairs->begin(), pairs->end(), [](const OverlapPair& a, const OverlapPair& b)
+				{
+					return a.index1 < b.index1 || (a.index1 == b.index1 && a.index2 < b.index2);
+				});
+			}
+		private:
+			SolverBackend m_Backend;
+			std::unique_ptr<RigidSweepDevice> m_Device;
+		};
+	}
+
+	BroadPhase* BroadPhase::Create_Compute(SolverBackend backend)
+	{
+		std::unique_ptr<RigidSweepDevice> device;
+		switch (backend)
+		{
+#if defined(_WIN32) && defined(RIEMANN_ENABLE_COMPUTE_SHADER)
+		case SolverBackend::ComputeShader:
+			if (DX11Compute::QueryBackendInfo().Available)
+			{
+				device = std::make_unique<DirectComputeSweep>();
+			}
+			break;
+#endif
+#if defined(RIEMANN_ENABLE_CUDA)
+		case SolverBackend::CUDA:
+			device = CreateCUDARigidSweep();
+			break;
+#endif
+#if defined(RIEMANN_ENABLE_METAL)
+		case SolverBackend::Metal:
+			device = CreateMetalRigidSweep();
+			break;
+#endif
+		default:
+			break;
+		}
+		return device ? new ComputeBroadPhase(backend, std::move(device)) : nullptr;
 	}
 
 	BroadPhase* BroadPhase::Create_Bruteforce()

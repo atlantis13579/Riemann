@@ -111,7 +111,7 @@ void TestJob()
 				std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 			else
 				std::this_thread::sleep_for(std::chrono::milliseconds(200));
-			auto tid = std::this_thread::get_id();
+			std::thread::id tid = std::this_thread::get_id();
 			printf("tid: %d, job : %d\n", *(int*)&tid, i);
 		});
 	}
@@ -140,6 +140,56 @@ void TestJob()
 
 	system.ExecuteGraph(graph);
 	return;
+}
+
+static void TestParallelRanges()
+{
+	JobSystem Pool;
+	Pool.CreateWorkers(2);
+	std::mutex Mutex;
+	std::condition_variable Rendezvous;
+	size_t Entered = 0;
+	bool Overlapped = true;
+	unsigned Visits[35] = {};
+	Pool.ParallelFor(35, 3, [&](size_t I)
+	{
+		if (I == 0 || I == 3)
+		{
+			std::unique_lock<std::mutex> Lock(Mutex);
+			++Entered;
+			Rendezvous.notify_all();
+			if (!Rendezvous.wait_for(Lock, std::chrono::seconds(5), [&] { return Entered == 2; }))
+			{
+				Overlapped = false;
+			}
+		}
+		Pool.ParallelFor(2, 1, [&](size_t) { ++Visits[I]; });
+	});
+	EXPECT(Overlapped);
+	for (unsigned Count : Visits)
+	{
+		EXPECT(Count == 2);
+	}
+	bool Caught = false;
+	try
+	{
+		Pool.ParallelFor(12, 1, [](size_t I)
+		{
+			if (I == 4)
+			{
+				throw std::runtime_error("Range operation failed");
+			}
+		});
+	}
+	catch (const std::runtime_error&)
+	{
+		Caught = true;
+	}
+	EXPECT(Caught);
+	Pool.CreateWorkers(0);
+	unsigned Sum = 0;
+	Pool.ParallelFor(6, 0, [&](size_t I) { Sum += static_cast<unsigned>(I); });
+	EXPECT(Sum == 15);
 }
 
 void TestGraph()
@@ -472,7 +522,7 @@ void TestListSet()
 	EXPECT(s[4].size() == 0);
 
 	std::vector<int> v;
-	for (auto list : s)
+	for (Riemann::ListSet<int>::ListProxy list : s)
 	{
 		v.push_back(list.size());
 	}
@@ -484,7 +534,7 @@ void TestListSet()
 	s[3].clear();
 	s[4].clear();
 
-	auto s0 = s[0];
+	Riemann::ListSet<int>::ListProxy s0 = s[0];
 	for (int i = 0; i < 10; ++i)
 		s0.push_back(i);
 	s0.remove_at(0, false);
@@ -499,7 +549,7 @@ void TestListSet()
 	{
 		sum += *it;
 	}
-	for (auto i : s0)
+	for (int i : s0)
 	{
 		sum += i;
 	}
@@ -824,7 +874,7 @@ void TestSmallMap()
 	EXPECT(m[3] == 30);
 
 	int sum = 0;
-	for (auto it : m)
+	for (Riemann::SmallMap<int, int>::Pair it : m)
 	{
 		sum += it.key;
 	}
@@ -888,7 +938,7 @@ void TestLinearMap()
 	EXPECT(m[3] == 30);
 
 	int sum = 0;
-	for (auto it : m)
+	for (Riemann::LinearMap<int, int>::Pair it : m)
 	{
 		sum += it.key;
 	}
@@ -1017,7 +1067,8 @@ void TestFluidSimulation()
 	openTop.AddFluidBox(Vector3(0.1f, 0.75f, 0.1f), Vector3(0.9f, 1.0f, 0.9f),
 		Vector3(0.0f, 5.0f, 0.0f));
 	const float openTopMass = openTop.GetTotalMass();
-	for (int frame = 0; frame < 4; ++frame) openTop.Step(openTopSettings.MaxTimeStep);
+	for (int frame = 0; frame < 4; ++frame)
+	    openTop.Step(openTopSettings.MaxTimeStep);
 	EXPECT(openTop.GetTotalMass() < 0.99f * openTopMass);
 
 	Riemann::FluidSimulationSettings tiltedTankSettings = openTopSettings;
@@ -1029,7 +1080,8 @@ void TestFluidSimulation()
 	const Transform tiltedTransform(containerCenter - tankRotation * containerCenter, tankRotation);
 	EXPECT(tiltedTank.SetContainerTransform(tiltedTransform));
 	const float tiltedTankMass = tiltedTank.GetTotalMass();
-	for (int frame = 0; frame < 120; ++frame) tiltedTank.Step(tiltedTankSettings.MaxTimeStep);
+	for (int frame = 0; frame < 120; ++frame)
+	    tiltedTank.Step(tiltedTankSettings.MaxTimeStep);
 	EXPECT(tiltedTank.GetTotalMass() < 0.99f * tiltedTankMass);
 
 	Riemann::FluidSimulation projection(settings);
@@ -1090,33 +1142,43 @@ void TestFluidSimulation()
 		EXPECT(particle.Position.z <= settings.BoundsMax.z - particleRadius);
 	}
 
-	auto GridMomentum = [](const Riemann::FluidSimulation& simulation) -> Vector3
+	struct GridMomentumCallable
 	{
-		const Vector3 cellSize = simulation.GetCellSize();
-		const double cellVolume = (double)cellSize.x * (double)cellSize.y * (double)cellSize.z;
-		const std::vector<float>& density = simulation.GetGridDensity();
-		const std::vector<Vector3>& velocity = simulation.GetGridVelocity();
-		double x = 0.0, y = 0.0, z = 0.0;
-		for (size_t index = 0; index < density.size(); ++index)
+
+		Vector3 operator()(const Riemann::FluidSimulation& simulation) const
 		{
-			const double mass = (double)density[index] * cellVolume;
-			x += mass * (double)velocity[index].x;
-			y += mass * (double)velocity[index].y;
-			z += mass * (double)velocity[index].z;
+			const Vector3 cellSize = simulation.GetCellSize();
+			const double cellVolume = (double)cellSize.x * (double)cellSize.y * (double)cellSize.z;
+			const std::vector<float>& density = simulation.GetGridDensity();
+			const std::vector<Vector3>& velocity = simulation.GetGridVelocity();
+			double x = 0.0, y = 0.0, z = 0.0;
+			for (size_t index = 0; index < density.size(); ++index)
+			{
+				const double mass = (double)density[index] * cellVolume;
+				x += mass * (double)velocity[index].x;
+				y += mass * (double)velocity[index].y;
+				z += mass * (double)velocity[index].z;
+			}
+			return Vector3((float)x, (float)y, (float)z);
 		}
-		return Vector3((float)x, (float)y, (float)z);
 	};
-	auto ParticleMomentum = [](const Riemann::FluidSimulation& simulation) -> Vector3
+	GridMomentumCallable GridMomentum{};
+	struct ParticleMomentumCallable
 	{
-		double x = 0.0, y = 0.0, z = 0.0;
-		for (const Riemann::FluidParticle& particle : simulation.GetParticles())
+
+		Vector3 operator()(const Riemann::FluidSimulation& simulation) const
 		{
-			x += (double)particle.Mass * (double)particle.Velocity.x;
-			y += (double)particle.Mass * (double)particle.Velocity.y;
-			z += (double)particle.Mass * (double)particle.Velocity.z;
+			double x = 0.0, y = 0.0, z = 0.0;
+			for (const Riemann::FluidParticle& particle : simulation.GetParticles())
+			{
+				x += (double)particle.Mass * (double)particle.Velocity.x;
+				y += (double)particle.Mass * (double)particle.Velocity.y;
+				z += (double)particle.Mass * (double)particle.Velocity.z;
+			}
+			return Vector3((float)x, (float)y, (float)z);
 		}
-		return Vector3((float)x, (float)y, (float)z);
 	};
+	ParticleMomentumCallable ParticleMomentum{};
 
 	Riemann::FluidSimulationSettings impulseSettings;
 	impulseSettings.BoundsMin = Vector3::Zero();
@@ -1180,10 +1242,12 @@ void TestFluidRigidCoupling()
 	Riemann::RigidBody* rigid = world.CreateRigidBody(Riemann::GeometryFactory::CreateOBB(
 		Vector3(0.5f), Vector3(0.1f)), bodySettings);
 	EXPECT(rigid != nullptr);
-	if (rigid == nullptr) return;
+	if (rigid == nullptr)
+	    return;
 	Riemann::RigidBodyDynamic* box = rigid->CastDynamic();
 	EXPECT(box != nullptr);
-	if (box == nullptr) return;
+	if (box == nullptr)
+	    return;
 	box->InvMass = 0.2f;
 
 	Riemann::FluidRigidCouplingSettings couplingSettings;
@@ -1445,7 +1509,8 @@ void TestAerodynamicsSimulation()
 		EXPECT(simulation.IsInitialized());
 		simulation.Step(1.0e-4f);
 		EXPECT(simulation.GetPendingTime() > 0.0);
-		for (float density : simulation.GetGridDensity()) EXPECT(std::isfinite(density));
+		for (float density : simulation.GetGridDensity())
+		    EXPECT(std::isfinite(density));
 	}
 	{
 		Riemann::AerodynamicsSimulationSettings thin = settings;
@@ -1483,7 +1548,8 @@ void TestAerodynamicsSimulation()
 	eulerian.Step(settings.MaxTimeStep);
 	EXPECT(eulerian.Sample(Vector3(0.52f, 0.5f, 0.5f)).Velocity.x > 0.0f);
 	EXPECT(eulerian.GetTotalMomentum().SquareLength() < 1.0e-4f);
-	for (int frame = 1; frame < 20; ++frame) eulerian.Step(1.0f / 120.0f);
+	for (int frame = 1; frame < 20; ++frame)
+	    eulerian.Step(1.0f / 120.0f);
 	EXPECT_NEAR(eulerian.GetTotalMass(), initialMass, 0.002f * initialMass);
 	for (size_t index = 0; index < eulerian.GetGridDensity().size(); ++index)
 	{
@@ -1545,7 +1611,8 @@ void TestAerodynamicsSimulation()
 	EXPECT(lagrangianDensityField.size() == 512);
 	for (float density : lagrangianDensityField)
 		EXPECT(std::isfinite(density) && density > 0.0f);
-	for (int frame = 0; frame < 5; ++frame) lagrangian.Step(1.0f / 240.0f);
+	for (int frame = 0; frame < 5; ++frame)
+	    lagrangian.Step(1.0f / 240.0f);
 	float maxAmbientSpeed = 0.0f;
 	for (const Riemann::AirParticle& particle : lagrangian.GetParticles())
 		maxAmbientSpeed = std::max(maxAmbientSpeed, particle.Velocity.Length());
@@ -1642,7 +1709,8 @@ void TestMarchingCubes()
 		Riemann::FluidSurfaceMesh mesh;
 		EXPECT(Riemann::MarchingCubes::Extract(input, &mesh));
 		EXPECT(mesh.Indices.size() % 3 == 0);
-		for (uint32_t index : mesh.Indices) EXPECT(index < mesh.Positions.size());
+		for (uint32_t index : mesh.Indices)
+		    EXPECT(index < mesh.Positions.size());
 		for (size_t triangle = 0; triangle < mesh.Indices.size(); triangle += 3)
 		{
 			const Vector3& a = mesh.Positions[mesh.Indices[triangle]];
@@ -1681,11 +1749,13 @@ void TestMarchingCubes()
 		{
 			uint32_t a = sphere.Indices[triangle + (size_t)edge];
 			uint32_t b = sphere.Indices[triangle + (size_t)((edge + 1) % 3)];
-			if (b < a) std::swap(a, b);
+			if (b < a)
+			    std::swap(a, b);
 			++edgeUse[std::make_pair(a, b)];
 		}
 	}
-	for (const auto& edge : edgeUse) EXPECT(edge.second == 2);
+	for (const std::pair<const std::pair<unsigned int, unsigned int>, int> &edge : edgeUse)
+	    EXPECT(edge.second == 2);
 
 	Riemann::FluidSurfaceMesh sphereAgain;
 	EXPECT(Riemann::MarchingCubes::Extract(input, &sphereAgain));
@@ -1730,6 +1800,7 @@ void TestCores()
 	TestBitSetOperations();
 	// TestThreadPool();
 	// TestJob();
+	TestParallelRanges();
 	TestGraph();
 	TestListSet();
 	TestMapAndSetCapacity();

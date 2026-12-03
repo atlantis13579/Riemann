@@ -48,8 +48,10 @@ namespace
 			first.SetParticleVelocity(i, Vector3::UnitX());
 			second.SetParticleVelocity(i, Vector3::UnitX());
 		}
-		for (int i = 0; i < 60; ++i) first.Simulate(1.0f / 60.0f);
-		for (int i = 0; i < 30; ++i) second.Simulate(1.0f / 30.0f);
+		for (int i = 0; i < 60; ++i)
+		    first.Simulate(1.0f / 60.0f);
+		for (int i = 0; i < 30; ++i)
+		    second.Simulate(1.0f / 30.0f);
 		EXPECT_NEAR(first.GetParticleVelocity(0).x, second.GetParticleVelocity(0).x, 1.0e-4f);
 	}
 
@@ -62,7 +64,8 @@ namespace
 		settings.SolverIterations = iterations;
 		RopeSystem rope(settings, Vector3::Zero(), Vector3::UnitX());
 		rope.PinParticle(0, Vector3::Zero());
-		for (int frame = 0; frame < (int)(5.0f / dt); ++frame) rope.Simulate(dt);
+		for (int frame = 0; frame < (int)(5.0f / dt); ++frame)
+		    rope.Simulate(dt);
 		return rope.GetParticle(1).Position.x - 1.0f;
 	}
 
@@ -158,7 +161,8 @@ namespace
 		settings.RestLength = 10.0f;
 		RopeSystem resting(settings, Vector3::Zero(), Vector3::Zero());
 		resting.AddSphereCollider(nullptr, 1.0f, Vector3::Zero());
-		for (int frame = 0; frame < 120; ++frame) resting.Simulate(1.0f / 60.0f);
+		for (int frame = 0; frame < 120; ++frame)
+		    resting.Simulate(1.0f / 60.0f);
 		EXPECT_NEAR(resting.GetParticle(0).Position.Length(), 1.1f, 1.0e-4f);
 		EXPECT(resting.GetParticleVelocity(0).Length() < 1.0e-4f);
 	}

@@ -377,17 +377,22 @@ namespace Maths
 				target = -target;
 			}
 
-			auto sinx_over_x = [](float x)
+			struct Sinx_over_xCallable
 			{
-				if (x * x < 1e-12f)
+
+				float operator()(float x) const
 				{
-					return 1.0f;
-				}
-				else
-				{
-					return sinf(x) / x;
+					if (x * x < 1e-12f)
+					{
+						return 1.0f;
+					}
+					else
+					{
+						return sinf(x) / x;
+					}
 				}
 			};
+			Sinx_over_xCallable sinx_over_x{};
 
 			Quaternion q1 = start - target;
 			float lengthD = sqrtf(q1.Dot(q1));

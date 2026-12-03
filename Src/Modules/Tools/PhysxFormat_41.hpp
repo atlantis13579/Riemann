@@ -344,8 +344,14 @@ namespace PhysxFormat_41
 			return base;
 		}
 
-		template<typename T>
-		void			translatePxBase(T*& base) { if (base) { base = static_cast<T*>(resolveReference(PX_SERIAL_REF_KIND_PXBASE, size_t(base))); } }
+		template <typename T>
+		void translatePxBase(T *&base)
+		{
+		    if (base)
+		    {
+			base = static_cast<T *>(resolveReference(PX_SERIAL_REF_KIND_PXBASE, size_t(base)));
+		    }
+		}
 
 	public:
 		uint8_t* mExtraDataAddress;

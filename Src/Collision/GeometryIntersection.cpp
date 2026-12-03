@@ -2,9 +2,12 @@
 #include "GeometryObject.h"
 #include "GeometryIntersection.h"
 #include "GeometryDifference.h"
+#include "../CollisionPrimitive/ConvexSweep.h"
+#include "../CollisionPrimitive/Ray3.h"
 #include "../CollisionPrimitive/DistanceFieldShape.h"
 #include "EPAPenetration.h"
 #include <limits>
+#include <type_traits>
 
 #include "../Maths/Transform.h"
 #include "../CollisionPrimitive/AxisAlignedBox3.h"
@@ -204,7 +207,7 @@ namespace Riemann
 	}
 
 	template <class T>
-	bool	SweepTBox(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+	bool	SweepTBox(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
 	{
 		// Conservative advancement: the closest Minkowski point defines a separating
 		// plane. Advance by distance / closing speed, then recompute the plane. Pure
@@ -224,30 +227,37 @@ namespace Riemann
 			const GJK_status Status = Distance.Solve(&Difference);
 			if (Status == GJK_status::Intersect || (Status == GJK_status::NotIntersect && Distance.distance <= GJK_MIN_DISTANCE))
 			{
-				if (Normal.IsZero()) Normal = Vector3::UnitY();
-				const Vector3 Support = Pose.LocalToWorld(Moving->GetSupport(Pose.WorldToLocalDirection(-Normal)));
-				Vector3 Point = t2->WorldToLocal(Support);
-				for (int Axis = 0; Axis < 3; ++Axis)
-					Point[Axis] = std::max(Target->Min[Axis], std::min(Point[Axis], Target->Max[Axis]));
-				if (p) *p = t1->WorldToLocal(t2->LocalToWorld(Point));
-				if (n) *n = t1->WorldToLocalDirection(Normal);
-				if (t) *t = Time;
-				return true;
+			    if (Normal.IsZero())
+				Normal = Vector3::UnitY();
+			    const Vector3 Support = Pose.LocalToWorld(Moving->GetSupport(Pose.WorldToLocalDirection(-Normal)));
+			    Vector3 Point = t2->WorldToLocal(Support);
+			    for (int Axis = 0; Axis < 3; ++Axis)
+				Point[Axis] = std::max(Target->Min[Axis], std::min(Point[Axis], Target->Max[Axis]));
+			    if (p)
+				*p = t1->WorldToLocal(t2->LocalToWorld(Point));
+			    if (n)
+				*n = t1->WorldToLocalDirection(Normal);
+			    if (t)
+				*t = Time;
+			    return true;
 			}
-			if (Status != GJK_status::NotIntersect || !std::isfinite(Distance.distance)) return false;
+			if (Status != GJK_status::NotIntersect || !std::isfinite(Distance.distance))
+			    return false;
 			const Vector3 Separation = Distance.closest.SafeUnit();
 			const float ClosingSpeed = Direction.Dot(Separation);
-			if (ClosingSpeed <= ClosingTolerance) return false;
+			if (ClosingSpeed <= ClosingTolerance)
+			    return false;
 			Normal = -Separation;
 			const float NextTime = Time + Distance.distance / ClosingSpeed;
-			if (!std::isfinite(NextTime) || NextTime <= Time) return false;
+			if (!std::isfinite(NextTime) || NextTime <= Time)
+			    return false;
 			Time = NextTime;
 		}
 		return false;
 	}
 
 	template <class T>
-	bool	SweepTPlane(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+	bool	SweepTPlane(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
 	{
 		const Transform2 trans(t2, t1);
 		const Plane3* plane = static_cast<const Plane3*>(Obj2);
@@ -262,16 +272,20 @@ namespace Riemann
 		const Vector3 Support = obj->GetSupport(-NormalNew);
 		const float Separation = (Support - OriginNew).Dot(NormalNew);
 		const float ClosingSpeed = -Dir.Dot(NormalNew);
-		if (Separation > 0.0f && ClosingSpeed <= ParallelTolerance) return false;
+		if (Separation > 0.0f && ClosingSpeed <= ParallelTolerance)
+		    return false;
 		const float Distance = Separation <= 0.0f ? 0.0f : Separation / ClosingSpeed;
-		if (t) *t = Distance;
-		if (n) *n = NormalNew;
-		if (p) *p = Support + Dir * Distance - NormalNew * std::min(Separation, 0.0f);
+		if (t)
+		    *t = Distance;
+		if (n)
+		    *n = NormalNew;
+		if (p)
+		    *p = Support + Dir * Distance - NormalNew * std::min(Separation, 0.0f);
 		return true;
 	}
 
 	template <class T>
-	bool	SweepTSphere(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+	bool	SweepTSphere(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
 	{
 		const Transform2 trans(t2, t1);
 		const Sphere3* sphere = static_cast<const Sphere3*>(Obj2);
@@ -282,7 +296,7 @@ namespace Riemann
 	}
 
     template <class T>
-    bool    SweepTCylinder(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+    bool    SweepTCylinder(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
     {
         const Transform2 trans(t2, t1);
         const Cylinder3* cy = static_cast<const Cylinder3*>(Obj2);
@@ -294,7 +308,7 @@ namespace Riemann
     }
 
     template <class T>
-    bool    SweepTCapsule(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+    bool    SweepTCapsule(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
     {
         const Transform2 trans(t2, t1);
         const Capsule3* capsule = static_cast<const Capsule3*>(Obj2);
@@ -305,14 +319,137 @@ namespace Riemann
         return obj->SweepCapsule(Dir, P0, P1, Radius, p, n, t);
     }
 
-    template <class T>
-    bool    SweepTConvexmesh(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
-    {
-        const Transform2 trans(t2, t1);		// TODO
-        const ConvexMesh* convex = static_cast<const ConvexMesh*>(Obj2);
-        const T* obj = static_cast<const T*>(Obj1);
-        return obj->SweepConvex(Dir, convex, p, n, t);
-    }
+	template<class Shape>
+	struct PosedSupport
+	{
+		const Shape& Local;
+		Transform Pose;
+		Vector3 GetCenter() const { return Pose.LocalToWorld(Local.GetCenter()); }
+		Vector3 GetSupport(const Vector3& Axis) const
+		{
+			return Pose.LocalToWorld(Local.GetSupport(Pose.WorldToLocalDirection(Axis)));
+		}
+	};
+
+	template<class Moving, class Target>
+	bool SweepPosedPair(const void* A, const void* B, const Transform* PoseA, const Transform* PoseB,
+		const Vector3& Direction, Vector3* Position, Vector3* Normal, float* Time, uint32_t*)
+	{
+		const PosedSupport<Target> Other{ *static_cast<const Target*>(B), PoseA->TransformInv(*PoseB) };
+		return SweepConvexPair(*static_cast<const Moving*>(A), Other, Direction, Position, Normal, Time);
+	}
+
+	struct TriangleSupport
+	{
+		Vector3 A, B, C;
+		Vector3 GetCenter() const { return (A + B + C) / 3; }
+		Vector3 GetSupport(const Vector3& Axis) const
+		{
+			const Vector3& Best = Axis.Dot(B - A) > 0 ? B : A;
+			return Axis.Dot(C - Best) > 0 ? C : Best;
+		}
+	};
+
+	struct PosedHull : PosedSupport<ConvexMesh>
+	{
+		PosedHull(const ConvexMesh& Hull, const Transform& Relative) : PosedSupport<ConvexMesh>{Hull, Relative} {}
+		struct Cast
+		{
+			const PosedHull& Hull;
+			Vector3 Direction;
+			Vector3 Point, Normal;
+			uint32_t Face = UINT32_MAX;
+
+			static void Test(void* Context, uint32_t FaceIndex, const Vector3& A, const Vector3& B,
+				const Vector3& C, float& Best)
+			{
+				Cast& Query = *static_cast<Cast*>(Context);
+				float Time;
+				Vector3 Point, Normal;
+				if (SweepConvexPair(Query.Hull, TriangleSupport{A, B, C}, Query.Direction, &Point, &Normal, &Time)
+					&& (Time < Best || (Time == Best && FaceIndex < Query.Face)))
+				{
+					Best = Time;
+					Query.Face = FaceIndex;
+					Query.Point = Point;
+					Query.Normal = Normal;
+				}
+			}
+
+			bool Write(float Best, Vector3* P, Vector3* N, float* T, uint32_t* Index) const
+			{
+				if (Face == UINT32_MAX)
+					return false;
+				if (P)
+				{
+					*P = Point;
+				}
+				if (N)
+				{
+					*N = Normal;
+				}
+				if (T)
+				{
+					*T = Best;
+				}
+				if (Index)
+				{
+					*Index = Face;
+				}
+				return true;
+			}
+		};
+
+		bool SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* Mesh, Vector3* P, Vector3* N,
+			float* T, uint32_t* Index) const
+		{
+			if (!Local.NumVertices)
+				return false;
+			Cast Query{*this, Direction};
+			float Best = FLT_MAX;
+			Mesh->SweepBVH(Box3::Transform(Local.Bounds, Pose.pos, Pose.quat), Direction, Best, Cast::Test, &Query);
+			return Query.Write(Best, P, N, T, Index);
+		}
+
+		bool SweepHeightField(const Vector3& Direction, const HeightField3* Field, Vector3* P, Vector3* N,
+			float* T, uint32_t* Index) const
+		{
+			if (!Local.NumVertices || !Field->Cells || Field->nX < 2 || Field->nZ < 2)
+				return false;
+			const Box3 Bounds = Box3::Transform(Local.Bounds, Pose.pos, Pose.quat);
+			float Enter = 0, Exit = FLT_MAX;
+			for (int Axis = 0; Axis < 3; ++Axis)
+				if (!Ray3::RayIntersectAABB_1D(0, Direction[Axis], Field->BV.Min[Axis] - Bounds.Max[Axis],
+					Field->BV.Max[Axis] - Bounds.Min[Axis], &Enter, &Exit))
+					return false;
+			Box3 Swept(Bounds.Min + Enter * Direction, Bounds.Max + Enter * Direction);
+			Swept.Encapsulate(Bounds.Min + Exit * Direction);
+			Swept.Encapsulate(Bounds.Max + Exit * Direction);
+			Box3 Region;
+			if (!Swept.GetIntersection(Field->BV, Region))
+				return false;
+			const int MinX = std::max(0, (int)std::ceil((Region.Min.x - Field->BV.Min.x) * Field->InvDX) - 1);
+			const int MinZ = std::max(0, (int)std::ceil((Region.Min.z - Field->BV.Min.z) * Field->InvDZ) - 1);
+			const int MaxX = std::min((int)Field->nX - 2, (int)((Region.Max.x - Field->BV.Min.x) * Field->InvDX));
+			const int MaxZ = std::min((int)Field->nZ - 2, (int)((Region.Max.z - Field->BV.Min.z) * Field->InvDZ));
+			float Best = FLT_MAX;
+			Cast Query{*this, Direction};
+			for (int Z = MinZ; Z <= MaxZ; ++Z)
+				for (int X = MinX; X <= MaxX; ++X)
+				{
+					Vector3 Points[6];
+					const int Count = Field->GetCellTriangle(X, Z, Points);
+					for (int I = 0; I < Count; I += 3)
+						Cast::Test(&Query, Field->GetTriangleFaceIndex(X, Z, I / 3), Points[I], Points[I+1], Points[I+2], Best);
+				}
+			return Query.Write(Best, P, N, T, Index);
+		}
+	};
+
+	static PosedHull MakeConcaveSweepShape(const ConvexMesh* Shape, const Transform* Pose, const Transform* Target)
+	{
+		return PosedHull(*Shape, Target->TransformInv(*Pose));
+	}
 
 	static Sphere3 MakeConcaveSweepShape(const Sphere3* Shape, const Transform* ShapeTransform, const Transform* ConcaveTransform)
 	{
@@ -351,9 +488,9 @@ namespace Riemann
 	{
 		template <class ShapeType>
 		static bool Sweep(const ShapeType& Shape, const Vector3& Direction, const HeightField3* Concave,
-			Vector3* Position, Vector3* Normal, float* Time)
+			Vector3* Position, Vector3* Normal, float* Time, uint32_t* FaceIndex)
 		{
-			return Shape.SweepHeightField(Direction, Concave, Position, Normal, Time);
+			return Shape.SweepHeightField(Direction, Concave, Position, Normal, Time, FaceIndex);
 		}
 	};
 
@@ -362,23 +499,25 @@ namespace Riemann
 	{
 		template <class ShapeType>
 		static bool Sweep(const ShapeType& Shape, const Vector3& Direction, const TriangleMesh* Concave,
-			Vector3* Position, Vector3* Normal, float* Time)
+			Vector3* Position, Vector3* Normal, float* Time, uint32_t* FaceIndex)
 		{
-			return Shape.SweepTriangleMesh(Direction, Concave, Position, Normal, Time);
+			return Shape.SweepTriangleMesh(Direction, Concave, Position, Normal, Time, FaceIndex);
 		}
 	};
 
 	template <class ShapeType, class ConcaveType>
 	static bool SweepTConcave(const void* Obj1, const void* Obj2, const Transform* ShapeTransform, const Transform* ConcaveTransform,
-		const Vector3& Direction, Vector3* Position, Vector3* Normal, float* Time)
+		const Vector3& Direction, Vector3* Position, Vector3* Normal, float* Time, uint32_t* FaceIndex)
 	{
 		const ShapeType* Shape = static_cast<const ShapeType*>(Obj1);
 		const ConcaveType* Concave = static_cast<const ConcaveType*>(Obj2);
-		const auto TransformedShape = MakeConcaveSweepShape(Shape, ShapeTransform, ConcaveTransform);
+		using CastShape = decltype(MakeConcaveSweepShape(Shape, ShapeTransform, ConcaveTransform));
+		const CastShape TransformedShape =
+			MakeConcaveSweepShape(Shape, ShapeTransform, ConcaveTransform);
 		const Vector3 ConcaveDirection = ConcaveTransform->WorldToLocalDirection(ShapeTransform->LocalToWorldDirection(Direction));
 		Vector3 ConcavePosition;
 		Vector3 ConcaveNormal;
-		if (!ConcaveSweep<ConcaveType>::Sweep(TransformedShape, ConcaveDirection, Concave, &ConcavePosition, &ConcaveNormal, Time))
+		if (!ConcaveSweep<ConcaveType>::Sweep(TransformedShape, ConcaveDirection, Concave, &ConcavePosition, &ConcaveNormal, Time, FaceIndex))
 		{
 			return false;
 		}
@@ -396,19 +535,19 @@ namespace Riemann
 
 	template <class T>
 	bool SweepTHeightfield(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2,
-		const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+		const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
 	{
-		return SweepTConcave<T, HeightField3>(Obj1, Obj2, t1, t2, Dir, p, n, t);
+		return SweepTConcave<T, HeightField3>(Obj1, Obj2, t1, t2, Dir, p, n, t, FaceIndex);
 	}
 
 	template <class T>
 	bool SweepTTriangleMesh(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2,
-		const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+		const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
 	{
-		return SweepTConcave<T, TriangleMesh>(Obj1, Obj2, t1, t2, Dir, p, n, t);
+		return SweepTConcave<T, TriangleMesh>(Obj1, Obj2, t1, t2, Dir, p, n, t, FaceIndex);
 	}
 
-    bool SweepNotSuppoer(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t)
+    bool SweepNotSuppoer(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, const Vector3& Dir, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex)
     {
         return false;
     }
@@ -521,7 +660,7 @@ namespace Riemann
         REG_SWEEP_FUNC(PrimitiveType::BOX, PrimitiveType::CYLINDER, SweepTCylinder<AxisAlignedBox3>);
         REG_SWEEP_FUNC(PrimitiveType::BOX, PrimitiveType::CAPSULE, SweepTCapsule<AxisAlignedBox3>);
         REG_SWEEP_FUNC(PrimitiveType::BOX, PrimitiveType::HEIGHTFIELD, SweepTHeightfield<AxisAlignedBox3>);
-        REG_SWEEP_FUNC(PrimitiveType::BOX, PrimitiveType::CONVEX_MESH, SweepTConvexmesh<AxisAlignedBox3>);
+        REG_SWEEP_FUNC(PrimitiveType::BOX, PrimitiveType::CONVEX_MESH, (SweepPosedPair<AxisAlignedBox3, ConvexMesh>));
         REG_SWEEP_FUNC(PrimitiveType::BOX, PrimitiveType::TRIANGLE_MESH, SweepTTriangleMesh<AxisAlignedBox3>);
         REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::BOX, SweepTBox<Sphere3>);
         REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::PLANE, SweepTPlane<Sphere3>);
@@ -529,7 +668,7 @@ namespace Riemann
         REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::CYLINDER, SweepTCylinder<Sphere3>);
         REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::CAPSULE, SweepTCapsule<Sphere3>);
         REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::HEIGHTFIELD, SweepTHeightfield<Sphere3>);
-        REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::CONVEX_MESH, SweepTConvexmesh<Sphere3>);
+        REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::CONVEX_MESH, (SweepPosedPair<Sphere3, ConvexMesh>));
         REG_SWEEP_FUNC(PrimitiveType::SPHERE, PrimitiveType::TRIANGLE_MESH, SweepTTriangleMesh<Sphere3>);
         REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::BOX, SweepTBox<Cylinder3>);
         REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::PLANE, SweepTPlane<Cylinder3>);
@@ -537,7 +676,7 @@ namespace Riemann
         REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CYLINDER, SweepTCylinder<Cylinder3>);
         REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CAPSULE, SweepTCapsule<Cylinder3>);
         REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::HEIGHTFIELD, SweepTHeightfield<Cylinder3>);
-        REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CONVEX_MESH, SweepTConvexmesh<Cylinder3>);
+        REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CONVEX_MESH, (SweepPosedPair<Cylinder3, ConvexMesh>));
         REG_SWEEP_FUNC(PrimitiveType::CYLINDER, PrimitiveType::TRIANGLE_MESH, SweepTTriangleMesh<Cylinder3>);
         REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::BOX, SweepTBox<Capsule3>);
 		REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::PLANE, SweepTPlane<Capsule3>);
@@ -545,7 +684,7 @@ namespace Riemann
 		REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CYLINDER, SweepTCylinder<Capsule3>);
         REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CAPSULE, SweepTCapsule<Capsule3>);
         REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::HEIGHTFIELD, SweepTHeightfield<Capsule3>);
-        REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CONVEX_MESH, SweepTConvexmesh<Capsule3>);
+        REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CONVEX_MESH, (SweepPosedPair<Capsule3, ConvexMesh>));
         REG_SWEEP_FUNC(PrimitiveType::CAPSULE, PrimitiveType::TRIANGLE_MESH, SweepTTriangleMesh<Capsule3>);
         REG_SWEEP_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::BOX, SweepNotSuppoer);
         REG_SWEEP_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::PLANE, SweepNotSuppoer);
@@ -555,14 +694,14 @@ namespace Riemann
         REG_SWEEP_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::HEIGHTFIELD, SweepNotSuppoer);
         REG_SWEEP_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::CONVEX_MESH, SweepNotSuppoer);
         REG_SWEEP_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::TRIANGLE_MESH, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::BOX, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::PLANE, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::SPHERE, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CYLINDER, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CAPSULE, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::HEIGHTFIELD, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CONVEX_MESH, SweepNotSuppoer);
-        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::TRIANGLE_MESH, SweepNotSuppoer);
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::BOX, (SweepPosedPair<ConvexMesh, AxisAlignedBox3>));
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::PLANE, SweepTPlane<ConvexMesh>);
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::SPHERE, (SweepPosedPair<ConvexMesh, Sphere3>));
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CYLINDER, (SweepPosedPair<ConvexMesh, Cylinder3>));
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CAPSULE, (SweepPosedPair<ConvexMesh, Capsule3>));
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::HEIGHTFIELD, SweepTHeightfield<ConvexMesh>);
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CONVEX_MESH, (SweepPosedPair<ConvexMesh, ConvexMesh>));
+        REG_SWEEP_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::TRIANGLE_MESH, SweepTTriangleMesh<ConvexMesh>);
         REG_SWEEP_FUNC(PrimitiveType::TRIANGLE_MESH, PrimitiveType::BOX, SweepNotSuppoer);
         REG_SWEEP_FUNC(PrimitiveType::TRIANGLE_MESH, PrimitiveType::PLANE, SweepNotSuppoer);
         REG_SWEEP_FUNC(PrimitiveType::TRIANGLE_MESH, PrimitiveType::SPHERE, SweepNotSuppoer);

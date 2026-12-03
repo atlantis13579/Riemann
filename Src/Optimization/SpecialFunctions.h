@@ -1,5 +1,7 @@
 #pragma once
 
+#include <type_traits>
+
 namespace Maths
 {
 namespace Optimization
@@ -67,11 +69,11 @@ T Rosenbrock2D(const T a, const T b, const T* x, int dim, T* gradient)
 #define NUMERIAL_GRADIENT(_eval, _x, _dim, _dx, _gradient)	\
 		for (int i = 0; i < _dim; ++i)	\
 		{ \
-			auto tx = _x[i]; \
+			typename std::decay<decltype((_x)[i])>::type tx = _x[i]; \
 			_x[i] = tx - _dx; \
-			auto f1 = _eval(_x, Dim); \
+			typename std::decay<decltype(_eval(_x, Dim))>::type f1 = _eval(_x, Dim); \
 			_x[i] = tx + _dx; \
-			auto f2 = _eval(_x, Dim); \
+			typename std::decay<decltype(_eval(_x, Dim))>::type f2 = _eval(_x, Dim); \
 			_x[i] = tx; \
 			_gradient[i] = (f2 - f1) / (_dx * 2); \
 		}

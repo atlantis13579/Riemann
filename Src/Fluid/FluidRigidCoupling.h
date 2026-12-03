@@ -46,6 +46,7 @@ namespace Riemann
 		explicit FluidRigidCoupling(FluidSimulation* Fluid,
 			const FluidRigidCouplingSettings& Settings = FluidRigidCouplingSettings());
 
+		void CaptureState(PhysicsStateRecorder& state) override;
 		void Update(float DeltaTime) override;
 		bool ApplyForce(RigidBodyDynamic* Rigid) override;
 

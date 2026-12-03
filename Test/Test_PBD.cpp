@@ -61,7 +61,8 @@ namespace
 		EXPECT(world.GetPositionSolver() != nullptr);
 		RigidBodyDynamic* body = PBDDynamic(world, GeometryFactory::CreateSphere(Vector3(1, 2, 3), 0.2f), Vector3(2, -1, 0.5f));
 		body->W = Vector3(0, 0, 1);
-		for (int frame = 0; frame < 60; ++frame) world.Simulate();
+		for (int frame = 0; frame < 60; ++frame)
+		    world.Simulate();
 		EXPECT_SAME(body->X, Vector3(3, 1, 3.5f));
 		EXPECT_SAME(body->V, Vector3(2, -1, 0.5f));
 		EXPECT_NEAR(body->W.z, 1.0f, 0.002f);
@@ -72,7 +73,8 @@ namespace
 
 		PhysicsWorld gravityWorld(PBDWorldSettings(Vector3(0, -10, 0)));
 		RigidBodyDynamic* falling = PBDDynamic(gravityWorld, GeometryFactory::CreateSphere(Vector3(0, 5, 0), 0.2f));
-		for (int frame = 0; frame < 30; ++frame) gravityWorld.Simulate();
+		for (int frame = 0; frame < 30; ++frame)
+		    gravityWorld.Simulate();
 		EXPECT_NEAR(falling->V.y, -5.0f, 0.002f);
 		EXPECT_NEAR(falling->X.y, 3.75f, 0.06f);
 
@@ -85,7 +87,8 @@ namespace
 		defaultSleepWorld.Simulate();
 		EXPECT_FALSE(small->Sleeping);
 		EXPECT(small->V.y < -0.1f);
-		for (int frame = 1; frame < 30; ++frame) defaultSleepWorld.Simulate();
+		for (int frame = 1; frame < 30; ++frame)
+		    defaultSleepWorld.Simulate();
 		EXPECT(small->X.y < 4.0f);
 		EXPECT_FALSE(small->Sleeping);
 	}
@@ -174,9 +177,11 @@ namespace
 		solver.BeginStep({ body }, dt);
 		solver.PredictPoses(dt);
 		solver.AddContacts({ ground->Geometries()[0], shape }, { &manifold });
-		for (int i = 0; i < settings.PositionIterations; ++i) solver.SolvePositions(dt);
+		for (int i = 0; i < settings.PositionIterations; ++i)
+		    solver.SolvePositions(dt);
 		solver.ReconstructVelocities(dt);
-		for (int i = 0; i < settings.VelocityIterations; ++i) solver.SolveVelocities(dt);
+		for (int i = 0; i < settings.VelocityIterations; ++i)
+		    solver.SolveVelocities(dt);
 		solver.EndStep(dt);
 		printf("  PBD depenetration: y=%.5f speed=%.6f angularSpeed=%.6f\n", body->X.y, body->V.Length(), body->W.Length());
 		EXPECT(body->X.y > 0.3f);
@@ -195,7 +200,8 @@ namespace
 		RigidBodyDynamic* body = PBDDynamic(world, GeometryFactory::CreateOBB(Vector3(0, 0.5f, 0), Vector3(0.5f)), Vector3(3, 0, 0));
 		body->InvInertia = Matrix3::Zero();
 		body->SetDefaultPhysicsMaterial(material);
-		for (int frame = 0; frame < 60; ++frame) world.Simulate();
+		for (int frame = 0; frame < 60; ++frame)
+		    world.Simulate();
 		distance = body->X.x;
 		EXPECT_NEAR(body->X.y, 0.5f, 0.03f);
 		EXPECT(std::abs(body->V.y) < 0.1f);
@@ -221,7 +227,8 @@ namespace
 			body->SetDefaultPhysicsMaterial(DefaultPhysicsMaterial::Concrete);
 			boxes.push_back(body);
 		}
-		for (int frame = 0; frame < 240; ++frame) world.Simulate();
+		for (int frame = 0; frame < 240; ++frame)
+		    world.Simulate();
 		for (size_t i = 0; i < boxes.size(); ++i)
 		{
 			const RigidBodyDynamic* body = boxes[i];
@@ -239,7 +246,8 @@ namespace
 		RigidBodyDynamic* frozen = PBDDynamic(world, GeometryFactory::CreateOBB(Vector3::Zero(), Vector3::One()));
 		frozen->Freeze();
 		RigidBodyDynamic* body = PBDDynamic(world, GeometryFactory::CreateSphere(Vector3(0, 1.4f, 0), 0.5f));
-		for (int frame = 0; frame < 60; ++frame) world.Simulate();
+		for (int frame = 0; frame < 60; ++frame)
+		    world.Simulate();
 		EXPECT_SAME(frozen->X, Vector3::Zero());
 		EXPECT(frozen->Q == Quaternion::One());
 		EXPECT(frozen->Sleeping && frozen->Freezing);
@@ -273,7 +281,8 @@ namespace
 		RigidBodyDynamic* bob = PBDDynamic(pendulum, bobShape);
 		DistanceConstraint* joint = pendulum.CreateDistanceConstraint(anchor, bob, anchor->X, bob->X, 1.0f, 1.0f);
 		EXPECT(joint != nullptr);
-		for (int frame = 0; frame < 120; ++frame) pendulum.Simulate();
+		for (int frame = 0; frame < 120; ++frame)
+		    pendulum.Simulate();
 		EXPECT_NEAR(joint->GetCurrentDistance(), 1.0f, 0.01f);
 		EXPECT(std::isfinite(bob->V.Length()) && bob->V.Length() < 10.0f);
 		EXPECT_SAME(anchor->X, Vector3::Zero());
@@ -298,7 +307,8 @@ namespace
 		trigger->SetTriggerEnabled(true);
 		EXPECT(world.CreateRigidBody(trigger, fixed) != nullptr);
 		RigidBodyDynamic* body = PBDDynamic(world, GeometryFactory::CreateSphere(Vector3(-2, 0, 0), 0.2f), Vector3(4, 0, 0));
-		for (int frame = 0; frame < 60; ++frame) world.Simulate();
+		for (int frame = 0; frame < 60; ++frame)
+		    world.Simulate();
 		EXPECT(triggerCount > 0);
 		EXPECT(contactCount == 0);
 		EXPECT_SAME(body->X, Vector3(2, 0, 0));
@@ -337,7 +347,8 @@ namespace
 		RopeSystem* rope = ropeWorld.CreateRope(ropeSettings, Vector3::Zero(), pulled->X);
 		EXPECT(rope->PinParticle(0, Vector3::Zero()));
 		EXPECT(rope->AttachRigidBody(4, pulled, pulled->X));
-		for (int frame = 0; frame < 30; ++frame) ropeWorld.Simulate();
+		for (int frame = 0; frame < 30; ++frame)
+		    ropeWorld.Simulate();
 		EXPECT(pulled->X.x < 1.9f);
 		EXPECT(std::isfinite(pulled->X.x) && std::isfinite(pulled->V.Length()));
 		EXPECT((rope->GetParticle(4).Position - pulled->X).Length() < 0.15f);
@@ -390,7 +401,8 @@ static void TestSpherePlaneContactTransforms()
 		std::vector<ContactManifold*> contacts;
 		narrow->CollisionDetection(GeometryWorldStateSpan(pointers, 2), { OverlapPair(0, 1) }, &contacts);
 		EXPECT(contacts.size() == 1);
-		if (contacts.empty()) continue;
+		if (contacts.empty())
+		    continue;
 		EXPECT(contacts[0]->NumContactPointCount == 1);
 		const Contact& contact = contacts[0]->ContactPoints[0];
 		EXPECT_NEAR(contact.PenetrationDepth, 0.1f, 1.0e-5f);
@@ -570,7 +582,8 @@ namespace
 		EXPECT(dispatcher.Execute(result.Bodies, result.Contacts, parameters, PBDBackendStage::Reconstruct));
 		EXPECT(dispatcher.Execute(result.Bodies, result.Contacts, parameters, PBDBackendStage::Velocity));
 		CheckDispatch(dispatcher.GetStatistics(), backend, false, true);
-		if (independent) EXPECT(dispatcher.GetStatistics().MaxBatchSize >= 17);
+		if (independent)
+		    EXPECT(dispatcher.GetStatistics().MaxBatchSize >= 17);
 		for (size_t i = 0; i < input.Bodies.size(); ++i)
 			if (!input.Bodies[i].Flags.x)
 				EXPECT(std::memcmp(&result.Bodies[i], &input.Bodies[i], sizeof(PBDBackendBody)) == 0);
@@ -636,7 +649,8 @@ namespace
 			EXPECT(dispatcher.Configure(backend, false));
 			BackendRecords records;
 			records.Bodies = { BackendBody(Vector3::Zero(), false), BackendBody(Vector3(0.4f, 0, 0), true), BackendBody(Vector3(1.3f, 0, 0), true) };
-			for (PBDBackendBody& body : records.Bodies) body.InverseInertia0 = body.InverseInertia1 = body.InverseInertia2 = {};
+			for (PBDBackendBody &body : records.Bodies)
+			    body.InverseInertia0 = body.InverseInertia1 = body.InverseInertia2 = {};
 			records.Contacts = {
 				BackendContact(records.Bodies, 0, 1, Vector3::Zero(), Vector3::UnitX(), 0.1f),
 				BackendContact(records.Bodies, 1, 2, Vector3(0.9f, 0, 0), Vector3::UnitX(), 0.1f)
@@ -726,9 +740,11 @@ namespace
 		}
 		solver->AddContacts(geometries, { &manifold });
 		EXPECT(solver->GetContactCount() == 2);
-		for (int i = 0; i < 8; ++i) solver->SolvePositions(dt);
+		for (int i = 0; i < 8; ++i)
+		    solver->SolvePositions(dt);
 		solver->ReconstructVelocities(dt);
-		for (int i = 0; i < 8; ++i) solver->SolveVelocities(dt);
+		for (int i = 0; i < 8; ++i)
+		    solver->SolveVelocities(dt);
 		solver->EndStep(dt);
 		EXPECT_SAME(kinematic.X, kinematicPosition);
 		EXPECT_SAME(kinematic.V, kinematicVelocity);
@@ -741,7 +757,8 @@ namespace
 		result.Lambda = solver->GetContactPositionLambda(0);
 		result.NormalImpulse = 0.0f;
 		for (const ContactManifold* output : solver->GetContactManifolds())
-			for (int i = 0; i < output->NumContactPointCount; ++i) result.NormalImpulse += output->ContactPoints[i].totalImpulseNormal;
+		    for (int i = 0; i < output->NumContactPointCount; ++i)
+			result.NormalImpulse += output->ContactPoints[i].totalImpulseNormal;
 		result.Statistics = solver->GetBackendStatistics();
 		CheckDispatch(result.Statistics, backend, false, true);
 		EXPECT(solver->GetBackend() == backend);
@@ -763,7 +780,7 @@ namespace
 
 	void TestBackendStack(SolverBackend backend, const char* name)
 	{
-		const auto started = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
 		PhysicsWorldParam settings;
 		settings.resolutionSolver = ResolutionPhaseSolver::PBD;
 		settings.solverBackend = backend;
@@ -841,12 +858,18 @@ namespace
 				settings.AllowBackendFallback = false;
 				bool threw = false;
 				try { PBDSolver solver(settings); }
-				catch (const std::runtime_error&) { threw = true; }
+				catch (const std::runtime_error &)
+				{
+				    threw = true;
+				}
 				EXPECT(threw);
 				PBDSolver configured;
 				threw = false;
 				try { configured.SetSettings(settings); }
-				catch (const std::runtime_error&) { threw = true; }
+				catch (const std::runtime_error &)
+				{
+				    threw = true;
+				}
 				EXPECT(threw);
 				EXPECT(dispatcher.Configure(backend, true));
 				EXPECT(dispatcher.Execute(records.Bodies, records.Contacts, PBDBackendParameters(), PBDBackendStage::Position));
@@ -892,7 +915,8 @@ void TestPBDBackends()
 	{
 		const SolverBackend backend = Backends[index];
 		printf("  PBD backend %s: %s\n", BackendNames[index], IsPBDBackendAvailable(backend) ? "available" : "unavailable (strict/fallback tested)");
-		if (!IsPBDBackendAvailable(backend)) continue;
+		if (!IsPBDBackendAvailable(backend))
+		    continue;
 		TestBackendContactOracles(backend);
 		TestBackendCapacityChanges(backend);
 		TestBackendStack(backend, BackendNames[index]);
@@ -999,12 +1023,14 @@ namespace
 			solver.SolvePositions(dt);
 			EXPECT_NEAR(fixture.Body->X.y, 0.4f + correction, 1e-6f);
 			EXPECT_NEAR(solver.GetContactPositionLambda(0), correction, 1e-6f);
-			for (int iteration = 1; iteration < 30; ++iteration) solver.SolvePositions(dt);
+			for (int iteration = 1; iteration < 30; ++iteration)
+			    solver.SolvePositions(dt);
 			// Iteration count changes convergence, not the material stiffness.
 			EXPECT_NEAR(fixture.Body->X.y, 0.4f + correction, 1e-6f);
 			EXPECT_NEAR(solver.GetContactPositionLambda(0), correction, 1e-6f);
 			solver.ReconstructVelocities(dt);
-			for (int iteration = 0; iteration < 8; ++iteration) solver.SolveVelocities(dt);
+			for (int iteration = 0; iteration < 8; ++iteration)
+			    solver.SolveVelocities(dt);
 			solver.EndStep(dt);
 			EXPECT(fixture.Body->V.Length() < 1e-5f);
 			EXPECT(fixture.Body->W.Length() < 1e-5f);
@@ -1026,7 +1052,8 @@ namespace
 		EXPECT_NEAR(solver.GetContactPositionLambda(0), 0.0f, 1e-6f);
 		EXPECT(fixture.Body->X.y > 0.5f);
 		const Vector3 separated = fixture.Body->X;
-		for (int iteration = 0; iteration < 10; ++iteration) solver.SolvePositions(0.1f);
+		for (int iteration = 0; iteration < 10; ++iteration)
+		    solver.SolvePositions(0.1f);
 		EXPECT_SAME(fixture.Body->X, separated);
 		solver.BeginStep({ fixture.Body }, 0.1f);
 		EXPECT(solver.GetContactCount() == 0);
@@ -1048,7 +1075,8 @@ namespace
 			const float alpha = 0.01f / (dt * dt);
 			const float residual = 0.2f * alpha / (1.0f + alpha);
 			EXPECT_NEAR(b->X.x, residual, 1e-6f);
-			for (int iteration = 1; iteration < 30; ++iteration) point.SolvePosition(dt);
+			for (int iteration = 1; iteration < 30; ++iteration)
+			    point.SolvePosition(dt);
 			EXPECT_NEAR(b->X.x, residual, 1e-6f);
 			b->V = Vector3(1, 2, 3);
 			point.SolveVelocity(dt);
@@ -1090,13 +1118,15 @@ namespace
 		joint.SetCompliance(0.01f, 0.0f);
 		joint.BeginStep(0.1f, true);
 		b->X.x = 2.4f;
-		for (int iteration = 0; iteration < 20; ++iteration) joint.SolvePosition(0.1f);
+		for (int iteration = 0; iteration < 20; ++iteration)
+		    joint.SolvePosition(0.1f);
 		EXPECT_NEAR(joint.GetCurrentDistance(), 2.2f, 1e-5f);
 		b->X.x = 1.5f;
 		joint.SolvePosition(0.1f);
 		EXPECT(joint.GetCurrentDistance() > 1.0f && joint.GetCurrentDistance() < 2.0f);
 		b->X.x = 0.6f;
-		for (int iteration = 0; iteration < 20; ++iteration) joint.SolvePosition(0.1f);
+		for (int iteration = 0; iteration < 20; ++iteration)
+		    joint.SolvePosition(0.1f);
 		EXPECT_NEAR(joint.GetCurrentDistance(), 0.8f, 1e-5f);
 		joint.BeginStep(0.1f, true);
 		joint.SolvePosition(0.1f);
@@ -1112,21 +1142,28 @@ namespace
 			RigidBody* a = XPBDBody(world, Vector3::Zero(), RigidType::Static);
 			RigidBody* b = XPBDBody(world, Vector3::Zero(), RigidType::Dynamic);
 			std::unique_ptr<PositionConstraint> joint;
-			if (type == 0) joint.reset(new FixedConstraint(a, b));
-			if (type == 1) joint.reset(new HingeConstraint(a, b, Vector3::Zero(), Vector3::UnitZ(), 0.0f, 0.0f));
-			if (type == 2) joint.reset(new SliderConstraint(a, b, Vector3::Zero(), Vector3::UnitX(), -1.0f, 1.0f));
-			if (type == 3) joint.reset(new SixDOFConstraint(a, b, Vector3::Zero(), SixDOFConstraintSettings()));
-			if (type == 4) joint.reset(new ConeConstraint(a, b, Vector3::Zero(), Vector3::UnitY(), Vector3::UnitY(), 0.0f));
+			if (type == 0)
+			    joint.reset(new FixedConstraint(a, b));
+			if (type == 1)
+			    joint.reset(new HingeConstraint(a, b, Vector3::Zero(), Vector3::UnitZ(), 0.0f, 0.0f));
+			if (type == 2)
+			    joint.reset(new SliderConstraint(a, b, Vector3::Zero(), Vector3::UnitX(), -1.0f, 1.0f));
+			if (type == 3)
+			    joint.reset(new SixDOFConstraint(a, b, Vector3::Zero(), SixDOFConstraintSettings()));
+			if (type == 4)
+			    joint.reset(new ConeConstraint(a, b, Vector3::Zero(), Vector3::UnitY(), Vector3::UnitY(), 0.0f));
 			joint->SetCompliance(0.0f, 0.01f);
 			joint->BeginStep(dt, true);
 			b->X.y = 0.2f;
 			b->Q.FromRotationAxis(Vector3::UnitZ(), 0.2f);
-			for (int iteration = 0; iteration < 30; ++iteration) joint->SolvePosition(dt);
+			for (int iteration = 0; iteration < 30; ++iteration)
+			    joint->SolvePosition(dt);
 			EXPECT_NEAR(b->X.y, 0.0f, 1e-5f);
 			EXPECT_NEAR(ZAngle(b->Q), 0.1f, 2e-4f);
 			joint->SetCompliance(0.0f, 0.0f);
 			joint->BeginStep(dt, true);
-			for (int iteration = 0; iteration < 30; ++iteration) joint->SolvePosition(dt);
+			for (int iteration = 0; iteration < 30; ++iteration)
+			    joint->SolvePosition(dt);
 			EXPECT(std::abs(ZAngle(b->Q)) < 2e-4f);
 		}
 
@@ -1142,7 +1179,8 @@ namespace
 			joint->BeginStep(dt, true);
 			b->X.y = 0.2f;
 			b->Q.FromRotationAxis(Vector3::UnitZ(), 0.2f);
-			for (int iteration = 0; iteration < 30; ++iteration) joint->SolvePosition(dt);
+			for (int iteration = 0; iteration < 30; ++iteration)
+			    joint->SolvePosition(dt);
 			EXPECT_NEAR(b->X.y, 0.1f, 1e-5f);
 			EXPECT(std::abs(ZAngle(b->Q)) < 2e-4f);
 			b->V = Vector3::UnitY();
@@ -1181,7 +1219,8 @@ namespace
 			RigidBodyDynamic* body = XPBDBody(world, Vector3(0, 0.5f, 0), RigidType::Dynamic, true)->CastDynamic();
 			body->InvMass = inverseMass;
 			body->InvInertia = Matrix3::Zero();
-			for (int frame = 0; frame < 4 * frequency; ++frame) world.Simulate(1.0f / frequency);
+			for (int frame = 0; frame < 4 * frequency; ++frame)
+			    world.Simulate(1.0f / frequency);
 			const float expectedHeight = 0.5f - 0.001f - 0.001f * 10.0f / inverseMass;
 			printf("  XPBD contact equilibrium: mass=%.1f iterations=%d hz=%d y=%.6f expected=%.6f\n",
 				1.0f / inverseMass, iterations, frequency, body->X.y, expectedHeight);
@@ -1208,7 +1247,8 @@ namespace
 				? static_cast<PositionConstraint*>(world.CreatePointConstraint(anchor, body, anchor->X))
 				: static_cast<PositionConstraint*>(world.CreateDistanceConstraint(anchor, body, anchor->X, body->X, 1.0f, 1.0f));
 			joint->SetCompliance(0.002f, 0.0f);
-			for (int frame = 0; frame < 8 * frequency; ++frame) world.Simulate(1.0f / frequency);
+			for (int frame = 0; frame < 8 * frequency; ++frame)
+			    world.Simulate(1.0f / frequency);
 			const float extension = 0.002f * 10.0f / inverseMass;
 			printf("  XPBD joint equilibrium: type=%d mass=%.1f hz=%d extension=%.6f expected=%.6f\n",
 				type, 1.0f / inverseMass, frequency, 3.0f - restDistance - body->X.y, extension);

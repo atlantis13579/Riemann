@@ -8,6 +8,7 @@
 #include "../CollisionPrimitive/ConvexMesh.h"
 #include "../CollisionPrimitive/Plane3.h"
 #include "../CollisionPrimitive/Triangle3.h"
+#include "../CollisionPrimitive/SupportSimplex.h"
 #include "../CollisionPrimitive/TriangleMesh.h"
 #include "../CollisionPrimitive/HeightField3.h"
 #include "../RigidBodyDynamics/MeshContactGenerator.h"
@@ -57,39 +58,50 @@ namespace Riemann
 		const float MinimumNormalSquared = 1.0e-16f;
 		Vector3 Unit(const Vector3& P, const Vector3& Fallback = Vector3::UnitY())
 		{
-			const double Size = std::sqrt((double)P.x * P.x + (double)P.y * P.y + (double)P.z * P.z);
-			return Size > 0.0 ? Vector3((float)(P.x / Size), (float)(P.y / Size), (float)(P.z / Size)) : Fallback;
+			return P.UnitOr(Fallback);
 		}
 		Vector3 Support(const Geometry* G, const Transform& Pose, const Vector3& Direction)
 		{
 			const Transform& Stored = *G->GetTransform();
 			Vector3 Point = Stored.WorldToLocal(G->GetSupport(Stored.LocalToWorldDirection(Pose.WorldToLocalDirection(Direction))));
-			if (const auto* Field = G->GetShapeObj<DistanceFieldShape>())
+			if (const Riemann::DistanceFieldShape* Field = G->GetShapeObj<DistanceFieldShape>())
 			{
 				Vector3 Surface, Normal; float Distance;
-				if (Field->Project(Point, Surface, Normal, Distance)) Point = Surface;
+				if (Field->Project(Point, Surface, Normal, Distance))
+				    Point = Surface;
 			}
 			return Pose.LocalToWorld(Point);
 		}
 		bool Closest(const Geometry* G, const Vector3& P, Vector3& Q, Vector3& Normal, float& Distance)
 		{
-			if (const auto* S = G->GetShapeObj<Sphere3>())
+			if (const Riemann::Sphere3* S = G->GetShapeObj<Sphere3>())
 			{
 				Normal = Unit(P - S->Center); Distance = (P - S->Center).Length() - S->Radius; Q = S->Center + Normal * S->Radius; return true;
 			}
-			if (const auto* B = G->GetShapeObj<AxisAlignedBox3>())
+			if (const Riemann::AxisAlignedBox3* B = G->GetShapeObj<AxisAlignedBox3>())
 			{
 				Q = P.Max(B->Min).Min(B->Max); const Vector3 Delta = P - Q;
-				if (Delta.SquareLength() > 0.0f) { Distance = Delta.Length(); Normal = Delta / Distance; return true; }
-				Distance = -std::numeric_limits<float>::max(); Normal = Vector3::Zero();
-				for (int Axis = 0; Axis < Dimensions; ++Axis) for (int Side : { -1, 1 })
+				if (Delta.SquareLength() > 0.0f)
 				{
+				    Distance = Delta.Length();
+				    Normal = Delta / Distance;
+				    return true;
+				}
+				Distance = -std::numeric_limits<float>::max(); Normal = Vector3::Zero();
+				for (int Axis = 0; Axis < Dimensions; ++Axis)
+				    for (int Side : {-1, 1})
+				    {
 					const float Gap = Side < 0 ? B->Min[Axis] - P[Axis] : P[Axis] - B->Max[Axis];
-					if (Gap > Distance) { Distance = Gap; Normal = Vector3::Zero(); Normal[Axis] = (float)Side; }
+					if (Gap > Distance)
+					{
+					    Distance = Gap;
+					    Normal = Vector3::Zero();
+					    Normal[Axis] = (float)Side;
+					}
 				}
 				Q = P - Normal * Distance; return true;
 			}
-			if (const auto* C = G->GetShapeObj<Capsule3>())
+			if (const Riemann::Capsule3* C = G->GetShapeObj<Capsule3>())
 			{
 				const Vector3 Axis = C->X1 - C->X0;
 				const float T = Axis.SquareLength() > 0.0f ? std::max(0.0f, std::min(1.0f, (P - C->X0).Dot(Axis) / Axis.SquareLength())) : 0.0f;
@@ -97,7 +109,7 @@ namespace Riemann
 				Vector3 Tangent, Binormal; Unit(Axis).GetPerpVectors(Tangent, Binormal);
 				Normal = Unit(P - Center, Tangent); Distance = (P - Center).Length() - C->Radius; Q = Center + Normal * C->Radius; return true;
 			}
-			if (const auto* C = G->GetShapeObj<Cylinder3>())
+			if (const Riemann::Cylinder3* C = G->GetShapeObj<Cylinder3>())
 			{
 				const Vector3 Axis = Unit(C->X1 - C->X0), Delta = P - C->GetCenter();
 				const float Height = (C->X1 - C->X0).Length() / 2, Axial = Delta.Dot(Axis);
@@ -113,35 +125,51 @@ namespace Riemann
 				Distance = std::max(SideGap, CapGap); Normal = SideGap > CapGap ? RadialNormal : CapNormal;
 				Q = P - Normal * Distance; return true;
 			}
-			if (const auto* Plane = G->GetShapeObj<Plane3>())
+			if (const Riemann::Plane3* Plane = G->GetShapeObj<Plane3>())
 			{
 				Normal = Unit(Plane->Normal); Distance = Normal.Dot(P) + Plane->D / Plane->Normal.Length(); Q = P - Normal * Distance; return true;
 			}
-			if (const auto* Mesh = G->GetShapeObj<ConvexMesh>())
+			if (const Riemann::ConvexMesh* Mesh = G->GetShapeObj<ConvexMesh>())
 			{
-				if (!Mesh->NumFaces) return false;
-				Distance = -std::numeric_limits<float>::max();
-				for (uint16_t I = 0; I < Mesh->NumFaces; ++I)
+			    if (!Mesh->NumFaces)
+				return false;
+			    Distance = -std::numeric_limits<float>::max();
+			    for (uint16_t I = 0; I < Mesh->NumFaces; ++I)
+			    {
+				const Riemann::Plane3 &Plane = Mesh->Faces[I].plane;
+				const float Length = Plane.Normal.Length();
+				const float Gap = (Plane.Normal.Dot(P) + Plane.D) / Length;
+				if (Gap > Distance)
 				{
-					const auto& Plane = Mesh->Faces[I].plane; const float Length = Plane.Normal.Length();
-					const float Gap = (Plane.Normal.Dot(P) + Plane.D) / Length;
-					if (Gap > Distance) { Distance = Gap; Normal = Plane.Normal / Length; }
+				    Distance = Gap;
+				    Normal = Plane.Normal / Length;
 				}
-				if (Distance <= 0.0f) { Q = P - Normal * Distance; return true; }
+				}
+				if (Distance <= 0.0f)
+				{
+				    Q = P - Normal * Distance;
+				    return true;
+				}
 				float Best = std::numeric_limits<float>::max();
 				for (uint16_t I = 0; I < Mesh->NumFaces; ++I)
 				{
-					const auto& Face = Mesh->Faces[I]; const Vector3 A = Mesh->Vertices[Mesh->Indices[Face.first]];
+					const Riemann::ConvexMeshFace& Face = Mesh->Faces[I]; const Vector3 A = Mesh->Vertices[Mesh->Indices[Face.first]];
 					for (int J = 1; J + 1 < Face.numVerties; ++J)
 					{
 						const Vector3 Candidate = Triangle3::ClosestPointOnTriangleToPoint(P, A,
 							Mesh->Vertices[Mesh->Indices[Face.first + J]], Mesh->Vertices[Mesh->Indices[Face.first + J + 1]]);
-						const float Squared = (P - Candidate).SquareLength(); if (Squared < Best) { Best = Squared; Q = Candidate; }
+						const float Squared = (P - Candidate).SquareLength();
+						if (Squared < Best)
+						{
+						    Best = Squared;
+						    Q = Candidate;
+						}
 					}
 				}
 				Distance = std::sqrt(Best); Normal = Unit(P - Q); return true;
 			}
-			if (const auto* Field = G->GetShapeObj<DistanceFieldShape>()) return Field->Project(P, Q, Normal, Distance);
+			if (const Riemann::DistanceFieldShape *Field = G->GetShapeObj<DistanceFieldShape>())
+			    return Field->Project(P, Q, Normal, Distance);
 			return false;
 		}
 		class GeometryDistanceTarget : public DistanceFieldDistanceTarget
@@ -151,13 +179,17 @@ namespace Riemann
 				: Other(Shape), ToOther(TargetPose.TransformInv(SourcePose)), FromOther(SourcePose.TransformInv(TargetPose)), DistanceTolerance(Tolerance) {}
 			bool Evaluate(const Vector3& Point, DistanceFieldTargetPoint& Result) const override
 			{
-				if (!CachedWitness) return EvaluateExact(Point, Result);
-				const auto* Field = Other->GetShapeObj<DistanceFieldShape>();
-				DistanceFieldSample Sample;
-				if (Field->GetField().Sample(ToOther.LocalToWorld(Point), Sample) && Sample.Value < 0.0f)
-				{
-					Result.Point = Point; Result.Normal = FromOther.LocalToWorldDirection(Unit(Sample.Gradient)); Result.Distance = 0.0f; return true;
-				}
+			    if (!CachedWitness)
+				return EvaluateExact(Point, Result);
+			    const Riemann::DistanceFieldShape *Field = Other->GetShapeObj<DistanceFieldShape>();
+			    DistanceFieldSample Sample;
+			    if (Field->GetField().Sample(ToOther.LocalToWorld(Point), Sample) && Sample.Value < 0.0f)
+			    {
+				Result.Point = Point;
+				Result.Normal = FromOther.LocalToWorldDirection(Unit(Sample.Gradient));
+				Result.Distance = 0.0f;
+				return true;
+			    }
 				// The last region-bound query already found a feasible target point.
 				// Reuse it for upper bounds at the region's many zero-surface seeds.
 				// Subdivision still refines both endpoints; no nearest-point claim is
@@ -168,22 +200,34 @@ namespace Riemann
 			}
 			double LowerBound(const Box3& Bounds) const override
 			{
-				if (!Other->GetShapeObj<DistanceFieldShape>()) return DistanceFieldDistanceTarget::LowerBound(Bounds);
-				DistanceFieldTargetPoint Sample;
-				if (!EvaluateExact(Bounds.GetCenter(), Sample)) return 0.0;
-				if (Sample.Distance > 0.0f)
+			    if (!Other->GetShapeObj<DistanceFieldShape>())
+				return DistanceFieldDistanceTarget::LowerBound(Bounds);
+			    DistanceFieldTargetPoint Sample;
+			    if (!EvaluateExact(Bounds.GetCenter(), Sample))
+				return 0.0;
+			    if (Sample.Distance > 0.0f)
+			    {
+				Witness = Sample.Point;
+				WitnessNormal = Sample.Normal;
+				CachedWitness = true;
+			    }
+				const Vector3 center = Bounds.GetCenter();
+				Vector3 extent = (Bounds.Max - center).Max(center - Bounds.Min);
+				const float infinity = std::numeric_limits<float>::infinity();
+				for (int axis = 0; axis < Dimensions; ++axis)
 				{
-					Witness = Sample.Point; WitnessNormal = Sample.Normal; CachedWitness = true;
+					extent[axis] = std::nextafter(extent[axis], infinity);
 				}
-				const Vector3 Extent = Bounds.GetExtent();
-				const double Radius = std::sqrt((double)Extent.x * Extent.x + (double)Extent.y * Extent.y + (double)Extent.z * Extent.z);
-				return std::max(0.0, (double)Sample.Distance - Sample.ErrorBound - Radius);
+				const float xy = std::nextafter(std::hypot(extent.x, extent.y), infinity);
+				const float radius = std::nextafter(std::hypot(xy, extent.z), infinity);
+				const float distance = std::nextafter(Sample.Distance - Sample.ErrorBound, 0.0f);
+				return std::max(0.0f, std::nextafter(distance - radius, 0.0f));
 			}
 			bool EvaluateExact(const Vector3& Point, DistanceFieldTargetPoint& Result) const
 			{
 				const Vector3 Local = ToOther.LocalToWorld(Point);
 				Vector3 ClosestPoint, Normal; float Distance;
-				if (const auto* Field = Other->GetShapeObj<DistanceFieldShape>())
+				if (const Riemann::DistanceFieldShape* Field = Other->GetShapeObj<DistanceFieldShape>())
 				{
 					DistanceFieldSample Sample;
 					if (Field->GetField().Sample(Local, Sample) && Sample.Value < 0.0f)
@@ -195,25 +239,34 @@ namespace Riemann
 					Stats.NodeVisits += Work.NodeVisits; Stats.CellTests += Work.CellTests; Stats.Subdivisions += Work.Subdivisions;
 					if (!Found)
 					{
-						if (Surface.Status == DistanceFieldSearchStatus::InvalidInput || Surface.Converged) return false;
-						// A cooked shape has a zero surface even when its query budget
-						// cannot reach a witness. A cached zero supplies an upper bound;
-						// zero remains the safe lower bound until a later query refines it.
-						if (FallbackSamples.empty()) Field->GetSurfaceSamples(Field->GetField().GetBounds(), FallbackSamples);
-						if (FallbackSamples.empty()) return false;
-						Surface.Position = FallbackSamples.front().Position;
-						DistanceFieldSample AtSurface; Field->GetField().Sample(Surface.Position, AtSurface); Surface.Normal = Unit(AtSurface.Gradient);
-						Surface.Distance = (Local - Surface.Position).Length(); Surface.ErrorBound = Surface.Distance;
+					    if (Surface.Status == DistanceFieldSearchStatus::InvalidInput || Surface.Converged)
+						return false;
+					    // A cooked shape has a zero surface even when its query budget
+					    // cannot reach a witness. A cached zero supplies an upper bound;
+					    // zero remains the safe lower bound until a later query refines it.
+					    if (FallbackSamples.empty())
+						Field->GetSurfaceSamples(Field->GetField().GetBounds(), FallbackSamples);
+					    if (FallbackSamples.empty())
+						return false;
+					    Surface.Position = FallbackSamples.front().Position;
+					    DistanceFieldSample AtSurface;
+					    Field->GetField().Sample(Surface.Position, AtSurface);
+					    Surface.Normal = Unit(AtSurface.Gradient);
+					    Surface.Distance = (Local - Surface.Position).Length();
+					    Surface.ErrorBound = Surface.Distance;
 					}
-					if (!std::isfinite(Surface.ErrorBound)) return false;
-					if (!Surface.Converged) Status = Surface.Status;
+					if (!std::isfinite(Surface.ErrorBound))
+					    return false;
+					if (!Surface.Converged)
+					    Status = Surface.Status;
 					ClosestPoint = Surface.Position; Normal = Unit(Local - ClosestPoint, Surface.Normal);
 					Distance = Surface.Distance; Result.ErrorBound = Surface.ErrorBound; Result.SupportingPlane = false;
 				}
 				else
 				{
-					if (!Closest(Other, Local, ClosestPoint, Normal, Distance)) return false;
-					Result.SupportingPlane = true;
+				    if (!Closest(Other, Local, ClosestPoint, Normal, Distance))
+					return false;
+				    Result.SupportingPlane = true;
 				}
 				Result.Point = FromOther.LocalToWorld(ClosestPoint); Result.Normal = FromOther.LocalToWorldDirection(Normal);
 				Result.Distance = std::max(0.0f, Distance); return true;
@@ -231,63 +284,87 @@ namespace Riemann
 		class TriangleDistanceTarget : public DistanceFieldDistanceTarget
 		{
 		public:
-			TriangleDistanceTarget(const Triangle3& Shape, const Transform& SourceToTarget)
-				: Triangle(Shape), ToTarget(SourceToTarget), FromTarget(SourceToTarget.TransformInv(Transform())) {}
-			bool Evaluate(const Vector3& Point, DistanceFieldTargetPoint& Result) const override
+			TriangleDistanceTarget(const Triangle3& shape, const Transform& sourceToTarget)
+				: m_Vertices{shape.v0, shape.v1, shape.v2}, ToTarget(sourceToTarget),
+				  FromTarget(sourceToTarget.TransformInv(Transform()))
 			{
-				const Vector3 Local = ToTarget.LocalToWorld(Point);
-				// Evaluate face/edge candidates in double precision. Subtracting two
-				// rounded world witnesses near impact can otherwise rotate the normal.
-				double Edge[2][Dimensions], Relative[Dimensions], Closest[Dimensions], Delta[Dimensions];
-				double Gram00 = 0.0, Gram01 = 0.0, Gram11 = 0.0, Dot0 = 0.0, Dot1 = 0.0;
-				for (int Axis = 0; Axis < Dimensions; ++Axis)
+				for (int edge = 0; edge < 3; ++edge)
 				{
-					Edge[0][Axis] = (double)Triangle.v1[Axis] - Triangle.v0[Axis];
-					Edge[1][Axis] = (double)Triangle.v2[Axis] - Triangle.v0[Axis];
-					Relative[Axis] = (double)Local[Axis] - Triangle.v0[Axis];
-					Gram00 += Edge[0][Axis] * Edge[0][Axis]; Gram01 += Edge[0][Axis] * Edge[1][Axis]; Gram11 += Edge[1][Axis] * Edge[1][Axis];
-					Dot0 += Relative[Axis] * Edge[0][Axis]; Dot1 += Relative[Axis] * Edge[1][Axis];
+					const Vector3 direction = m_Vertices[(edge + 1) % 3] - m_Vertices[edge];
+					// A binary rescale preserves the direction of a slender triangle's edges.
+					const float extent = std::max({std::abs(direction.x), std::abs(direction.y), std::abs(direction.z)});
+					int exponent = 0;
+					std::frexp(extent, &exponent);
+					m_Edges[edge] = Vector3(std::scalbn(direction.x, -exponent), std::scalbn(direction.y, -exponent),
+						std::scalbn(direction.z, -exponent));
 				}
-				double Best = std::numeric_limits<double>::infinity();
-				auto Accept = [&](double U, double V)
+				m_Normal = SupportSimplex::Cross(m_Edges[0], -m_Edges[2]).UnitOr(Vector3::Zero());
+				for (int edge = 0; edge < 3; ++edge)
 				{
-					double Candidate[Dimensions], Squared = 0.0;
-					for (int Axis = 0; Axis < Dimensions; ++Axis)
-					{
-						Candidate[Axis] = Relative[Axis] - Edge[0][Axis] * U - Edge[1][Axis] * V;
-						Squared += Candidate[Axis] * Candidate[Axis];
-					}
-					if (Squared >= Best) return;
-					Best = Squared;
-					for (int Axis = 0; Axis < Dimensions; ++Axis)
-					{
-						Delta[Axis] = Candidate[Axis]; Closest[Axis] = (double)Local[Axis] - Delta[Axis];
-					}
-				};
-				const double Determinant = Gram00 * Gram11 - Gram01 * Gram01;
-				if (Determinant > 0.0)
-				{
-					const double U = (Dot0 * Gram11 - Dot1 * Gram01) / Determinant;
-					const double V = (Dot1 * Gram00 - Dot0 * Gram01) / Determinant;
-					if (U >= 0.0 && V >= 0.0 && U + V <= 1.0) Accept(U, V);
+					m_Inward[edge] = SupportSimplex::Cross(m_Normal, m_Edges[edge]);
 				}
-				auto Parameter = [](double Dot, double Squared) { return Squared > 0.0 ? std::max(0.0, std::min(1.0, Dot / Squared)) : 0.0; };
-				Accept(Parameter(Dot0, Gram00), 0.0); Accept(0.0, Parameter(Dot1, Gram11));
-				const double V = Parameter(Dot1 - Dot0 - Gram01 + Gram00, Gram00 + Gram11 - 2 * Gram01);
-				Accept(1.0 - V, V);
-				Result.Distance = (float)std::sqrt(Best);
-				Result.Point = FromTarget.LocalToWorld(Vector3((float)Closest[0], (float)Closest[1], (float)Closest[2]));
-				const Vector3 Normal = Unit(Vector3((float)Delta[0], (float)Delta[1], (float)Delta[2]), Unit((Triangle.v2 - Triangle.v0).Cross(Triangle.v1 - Triangle.v0)));
-				Result.Normal = FromTarget.LocalToWorldDirection(Normal);
-				Result.SupportingPlane = true; return true;
 			}
-			Triangle3 Triangle;
+			bool Evaluate(const Vector3& point, DistanceFieldTargetPoint& result) const override
+			{
+				const Vector3 local = ToTarget.LocalToWorld(point);
+				const Vector3 offsets[] = {local - m_Vertices[0], local - m_Vertices[1], local - m_Vertices[2]};
+				Vector3 delta, closest;
+				if (m_Normal != Vector3::Zero() && offsets[0].Dot(m_Inward[0]) >= 0 &&
+					offsets[1].Dot(m_Inward[1]) >= 0 && offsets[2].Dot(m_Inward[2]) >= 0)
+				{
+					// Project the displacement along the plane normal. Subtracting rounded
+					// witnesses near impact would turn tangential rounding into a normal.
+					const float height = offsets[0].Dot(m_Normal);
+					delta = m_Normal * height;
+					result.Distance = std::abs(height);
+					closest = local - delta;
+				}
+				else
+				{
+					result.Distance = std::numeric_limits<float>::infinity();
+					for (int edge = 0; edge < 3; ++edge)
+					{
+						const int next = (edge + 1) % 3;
+						const Vector3& axis = m_Edges[edge];
+						Vector3 witness = m_Vertices[edge], separation = offsets[edge];
+						const float along = offsets[edge].Dot(axis);
+						if (along > 0)
+						{
+							if (offsets[next].Dot(axis) >= 0)
+							{
+								witness = m_Vertices[next];
+								separation = offsets[next];
+							}
+							else
+							{
+								const float inverseSquared = 1.0f / axis.SquareLength();
+								witness += axis * (along * inverseSquared);
+								separation = SupportSimplex::Cross(SupportSimplex::Cross(axis, offsets[edge]), axis) * inverseSquared;
+							}
+						}
+						const float distance = std::hypot(std::hypot(separation.x, separation.y), separation.z);
+						if (edge == 0 || distance < result.Distance)
+						{
+							result.Distance = distance;
+							delta = separation;
+							closest = witness;
+						}
+					}
+				}
+				result.Point = FromTarget.LocalToWorld(closest);
+				const Vector3 fallback = m_Normal == Vector3::Zero() ? Vector3::UnitY() : -m_Normal;
+				result.Normal = FromTarget.LocalToWorldDirection(delta.UnitOr(fallback));
+				result.SupportingPlane = true;
+				return true;
+			}
+		private:
+			Vector3 m_Vertices[3], m_Edges[3], m_Inward[3], m_Normal;
 			Transform ToTarget, FromTarget;
 		};
 		void MeshTriangles(const Geometry* Shape, const Box3& Bounds, std::vector<Triangle3>& Triangles)
 		{
 			Triangles.clear();
-			if (const auto* Mesh = Shape->GetShapeObj<TriangleMesh>())
+			if (const Riemann::TriangleMesh* Mesh = Shape->GetShapeObj<TriangleMesh>())
 			{
 				std::vector<uint32_t> Indices; Mesh->QueryTriangles(Bounds, Indices);
 				for (uint32_t Index : Indices)
@@ -295,29 +372,33 @@ namespace Riemann
 					Triangle3 Triangle; Mesh->GetTriangle(Index, &Triangle.v0, &Triangle.v1, &Triangle.v2); Triangles.push_back(Triangle);
 				}
 			}
-			else if (const auto* Terrain = Shape->GetShapeObj<HeightField3>())
+			else if (const Riemann::HeightField3* Terrain = Shape->GetShapeObj<HeightField3>())
 			{
-				if (!Terrain->Cells || Terrain->nX < 2 || Terrain->nZ < 2) return;
-				const int X0 = (int)std::max(0.0f, std::min((float)Terrain->nX - 1, std::floor((Bounds.Min.x - Terrain->BV.Min.x) * Terrain->InvDX)));
-				const int Z0 = (int)std::max(0.0f, std::min((float)Terrain->nZ - 1, std::floor((Bounds.Min.z - Terrain->BV.Min.z) * Terrain->InvDZ)));
-				const int X1 = (int)std::min((float)Terrain->nX - 2, std::max(-1.0f, std::floor((Bounds.Max.x - Terrain->BV.Min.x) * Terrain->InvDX)));
-				const int Z1 = (int)std::min((float)Terrain->nZ - 2, std::max(-1.0f, std::floor((Bounds.Max.z - Terrain->BV.Min.z) * Terrain->InvDZ)));
-				for (int Z = Z0; Z <= Z1; ++Z) for (int X = X0; X <= X1; ++X)
+			    if (!Terrain->Cells || Terrain->nX < 2 || Terrain->nZ < 2)
+				return;
+			    const int X0 = (int)std::max(0.0f, std::min((float)Terrain->nX - 1, std::floor((Bounds.Min.x - Terrain->BV.Min.x) * Terrain->InvDX)));
+			    const int Z0 = (int)std::max(0.0f, std::min((float)Terrain->nZ - 1, std::floor((Bounds.Min.z - Terrain->BV.Min.z) * Terrain->InvDZ)));
+			    const int X1 = (int)std::min((float)Terrain->nX - 2, std::max(-1.0f, std::floor((Bounds.Max.x - Terrain->BV.Min.x) * Terrain->InvDX)));
+			    const int Z1 = (int)std::min((float)Terrain->nZ - 2, std::max(-1.0f, std::floor((Bounds.Max.z - Terrain->BV.Min.z) * Terrain->InvDZ)));
+			    for (int Z = Z0; Z <= Z1; ++Z)
+				for (int X = X0; X <= X1; ++X)
 				{
 					Vector3 Points[2 * Dimensions]; const int Count = Terrain->GetCellTriangle(X, Z, Points);
-					for (int I = 0; I < Count / Dimensions; ++I) Triangles.emplace_back(Points[I * Dimensions], Points[I * Dimensions + 1], Points[I * Dimensions + 2]);
+					for (int I = 0; I < Count / Dimensions; ++I)
+					    Triangles.emplace_back(Points[I * Dimensions], Points[I * Dimensions + 1], Points[I * Dimensions + 2]);
 				}
 			}
 		}
-		double BoxDistance(const Box3& A, const Box3& B)
+		float BoxDistance(const Box3& a, const Box3& b)
 		{
-			double Squared = 0.0;
-			for (int Axis = 0; Axis < Dimensions; ++Axis)
+			// Round toward zero throughout so a pruning bound cannot discard the closest triangle.
+			Vector3 gap = (a.Min - b.Max).Max(b.Min - a.Max).Max(Vector3::Zero());
+			for (int axis = 0; axis < Dimensions; ++axis)
 			{
-				const double Gap = std::max(0.0, std::max((double)A.Min[Axis] - B.Max[Axis], (double)B.Min[Axis] - A.Max[Axis]));
-				Squared += Gap * Gap;
+				gap[axis] = std::nextafter(gap[axis], 0.0f);
 			}
-			return std::sqrt(Squared);
+			const float xy = std::nextafter(std::hypot(gap.x, gap.y), 0.0f);
+			return std::nextafter(std::hypot(xy, gap.z), 0.0f);
 		}
 		bool MeshDistance(const DistanceFieldShape& Field, const Geometry* SourceGeometry, const Geometry* Mesh,
 			const Transform& FieldPose, const Transform& MeshPose, DistanceFieldTargetDistance& Result, DistanceFieldQueryStats& Stats, float DistanceTolerance)
@@ -327,64 +408,102 @@ namespace Riemann
 			const float Tolerance = Field.GetSurfaceTolerance();
 			const float Limit = (Source.GetCenter() - Mesh->GetShapeBounds().GetCenter()).Length()
 				+ Source.GetExtent().Length() + Mesh->GetShapeBounds().GetExtent().Length();
-			float Radius = std::max(Field.GetField().GetCellSize(), (float)BoxDistance(Source, Mesh->GetShapeBounds()) + Tolerance);
+			float Radius = std::max(Field.GetField().GetCellSize(), BoxDistance(Source, Mesh->GetShapeBounds()) + Tolerance);
 			std::vector<Triangle3> Triangles;
 			for (;;)
 			{
 				Box3 Bounds = Source; Bounds.Thicken(Radius); MeshTriangles(Mesh, Bounds, Triangles);
-				if (!Triangles.empty() || Radius >= Limit) break;
+				if (!Triangles.empty() || Radius >= Limit)
+				    break;
 				Radius = std::min(Limit, Radius * 2);
 			}
-			if (Triangles.empty()) { Result.Status = DistanceFieldSearchStatus::Complete; Result.Converged = true; return false; }
+			if (Triangles.empty())
+			{
+			    Result.Status = DistanceFieldSearchStatus::Complete;
+			    Result.Converged = true;
+			    return false;
+			}
 			std::vector<DistanceFieldSurfaceSample> Samples; Field.GetSurfaceSamples(Field.GetField().GetBounds(), Samples);
-			if (Samples.empty()) return false;
+			if (Samples.empty())
+			    return false;
 			const Vector3 Seed = ToMesh.LocalToWorld(Samples.front().Position);
 			float Upper = std::numeric_limits<float>::max();
-			for (const auto& Triangle : Triangles) Upper = std::min(Upper, (Seed - Triangle.PointDistanceQuery(Seed).ClosestPoint).Length());
+			for (const Riemann::Triangle3 &Triangle : Triangles)
+			    Upper = std::min(Upper, (Seed - Triangle.PointDistanceQuery(Seed).ClosestPoint).Length());
 			// Any closer triangle must intersect this expanded source bound. The first
 			// search supplies a feasible upper distance, not a nearest-triangle guess.
 			Box3 Bounds = Source; Bounds.Thicken(Upper + Tolerance); MeshTriangles(Mesh, Bounds, Triangles);
-			struct Candidate { size_t Index; double Bound; };
+			struct Candidate { size_t Index; float Bound; };
 			std::vector<Candidate> Candidates;
 			for (size_t I = 0; I < Triangles.size(); ++I)
 			{
-				const auto& T = Triangles[I]; const Box3 TriangleBounds(T.v0.Min(T.v1).Min(T.v2), T.v0.Max(T.v1).Max(T.v2));
+				const Riemann::Triangle3& T = Triangles[I]; const Box3 TriangleBounds(T.v0.Min(T.v1).Min(T.v2), T.v0.Max(T.v1).Max(T.v2));
 				Candidates.push_back({ I, BoxDistance(Source, TriangleBounds) });
 			}
-			std::sort(Candidates.begin(), Candidates.end(), [](const auto& A, const auto& B) { return A.Bound < B.Bound; });
+			std::sort(Candidates.begin(), Candidates.end(), [](const Candidate& A, const Candidate& B) { return A.Bound < B.Bound; });
 			float Lower = Upper; bool Found = false; DistanceFieldSearchStatus Status = DistanceFieldSearchStatus::Complete;
-			for (const auto& Candidate : Candidates)
+			for (const Candidate& Candidate : Candidates)
 			{
-				if (Candidate.Bound > Upper + Tolerance) break;
-				TriangleDistanceTarget Target(Triangles[Candidate.Index], ToMesh);
-				DistanceFieldTargetDistance Query; DistanceFieldQueryStats Work;
-				const bool Witness = Field.GetField().DistanceToTarget(Target, Query, &Work, DistanceTolerance);
-				Stats.NodeVisits += Work.NodeVisits; Stats.CellTests += Work.CellTests; Stats.Subdivisions += Work.Subdivisions;
-				if (Query.Status == DistanceFieldSearchStatus::InvalidInput) return false;
-				Lower = std::min(Lower, Query.LowerBound);
-				if (!Query.Converged) Status = Query.Status;
-				if (Witness && (!Found || Query.UpperBound < Result.UpperBound)) { Result = Query; Found = true; Upper = std::min(Upper, Query.UpperBound); }
+			    if (Candidate.Bound > Upper + Tolerance)
+				break;
+			    TriangleDistanceTarget Target(Triangles[Candidate.Index], ToMesh);
+			    DistanceFieldTargetDistance Query;
+			    DistanceFieldQueryStats Work;
+			    const bool Witness = Field.GetField().DistanceToTarget(Target, Query, &Work, DistanceTolerance);
+			    Stats.NodeVisits += Work.NodeVisits;
+			    Stats.CellTests += Work.CellTests;
+			    Stats.Subdivisions += Work.Subdivisions;
+			    if (Query.Status == DistanceFieldSearchStatus::InvalidInput)
+				return false;
+			    Lower = std::min(Lower, Query.LowerBound);
+			    if (!Query.Converged)
+				Status = Query.Status;
+			    if (Witness && (!Found || Query.UpperBound < Result.UpperBound))
+			    {
+				Result = Query;
+				Found = true;
+				Upper = std::min(Upper, Query.UpperBound);
+			    }
 			}
 			Result.LowerBound = Lower; Result.Status = Status;
 			Result.Converged = Found && Result.UpperBound - Lower <= DistanceTolerance;
-			if (Result.Converged) Result.Status = DistanceFieldSearchStatus::Complete;
+			if (Result.Converged)
+			    Result.Status = DistanceFieldSearchStatus::Complete;
 			return Found;
 		}
 
 		bool HasDistanceTarget(const Geometry* Shape)
 		{
-			const auto Type = Shape->GetShapeType();
+			const Riemann::PrimitiveType Type = Shape->GetShapeType();
 			return Type == PrimitiveType::BOX || Type == PrimitiveType::SPHERE || Type == PrimitiveType::CAPSULE
 				|| Type == PrimitiveType::CYLINDER || Type == PrimitiveType::CONVEX_MESH || Type == PrimitiveType::PLANE || Type == PrimitiveType::DISTANCE_FIELD
 				|| Type == PrimitiveType::TRIANGLE_MESH || Type == PrimitiveType::HEIGHTFIELD;
 		}
+		float SlabTime(float boundary, float start, float velocity, bool upper)
+		{
+			const float outward = upper ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity();
+			const float delta = boundary - start;
+			if (delta == 0)
+			{
+				return 0;
+			}
+			if (!std::isfinite(delta))
+			{
+				// Opposite finite coordinates can overflow the subtraction even for a short flight.
+				const double time = (static_cast<double>(boundary) - start) / velocity;
+				return std::nextafter(static_cast<float>(time), outward);
+			}
+			const float numerator = std::nextafter(delta, velocity > 0 ? outward : -outward);
+			return std::nextafter(numerator / velocity, outward);
+		}
+
 		bool SweepInterval(const Geometry* A, const Transform& PoseA, const Geometry* B, const Transform& PoseB,
-			const Vector3& Direction, double& Enter, double& Exit)
+			const Vector3& Direction, float& Enter, float& Exit)
 		{
 			if (A->GetShapeType() == PrimitiveType::PLANE || B->GetShapeType() == PrimitiveType::PLANE)
 			{
 				const bool PlaneMoves = A->GetShapeType() == PrimitiveType::PLANE;
-				const auto* Plane = (PlaneMoves ? A : B)->GetShapeObj<Plane3>();
+				const Riemann::Plane3* Plane = (PlaneMoves ? A : B)->GetShapeObj<Plane3>();
 				const Transform& Pose = PlaneMoves ? PoseA : PoseB;
 				const Transform& FieldPose = PlaneMoves ? PoseB : PoseA;
 				const Geometry* Field = PlaneMoves ? B : A;
@@ -392,11 +511,15 @@ namespace Riemann
 				const Vector3 Anchor = Pose.LocalToWorld(-Plane->Normal * (Plane->D / Plane->Normal.SquareLength()));
 				const Box3 Bounds = Box3::Transform(Field->GetShapeBounds(), FieldPose.pos, FieldPose.quat);
 				const Vector3 Center = Bounds.GetCenter() - Anchor, Extent = Bounds.GetExtent();
-				const double Height = Center.Dot(Normal), Radius = Extent.Dot(Normal.Abs());
-				const double Rate = Direction.Dot(Normal) * (PlaneMoves ? -1 : 1);
-				if (Rate >= 0.0) return false;
-				Enter = std::max(Enter, std::max(0.0, Height - Radius) / -Rate);
-				Exit = std::min(Exit, (Height + Radius) / -Rate); return Enter <= Exit;
+				const float height = Center.Dot(Normal), radius = Extent.Dot(Normal.Abs());
+				const float rate = Direction.Dot(Normal) * (PlaneMoves ? -1 : 1);
+				if (rate >= 0)
+				{
+					return false;
+				}
+				Enter = std::max(Enter, SlabTime(height, radius, -rate, false));
+				Exit = std::min(Exit, SlabTime(height, -radius, -rate, true));
+				return Enter <= Exit;
 			}
 			const Box3 Moving = Box3::Transform(A->GetShapeBounds(), PoseA.pos, PoseA.quat);
 			const Box3 Fixed = Box3::Transform(B->GetShapeBounds(), PoseB.pos, PoseB.quat);
@@ -404,13 +527,22 @@ namespace Riemann
 			{
 				if (Direction[Axis] == 0.0f)
 				{
-					if (Moving.Max[Axis] < Fixed.Min[Axis] || Moving.Min[Axis] > Fixed.Max[Axis]) return false;
-					continue;
+				    if (Moving.Max[Axis] < Fixed.Min[Axis] || Moving.Min[Axis] > Fixed.Max[Axis])
+					return false;
+				    continue;
 				}
-				double Low = ((double)Fixed.Min[Axis] - Moving.Max[Axis]) / Direction[Axis];
-				double High = ((double)Fixed.Max[Axis] - Moving.Min[Axis]) / Direction[Axis];
-				if (Low > High) std::swap(Low, High);
-				Enter = std::max(Enter, Low); Exit = std::min(Exit, High); if (Enter > Exit) return false;
+				const float velocity = Direction[Axis];
+				const bool forward = velocity > 0;
+				const float low = SlabTime(forward ? Fixed.Min[Axis] : Fixed.Max[Axis],
+					forward ? Moving.Max[Axis] : Moving.Min[Axis], velocity, false);
+				const float high = SlabTime(forward ? Fixed.Max[Axis] : Fixed.Min[Axis],
+					forward ? Moving.Min[Axis] : Moving.Max[Axis], velocity, true);
+				Enter = std::max(Enter, low);
+				Exit = std::min(Exit, high);
+				if (Enter > Exit)
+				{
+					return false;
+				}
 			}
 			return true;
 		}
@@ -430,29 +562,48 @@ namespace Riemann
 		bool GenerateField(const Geometry* FieldGeometry, const Transform& FieldPose, const Geometry* Other, const Transform& OtherPose,
 			float Range, bool Reverse, std::vector<DistanceFieldContact>& Contacts)
 		{
-			const auto& Field = *FieldGeometry->GetShapeObj<DistanceFieldShape>();
-			if (!Field.IsValid()) return false;
-			if (Other->GetShapeType() == PrimitiveType::TRIANGLE_MESH || Other->GetShapeType() == PrimitiveType::HEIGHTFIELD) return false;
+			const Riemann::DistanceFieldShape& Field = *FieldGeometry->GetShapeObj<DistanceFieldShape>();
+			if (!Field.IsValid())
+			    return false;
+			if (Other->GetShapeType() == PrimitiveType::TRIANGLE_MESH || Other->GetShapeType() == PrimitiveType::HEIGHTFIELD)
+			    return false;
 			const float Tolerance = Field.GetSurfaceTolerance();
-			auto Append = [&](const Vector3& FieldPoint, const Vector3& OtherPoint, const Vector3& Normal, uint32_t Feature)
+			struct AppendCallable
 			{
-				const float Gap = (OtherPoint - FieldPoint).Dot(Normal);
-				if (Gap > Range + Tolerance || !std::isfinite(Gap) || Normal.SquareLength() < MinimumNormalSquared) return false;
-				DistanceFieldContact C; C.PointA = FieldPoint; C.PointB = OtherPoint; C.Normal = Normal; C.Separation = Gap; C.FeatureA = Feature;
-				if (Reverse) { std::swap(C.PointA, C.PointB); std::swap(C.FeatureA, C.FeatureB); C.Normal = -C.Normal; }
-				Contacts.push_back(C);
-				return true;
+				float& Range;
+				const float& Tolerance;
+				bool& Reverse;
+				std::vector<DistanceFieldContact>& Contacts;
+
+				bool operator()(const Vector3& FieldPoint, const Vector3& OtherPoint, const Vector3& Normal, uint32_t Feature) const
+				{
+					const float Gap = (OtherPoint - FieldPoint).Dot(Normal);
+					if (Gap > Range + Tolerance || !std::isfinite(Gap) || Normal.SquareLength() < MinimumNormalSquared)
+					    return false;
+					DistanceFieldContact C; C.PointA = FieldPoint; C.PointB = OtherPoint; C.Normal = Normal; C.Separation = Gap; C.FeatureA = Feature;
+					if (Reverse)
+					{
+					    std::swap(C.PointA, C.PointB);
+					    std::swap(C.FeatureA, C.FeatureB);
+					    C.Normal = -C.Normal;
+					}
+					Contacts.push_back(C);
+					return true;
+				}
 			};
-			if (const auto* Sphere = Other->GetShapeObj<Sphere3>())
+			AppendCallable Append{Range, Tolerance, Reverse, Contacts};
+			if (const Riemann::Sphere3* Sphere = Other->GetShapeObj<Sphere3>())
 			{
 				const Vector3 Center = FieldPose.WorldToLocal(OtherPose.LocalToWorld(Sphere->Center));
 				DistanceFieldSample Sample; const bool Inside = Field.GetField().Sample(Center, Sample) && Sample.Value < 0.0f;
 				DistanceFieldSurfacePoint Surface;
-				if (!Field.GetField().ClosestSurfacePoint(Center, Surface, Inside ? std::numeric_limits<float>::max() : Sphere->Radius + Range + Tolerance)) return false;
+				if (!Field.GetField().ClosestSurfacePoint(Center, Surface, Inside ? std::numeric_limits<float>::max() : Sphere->Radius + Range + Tolerance))
+				    return false;
 				const Vector3 Delta = Inside ? Surface.Position - Center : Center - Surface.Position;
 				DistanceFieldSample AtSurface;
 				Field.GetField().Sample(Surface.Position, AtSurface);
-				if (Delta == Vector3::Zero() && AtSurface.Gradient == Vector3::Zero()) return false;
+				if (Delta == Vector3::Zero() && AtSurface.Gradient == Vector3::Zero())
+				    return false;
 				const Vector3 Normal = FieldPose.LocalToWorldDirection(Unit(Delta, Unit(AtSurface.Gradient, Surface.Normal)));
 				Append(FieldPose.LocalToWorld(Surface.Position), OtherPose.LocalToWorld(Sphere->Center) - Normal * Sphere->Radius,
 					Normal, FieldFeature(Field, Surface.Position));
@@ -485,13 +636,14 @@ namespace Riemann
 					const DistanceFieldContact Recovery = Contacts.back(); Contacts.assign(1, Recovery); return true;
 				}
 			}
-			for (const auto& Sample : Samples)
+			for (const Riemann::DistanceFieldSurfaceSample& Sample : Samples)
 			{
 				Vector3 P = Sample.Position;
 				for (int Iteration = 0; Iteration < Field.GetSettings().WitnessRefinementIterations; ++Iteration)
 				{
 					Vector3 Q, N; float Distance;
-					if (!Closest(Other, OtherPose.WorldToLocal(FieldPose.LocalToWorld(P)), Q, N, Distance)) break;
+					if (!Closest(Other, OtherPose.WorldToLocal(FieldPose.LocalToWorld(P)), Q, N, Distance))
+					    break;
 					const Vector3 OtherPoint = OtherPose.LocalToWorld(Q);
 					if (Distance < -InteriorDepth)
 					{
@@ -522,25 +674,32 @@ namespace Riemann
 					}
 					Vector3 Next, FieldNormal; float SignedDistance;
 					if (!Field.Project(FieldPose.WorldToLocal(OtherPoint), Next, FieldNormal, SignedDistance)
-						|| (Next - P).SquareLength() <= Tolerance * Tolerance) break;
+						|| (Next - P).SquareLength() <= Tolerance * Tolerance)
+						break;
 					P = Next;
 				}
 			}
-			if (Other->GetShapeType() == PrimitiveType::PLANE || Other->GetShapeType() == PrimitiveType::DISTANCE_FIELD) return false;
+			if (Other->GetShapeType() == PrimitiveType::PLANE || Other->GetShapeType() == PrimitiveType::DISTANCE_FIELD)
+			    return false;
 			// Support directions supply vertices and curved-shape witnesses even when
 			// the intruder is smaller than the spacing between grid-edge crossings.
-			for (int Z = -1; Z <= 1; ++Z) for (int Y = -1; Y <= 1; ++Y) for (int X = -1; X <= 1; ++X)
-			{
-				if (X == 0 && Y == 0 && Z == 0) continue;
-				Vector3 P = Support(Other, OtherPose, OtherPose.LocalToWorldDirection(Unit(Vector3((float)X, (float)Y, (float)Z))));
-				Vector3 Q, N; float Distance;
-				if (!Field.Project(FieldPose.WorldToLocal(P), Q, N, Distance) || Distance > Range + Tolerance) continue;
-				Append(FieldPose.LocalToWorld(Q), P, FieldPose.LocalToWorldDirection(N), FieldFeature(Field, Q));
-				const Vector3 LocalDirection = OtherPose.WorldToLocalDirection(-FieldPose.LocalToWorldDirection(N));
-				// Legacy primitives use opposite face-direction conventions. Surface
-				// projection rejects the far face and preserves the supporting segment.
-				for (float Sign : { -1.0f, 1.0f })
+			for (int Z = -1; Z <= 1; ++Z)
+			    for (int Y = -1; Y <= 1; ++Y)
+				for (int X = -1; X <= 1; ++X)
 				{
+				    if (X == 0 && Y == 0 && Z == 0)
+					continue;
+				    Vector3 P = Support(Other, OtherPose, OtherPose.LocalToWorldDirection(Unit(Vector3((float)X, (float)Y, (float)Z))));
+				    Vector3 Q, N;
+				    float Distance;
+				    if (!Field.Project(FieldPose.WorldToLocal(P), Q, N, Distance) || Distance > Range + Tolerance)
+					continue;
+				    Append(FieldPose.LocalToWorld(Q), P, FieldPose.LocalToWorldDirection(N), FieldFeature(Field, Q));
+				    const Vector3 LocalDirection = OtherPose.WorldToLocalDirection(-FieldPose.LocalToWorldDirection(N));
+				    // Legacy primitives use opposite face-direction conventions. Surface
+				    // projection rejects the far face and preserves the supporting segment.
+				    for (float Sign : {-1.0f, 1.0f})
+				    {
 					SupportFace Face;
 					Other->GetSupportFace(Other->GetTransform()->LocalToWorldDirection(LocalDirection * Sign), Face);
 					for (int I = 0; I < Face.size(); ++I)
@@ -557,7 +716,7 @@ namespace Riemann
 			if (Contacts.size() == FirstContact && CoversGrid && !Samples.empty() && Other->GetShapeType() != PrimitiveType::DISTANCE_FIELD)
 			{
 				bool Contained = true;
-				for (const auto& Sample : Samples)
+				for (const Riemann::DistanceFieldSurfaceSample& Sample : Samples)
 				{
 					Vector3 Q, N; float Distance;
 					if (!Closest(Other, OtherPose.WorldToLocal(FieldPose.LocalToWorld(Sample.Position)), Q, N, Distance) || Distance >= -Tolerance)
@@ -570,17 +729,26 @@ namespace Riemann
 					// leading surface to the exit and leaves the rest trapped inside.
 					float Best = std::numeric_limits<float>::max();
 					Vector3 BestField, BestOther, BestNormal; uint32_t BestFeature = 0;
-					for (int Axis = 0; Axis < Dimensions; ++Axis) for (int Sign : { -1, 1 })
-					{
+					for (int Axis = 0; Axis < Dimensions; ++Axis)
+					    for (int Sign : {-1, 1})
+					    {
 						Vector3 Local = Vector3::Zero(); Local[Axis] = (float)Sign;
 						const Vector3 Outward = OtherPose.LocalToWorldDirection(Local);
 						const Vector3 OtherPoint = Support(Other, OtherPose, Outward);
-						const auto* Furthest = &Samples.front();
-						for (const auto& Sample : Samples)
-							if (FieldPose.LocalToWorldDirection(Sample.Position - Furthest->Position).Dot(Outward) < 0.0f) Furthest = &Sample;
+						const Riemann::DistanceFieldSurfaceSample* Furthest = &Samples.front();
+						for (const Riemann::DistanceFieldSurfaceSample& Sample : Samples)
+						    if (FieldPose.LocalToWorldDirection(Sample.Position - Furthest->Position).Dot(Outward) < 0.0f)
+							Furthest = &Sample;
 						const Vector3 FieldPoint = FieldPose.LocalToWorld(Furthest->Position);
 						const float Depth = (OtherPoint - FieldPoint).Dot(Outward);
-						if (Depth >= 0.0f && Depth < Best) { Best = Depth; BestField = FieldPoint; BestOther = OtherPoint; BestNormal = -Outward; BestFeature = Furthest->Feature; }
+						if (Depth >= 0.0f && Depth < Best)
+						{
+						    Best = Depth;
+						    BestField = FieldPoint;
+						    BestOther = OtherPoint;
+						    BestNormal = -Outward;
+						    BestFeature = Furthest->Feature;
+						}
 					}
 					if (Best < std::numeric_limits<float>::max())
 					{
@@ -603,28 +771,36 @@ namespace Riemann
 	bool DistanceFieldCollision::Generate(const Geometry* A, const Transform& PoseA, const Geometry* B, const Transform& PoseB,
 		float ContactDistance, std::vector<DistanceFieldContact>& Contacts)
 	{
-		Contacts.clear(); if (!HasField(A, B) || !std::isfinite(ContactDistance) || ContactDistance < 0.0f) return false;
-		if (A->GetShapeType() == PrimitiveType::TRIANGLE_MESH || A->GetShapeType() == PrimitiveType::HEIGHTFIELD
-			|| B->GetShapeType() == PrimitiveType::TRIANGLE_MESH || B->GetShapeType() == PrimitiveType::HEIGHTFIELD)
-		{
-			MeshContactGenerator Generator;
-			std::vector<ContactManifold> Patches;
-			Generator.Generate(0, 1, QueryState(A, PoseA), QueryState(B, PoseB), Patches, ContactDistance);
-			for (const auto& Patch : Patches) for (int I = 0; I < Patch.NumContactPointCount; ++I)
-			{
-				const auto& Point = Patch.ContactPoints[I];
-				DistanceFieldContact Contact; Contact.PointA = Point.PositionWorldA; Contact.PointB = Point.PositionWorldB;
-				Contact.Normal = Point.Normal; Contact.Separation = -Point.PenetrationDepth;
-				Contact.FeatureA = Point.FeatureA; Contact.FeatureB = Point.FeatureB; Contacts.push_back(Contact);
-			}
-			return !Contacts.empty();
-		}
+	    Contacts.clear();
+	    if (!HasField(A, B) || !std::isfinite(ContactDistance) || ContactDistance < 0.0f)
+		return false;
+	    if (A->GetShapeType() == PrimitiveType::TRIANGLE_MESH || A->GetShapeType() == PrimitiveType::HEIGHTFIELD || B->GetShapeType() == PrimitiveType::TRIANGLE_MESH || B->GetShapeType() == PrimitiveType::HEIGHTFIELD)
+	    {
+		MeshContactGenerator Generator;
+		std::vector<ContactManifold> Patches;
+		Generator.Generate(0, 1, QueryState(A, PoseA), QueryState(B, PoseB), Patches, ContactDistance);
+		for (const Riemann::ContactManifold &Patch : Patches)
+		    for (int I = 0; I < Patch.NumContactPointCount; ++I)
+		    {
+			const Riemann::Contact &Point = Patch.ContactPoints[I];
+			DistanceFieldContact Contact;
+			Contact.PointA = Point.PositionWorldA;
+			Contact.PointB = Point.PositionWorldB;
+			Contact.Normal = Point.Normal;
+			Contact.Separation = -Point.PenetrationDepth;
+			Contact.FeatureA = Point.FeatureA;
+			Contact.FeatureB = Point.FeatureB;
+			Contacts.push_back(Contact);
+		    }
+		return !Contacts.empty();
+	    }
 		const bool Recovered = A->GetShapeType() == PrimitiveType::DISTANCE_FIELD && GenerateField(A, PoseA, B, PoseB, ContactDistance, false, Contacts);
-		if (!Recovered && B->GetShapeType() == PrimitiveType::DISTANCE_FIELD) GenerateField(B, PoseB, A, PoseA, ContactDistance, true, Contacts);
+		if (!Recovered && B->GetShapeType() == PrimitiveType::DISTANCE_FIELD)
+		    GenerateField(B, PoseB, A, PoseA, ContactDistance, true, Contacts);
 		if (Contacts.empty() && ContactDistance > 0.0f)
 		{
 			DistanceFieldPairDistance Query;
-			const auto* FieldA = A->GetShapeObj<DistanceFieldShape>(); const auto* FieldB = B->GetShapeObj<DistanceFieldShape>();
+			const Riemann::DistanceFieldShape* FieldA = A->GetShapeObj<DistanceFieldShape>(); const Riemann::DistanceFieldShape* FieldB = B->GetShapeObj<DistanceFieldShape>();
 			const float Tolerance = FieldA ? FieldA->GetSurfaceTolerance() : FieldB->GetSurfaceTolerance();
 			if (Distance(A, PoseA, B, PoseB, Query) && Query.UpperBound <= ContactDistance + Tolerance)
 			{
@@ -633,8 +809,10 @@ namespace Riemann
 				{
 					DistanceFieldContact Contact; Contact.PointA = Query.PointA; Contact.PointB = Query.PointB;
 					Contact.Normal = Delta / Gap; Contact.Separation = Gap;
-					if (FieldA) Contact.FeatureA = FieldA->GetSurfaceFeature(PoseA.WorldToLocal(Contact.PointA));
-					if (FieldB) Contact.FeatureB = FieldB->GetSurfaceFeature(PoseB.WorldToLocal(Contact.PointB));
+					if (FieldA)
+					    Contact.FeatureA = FieldA->GetSurfaceFeature(PoseA.WorldToLocal(Contact.PointA));
+					if (FieldB)
+					    Contact.FeatureB = FieldB->GetSurfaceFeature(PoseB.WorldToLocal(Contact.PointB));
 					Contacts.push_back(Contact);
 				}
 			}
@@ -645,35 +823,49 @@ namespace Riemann
 	{
 		std::vector<DistanceFieldContact> Contacts;
 		Generate(A, PoseA, B, PoseB, 0.0f, Contacts);
-		for (const auto& C : Contacts) if (C.Separation <= 0.0f) return true;
+		for (const Riemann::DistanceFieldContact &C : Contacts)
+		    if (C.Separation <= 0.0f)
+			return true;
 		return false;
 	}
 	bool DistanceFieldCollision::Distance(const Geometry* A, const Transform& PoseA, const Geometry* B, const Transform& PoseB,
 		DistanceFieldPairDistance& Result, float DistanceTolerance)
 	{
-		Result = DistanceFieldPairDistance(); if (!HasField(A, B) || !std::isfinite(DistanceTolerance) || DistanceTolerance < 0.0f) return false;
-		const bool FieldIsA = A->GetShapeType() == PrimitiveType::DISTANCE_FIELD;
-		const auto* Field = (FieldIsA ? A : B)->GetShapeObj<DistanceFieldShape>();
-		const Geometry* Other = FieldIsA ? B : A;
-		if (!Field->IsValid() || !HasDistanceTarget(Other)) return false;
-		const Transform& FieldPose = FieldIsA ? PoseA : PoseB;
-		// Reserve half the requested error for the nested target-field query.
-		// Its error must be smaller than the outer tolerance to permit convergence.
-		const float Tolerance = DistanceTolerance > 0.0f ? DistanceTolerance : Field->GetField().GetCellSize() * Field->GetSettings().RelativeSweepTolerance;
-		GeometryDistanceTarget Target(Other, FieldPose, FieldIsA ? PoseB : PoseA, Tolerance / 2);
-		DistanceFieldTargetDistance Query;
-		const bool Mesh = Other->GetShapeType() == PrimitiveType::TRIANGLE_MESH || Other->GetShapeType() == PrimitiveType::HEIGHTFIELD;
-		const bool Found = Mesh ? MeshDistance(*Field, FieldIsA ? A : B, Other, FieldPose, FieldIsA ? PoseB : PoseA, Query, Result.Stats, Tolerance)
-			: Field->GetField().DistanceToTarget(Target, Query, &Result.Stats, Tolerance);
-		Result.Stats.NodeVisits += Target.Stats.NodeVisits; Result.Stats.CellTests += Target.Stats.CellTests; Result.Stats.Subdivisions += Target.Stats.Subdivisions;
-		Result.WitnessValid = Found;
-		Result.LowerBound = Query.LowerBound; Result.UpperBound = Query.UpperBound;
-		Result.Converged = Query.Converged; Result.Status = Query.Status;
-		if (Found)
+	    Result = DistanceFieldPairDistance();
+	    if (!HasField(A, B) || !std::isfinite(DistanceTolerance) || DistanceTolerance < 0.0f)
+		return false;
+	    const bool FieldIsA = A->GetShapeType() == PrimitiveType::DISTANCE_FIELD;
+	    const Riemann::DistanceFieldShape *Field = (FieldIsA ? A : B)->GetShapeObj<DistanceFieldShape>();
+	    const Geometry *Other = FieldIsA ? B : A;
+	    if (!Field->IsValid() || !HasDistanceTarget(Other))
+		return false;
+	    const Transform &FieldPose = FieldIsA ? PoseA : PoseB;
+	    // Reserve half the requested error for the nested target-field query.
+	    // Its error must be smaller than the outer tolerance to permit convergence.
+	    const float Tolerance = DistanceTolerance > 0.0f ? DistanceTolerance : Field->GetField().GetCellSize() * Field->GetSettings().RelativeSweepTolerance;
+	    GeometryDistanceTarget Target(Other, FieldPose, FieldIsA ? PoseB : PoseA, Tolerance / 2);
+	    DistanceFieldTargetDistance Query;
+	    const bool Mesh = Other->GetShapeType() == PrimitiveType::TRIANGLE_MESH || Other->GetShapeType() == PrimitiveType::HEIGHTFIELD;
+	    const bool Found = Mesh ? MeshDistance(*Field, FieldIsA ? A : B, Other, FieldPose, FieldIsA ? PoseB : PoseA, Query, Result.Stats, Tolerance)
+				    : Field->GetField().DistanceToTarget(Target, Query, &Result.Stats, Tolerance);
+	    Result.Stats.NodeVisits += Target.Stats.NodeVisits;
+	    Result.Stats.CellTests += Target.Stats.CellTests;
+	    Result.Stats.Subdivisions += Target.Stats.Subdivisions;
+	    Result.WitnessValid = Found;
+	    Result.LowerBound = Query.LowerBound;
+	    Result.UpperBound = Query.UpperBound;
+	    Result.Converged = Query.Converged;
+	    Result.Status = Query.Status;
+	    if (Found)
+	    {
+		Result.PointA = FieldPose.LocalToWorld(Query.Position);
+		Result.PointB = FieldPose.LocalToWorld(Query.TargetPoint);
+		Result.Normal = FieldPose.LocalToWorldDirection(Query.Normal);
+		if (!FieldIsA)
 		{
-			Result.PointA = FieldPose.LocalToWorld(Query.Position); Result.PointB = FieldPose.LocalToWorld(Query.TargetPoint);
-			Result.Normal = FieldPose.LocalToWorldDirection(Query.Normal);
-			if (!FieldIsA) { std::swap(Result.PointA, Result.PointB); Result.Normal = -Result.Normal; }
+		    std::swap(Result.PointA, Result.PointB);
+		    Result.Normal = -Result.Normal;
+		}
 		}
 		return Found;
 	}
@@ -690,50 +882,105 @@ namespace Riemann
 	{
 		Result = DistanceFieldSweepResult();
 		if (!HasField(A, B) || !std::isfinite(MaxTime) || MaxTime < 0.0f
-			|| !std::isfinite(LocalDirection.x) || !std::isfinite(LocalDirection.y) || !std::isfinite(LocalDirection.z)) return false;
-		const auto* Field = A->GetShapeObj<DistanceFieldShape>(); if (!Field) Field = B->GetShapeObj<DistanceFieldShape>();
-		if (!Field->IsValid() || !HasDistanceTarget(A) || !HasDistanceTarget(B)) return false;
+			|| !std::isfinite(LocalDirection.x) || !std::isfinite(LocalDirection.y) || !std::isfinite(LocalDirection.z))
+			return false;
+		const Riemann::DistanceFieldShape *Field = A->GetShapeObj<DistanceFieldShape>();
+		if (!Field)
+		    Field = B->GetShapeObj<DistanceFieldShape>();
+		if (!Field->IsValid() || !HasDistanceTarget(A) || !HasDistanceTarget(B))
+		    return false;
 		const Vector3 Direction = PoseA.LocalToWorldDirection(LocalDirection);
-		const double Speed = std::sqrt((double)Direction.x * Direction.x + (double)Direction.y * Direction.y + (double)Direction.z * Direction.z);
+		const float infinity = std::numeric_limits<float>::infinity();
+		const float speedXY = std::nextafter(std::hypot(Direction.x, Direction.y), infinity);
+		const float speedUpper = std::nextafter(std::hypot(speedXY, Direction.z), infinity);
 		std::vector<DistanceFieldContact> Initial;
 		Generate(A, PoseA, B, PoseB, 0.0f, Initial);
-		for (const auto& Contact : Initial) if (Contact.Separation <= 0.0f)
-		{
+		for (const Riemann::DistanceFieldContact &Contact : Initial)
+		    if (Contact.Separation <= 0.0f)
+		    {
 			Result.Hit = Result.InitialOverlap = true; Result.Status = DistanceFieldSearchStatus::Complete;
 			Result.Position = PoseA.WorldToLocal(Contact.PointA); Result.Normal = PoseA.WorldToLocalDirection(-Contact.Normal); return true;
 		}
 		Result.Status = DistanceFieldSearchStatus::Complete;
-		if (!(Speed > 0.0) || MaxTime == 0.0f) return false;
-		double Enter = 0.0, Exit = MaxTime;
-		if (!SweepInterval(A, PoseA, B, PoseB, Direction, Enter, Exit)) return false;
-		float Time = (float)Enter; if (Time > Enter) Time = std::nextafter(Time, 0.0f);
+		if (Direction == Vector3::Zero() || MaxTime == 0.0f)
+		    return false;
+		float Enter = 0.0f, Exit = MaxTime;
+		if (!SweepInterval(A, PoseA, B, PoseB, Direction, Enter, Exit))
+		    return false;
+		float Time = Enter;
 		const float Tolerance = Field->GetField().GetCellSize() * Field->GetSettings().RelativeSweepTolerance;
 		DistanceFieldPairDistance Query;
-		auto Hit = [&](bool Conservative)
+		struct HitCallable
 		{
-			Result.Hit = true; Result.Conservative = Conservative; Result.Time = Time;
-			Result.DistanceError = Query.UpperBound - Query.LowerBound;
-			const Vector3 Fallback = PoseA.LocalToWorld(A->GetTransform()->WorldToLocal(A->GetCenter())) + Direction * Time;
-			Result.Position = PoseA.WorldToLocal(Query.WitnessValid ? Query.PointA : Fallback);
-			Vector3 Normal = Unit(Query.Normal, Unit(-Direction)); if (Normal.Dot(Direction) > 0.0f) Normal = -Normal;
-			Result.Normal = PoseA.WorldToLocalDirection(Normal);
-			Result.Status = Conservative ? Query.Status : DistanceFieldSearchStatus::Complete;
-			return true;
+			DistanceFieldSweepResult& Result;
+			float& Time;
+			DistanceFieldPairDistance& Query;
+			const Transform& PoseA;
+			const Geometry *& A;
+			const Vector3& Direction;
+
+			bool operator()(bool Conservative) const
+			{
+				Result.Hit = true; Result.Conservative = Conservative; Result.Time = Time;
+				Result.DistanceError = Query.UpperBound - Query.LowerBound;
+				const Vector3 Fallback = PoseA.LocalToWorld(A->GetTransform()->WorldToLocal(A->GetCenter())) + Direction * Time;
+				Result.Position = PoseA.WorldToLocal(Query.WitnessValid ? Query.PointA : Fallback);
+				Vector3 Normal = Unit(Query.Normal, Unit(-Direction));
+				if (Normal.Dot(Direction) > 0.0f)
+				    Normal = -Normal;
+				Result.Normal = PoseA.WorldToLocalDirection(Normal);
+				Result.Status = Conservative ? Query.Status : DistanceFieldSearchStatus::Complete;
+				return true;
+			}
 		};
+		HitCallable Hit{Result, Time, Query, PoseA, A, Direction};
 		for (int Iteration = 0; Iteration < Field->GetSettings().MaximumSweepIterations && Time <= Exit; ++Iteration)
 		{
 			++Result.Iterations; Transform Moving = PoseA; Moving.pos += Direction * Time;
 			Distance(A, Moving, B, PoseB, Query, Tolerance / 2);
 			Result.Stats.NodeVisits += Query.Stats.NodeVisits; Result.Stats.CellTests += Query.Stats.CellTests; Result.Stats.Subdivisions += Query.Stats.Subdivisions;
-			if (Query.Status == DistanceFieldSearchStatus::InvalidInput) { Result.Status = Query.Status; return false; }
-			if (!Query.WitnessValid && Query.Converged) return false;
-			if (Query.UpperBound <= Tolerance) return Hit(false);
-			if (!(Query.LowerBound > 0.0f)) return Hit(true);
-			const double Next = Time + Query.LowerBound / Speed;
-			if (Next > Exit) return false;
-			float Rounded = (float)Next; if (Rounded > Next) Rounded = std::nextafter(Rounded, 0.0f);
-			if (Rounded <= Time) return Hit(true);
-			if (Iteration + 1 == Field->GetSettings().MaximumSweepIterations) { Query.Status = DistanceFieldSearchStatus::WorkLimit; return Hit(true); }
+			if (Query.Status == DistanceFieldSearchStatus::InvalidInput)
+			{
+			    Result.Status = Query.Status;
+			    return false;
+			}
+			if (!Query.WitnessValid && Query.Converged)
+			    return false;
+			if (Query.UpperBound <= Tolerance)
+			    return Hit(false);
+			if (!(Query.LowerBound > 0.0f))
+			    return Hit(true);
+			const float step = std::nextafter(Query.LowerBound / speedUpper, 0.0f);
+			float Rounded = std::nextafter(Time + step, Time);
+			if (Rounded <= Time || !std::isnormal(speedUpper))
+			{
+				// At the last representable tick, directed rounding can consume the entire advance.
+				const double speed = std::hypot(std::hypot(static_cast<double>(Direction.x),
+					static_cast<double>(Direction.y)), static_cast<double>(Direction.z));
+				const double next = Time + Query.LowerBound / speed;
+				if (next > Exit)
+				{
+					return false;
+				}
+				Rounded = static_cast<float>(next);
+				if (Rounded > next)
+				{
+					Rounded = std::nextafter(Rounded, Time);
+				}
+			}
+			if (Rounded > Exit)
+			{
+				return false;
+			}
+			if (Rounded <= Time)
+			{
+				return Hit(true);
+			}
+			if (Iteration + 1 == Field->GetSettings().MaximumSweepIterations)
+			{
+			    Query.Status = DistanceFieldSearchStatus::WorkLimit;
+			    return Hit(true);
+			}
 			Time = Rounded;
 		}
 		Query.Status = DistanceFieldSearchStatus::WorkLimit; return Hit(true);
@@ -743,10 +990,14 @@ namespace Riemann
 		const Vector3& LocalDirection, Vector3* Position, Vector3* Normal, float* Time)
 	{
 		DistanceFieldSweepResult Result;
-		if (!SweepBounded(A, PoseA, B, PoseB, LocalDirection, std::numeric_limits<float>::max(), Result)) return false;
-		if (Position) *Position = Result.Position;
-		if (Normal) *Normal = Result.Normal;
-		if (Time) *Time = Result.Time;
+		if (!SweepBounded(A, PoseA, B, PoseB, LocalDirection, std::numeric_limits<float>::max(), Result))
+		    return false;
+		if (Position)
+		    *Position = Result.Position;
+		if (Normal)
+		    *Normal = Result.Normal;
+		if (Time)
+		    *Time = Result.Time;
 		return true;
 	}
 }

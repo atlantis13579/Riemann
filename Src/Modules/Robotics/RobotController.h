@@ -67,6 +67,7 @@ namespace Riemann
 		virtual Geometry* GetGeometry() const { return nullptr; }
 	protected:
 		friend class PhysicsWorld;
+		virtual void CaptureState(PhysicsStateRecorder& state);
 		virtual void Simulate(float Dt) = 0;
 	};
 
@@ -92,6 +93,7 @@ namespace Riemann
 	private:
 		friend class PhysicsWorld;
 		SweepRobotController(PhysicsWorld& World, const RobotControllerSettings& Settings, const Vector3& Position);
+		void CaptureState(PhysicsStateRecorder& state) override;
 		void Simulate(float Dt) override;
 		RobotMoveResult MoveInternal(const Vector3& Displacement, float Dt, bool IntegrateGravity);
 		float AdvanceVertical(float Dt);

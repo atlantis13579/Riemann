@@ -25,6 +25,11 @@ namespace Riemann
 			return Index != kInvalidGeometryHandleIndex;
 		}
 
+		bool operator<(const GeometryHandle& Other) const
+		{
+			return Index < Other.Index || (Index == Other.Index && Generation < Other.Generation);
+		}
+
 		bool operator==(const GeometryHandle& rhs) const
 		{
 			return Index == rhs.Index && Generation == rhs.Generation;

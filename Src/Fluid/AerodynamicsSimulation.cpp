@@ -1,3 +1,4 @@
+#include "../RigidBodyDynamics/WorldState.h"
 #include "AerodynamicsSimulation.h"
 #include "AerodynamicsBarotropicSolver.h"
 #include "AerodynamicsIncompressibleSolver.h"
@@ -20,25 +21,31 @@ namespace Riemann
 	bool AerodynamicsSimulation::Initialize(const AerodynamicsSimulationSettings& Settings)
 	{
 		// A failed initialization must not expose a solver from another algorithm.
-		const auto Requested = Settings;
+		const Riemann::AerodynamicsSimulationSettings Requested = Settings;
+		++m_SolverGeneration;
 		m_Barotropic.reset(); m_Incompressible.reset(); m_Settings = Requested; m_CellSize = Vector3::Zero();
 		if ((Settings.Algorithm != AerodynamicsAlgorithm::Barotropic && Settings.Algorithm != AerodynamicsAlgorithm::Incompressible)
 			|| (Settings.Backend != FluidBackend::CPU && Settings.Backend != FluidBackend::SIMD
-				&& Settings.Backend != FluidBackend::CUDA && Settings.Backend != FluidBackend::ComputeShader && Settings.Backend != FluidBackend::Metal)) return false;
+				&& Settings.Backend != FluidBackend::CUDA && Settings.Backend != FluidBackend::ComputeShader && Settings.Backend != FluidBackend::Metal))
+			return false;
 		if (Settings.Algorithm == AerodynamicsAlgorithm::Incompressible)
 		{
 			if (Settings.Method != FluidSimulationMethod::Eulerian || !std::isfinite(Settings.AmbientDensity) || Settings.AmbientDensity <= 0
-				|| !std::isfinite(Settings.AmbientPressure) || Settings.AmbientPressure < 0) return false;
+				|| !std::isfinite(Settings.AmbientPressure) || Settings.AmbientPressure < 0)
+				return false;
 			std::unique_ptr<AerodynamicsIncompressibleSolver> Next(new AerodynamicsIncompressibleSolver());
-			if (!Next->Initialize(Requested)) return false;
+			if (!Next->Initialize(Requested))
+			    return false;
 			m_CellSize = Next->GetCellSize(); m_Incompressible = std::move(Next);
 		}
 		else
 		{
 			// Moving solids and tracer sources are not implemented by the barotropic solver.
-			if (!Settings.Emitters.empty() || !Settings.Obstacles.empty()) return false;
+			if (!Settings.Emitters.empty() || !Settings.Obstacles.empty() || Settings.Combustion.Rate != 0.0f)
+			    return false;
 			std::unique_ptr<AerodynamicsBarotropicSolver> Next(new AerodynamicsBarotropicSolver());
-			if (!Next->Initialize(Requested)) return false;
+			if (!Next->Initialize(Requested))
+			    return false;
 			m_CellSize = Next->GetCellSize(); m_Barotropic = std::move(Next);
 		}
 		return true;
@@ -47,15 +54,33 @@ namespace Riemann
 	{
 		return m_Barotropic ? m_Barotropic->IsInitialized() : m_Incompressible && m_Incompressible->IsInitialized();
 	}
+	void AerodynamicsSimulation::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.RequireUnchanged(m_SolverGeneration);
+		state.Save(m_Settings, m_CellSize);
+		if (m_Barotropic)
+		{
+			state.Save(*m_Barotropic);
+		}
+		if (m_Incompressible)
+		{
+			m_Incompressible->CaptureState(state);
+		}
+	}
+
 	void AerodynamicsSimulation::Reset()
 	{
-		if (m_Barotropic) m_Barotropic->Reset();
-		if (m_Incompressible) m_Incompressible->Reset();
+	    if (m_Barotropic)
+		m_Barotropic->Reset();
+	    if (m_Incompressible)
+		m_Incompressible->Reset();
 	}
 	void AerodynamicsSimulation::Step(float Dt)
 	{
-		if (m_Barotropic) m_Barotropic->Step(Dt);
-		if (m_Incompressible) m_Incompressible->Step(Dt);
+	    if (m_Barotropic)
+		m_Barotropic->Step(Dt);
+	    if (m_Incompressible)
+		m_Incompressible->Step(Dt);
 	}
 	bool AerodynamicsSimulation::StepSynchronized(float Dt)
 	{
@@ -75,10 +100,14 @@ namespace Riemann
 	}
 	bool AerodynamicsSimulation::SetMethod(FluidSimulationMethod Method, bool PreserveState)
 	{
-		if (!IsInitialized()) return false;
-		if (m_Incompressible) return Method == FluidSimulationMethod::Eulerian;
-		if (!m_Barotropic->SetMethod(Method, PreserveState)) return false;
-		m_Settings.Method = Method; return true;
+	    if (!IsInitialized())
+		return false;
+	    if (m_Incompressible)
+		return Method == FluidSimulationMethod::Eulerian;
+	    if (!m_Barotropic->SetMethod(Method, PreserveState))
+		return false;
+	    m_Settings.Method = Method;
+	    return true;
 	}
 	FluidBackend AerodynamicsSimulation::GetBackend() const
 	{
@@ -88,30 +117,39 @@ namespace Riemann
 	double AerodynamicsSimulation::GetPendingTime() const { return m_Barotropic ? m_Barotropic->GetPendingTime() : m_Incompressible ? m_Incompressible->GetPendingTime() : 0; }
 	bool AerodynamicsSimulation::ApplyImpulse(const Vector3& Position, float Radius, const Vector3& Impulse)
 	{
-		if (!IsInitialized() || !Finite(Position) || !Finite(Impulse) || !std::isfinite(Radius) || Radius <= 0) return false;
-		if (m_Barotropic) return m_Barotropic->ApplyImpulse(Position, Radius, Impulse);
-		const float Mass = m_Incompressible->GetImpulseMass(Position, Radius);
-		return Mass > 0 && m_Incompressible->ApplyVelocityImpulse(Position, Radius, Impulse / Mass);
+	    if (!IsInitialized() || !Finite(Position) || !Finite(Impulse) || !std::isfinite(Radius) || Radius <= 0)
+		return false;
+	    if (m_Barotropic)
+		return m_Barotropic->ApplyImpulse(Position, Radius, Impulse);
+	    const float Mass = m_Incompressible->GetImpulseMass(Position, Radius);
+	    return Mass > 0 && m_Incompressible->ApplyVelocityImpulse(Position, Radius, Impulse / Mass);
 	}
 	bool AerodynamicsSimulation::ApplyVelocityImpulse(const Vector3& Position, float Radius, const Vector3& Change)
 	{
-		if (!m_Incompressible || !Finite(Change)) return false;
-		return m_Incompressible->ApplyVelocityImpulse(Position, Radius, Change * std::min(1.0f, 12.0f / std::max(1e-5f, Change.Length())));
+	    if (!m_Incompressible || !Finite(Change))
+		return false;
+	    return m_Incompressible->ApplyVelocityImpulse(Position, Radius, Change * std::min(1.0f, 12.0f / std::max(1e-5f, Change.Length())));
 	}
 	void AerodynamicsSimulation::SetDensityBox(const Vector3& Min, const Vector3& Max, float Density)
 	{
-		if (m_Settings.Algorithm != AerodynamicsAlgorithm::Barotropic) throw std::logic_error("Mass density edits require barotropic gas");
-		if (m_Barotropic) m_Barotropic->SetDensityBox(Min, Max, Density);
+	    if (m_Settings.Algorithm != AerodynamicsAlgorithm::Barotropic)
+		throw std::logic_error("Mass density edits require barotropic gas");
+	    if (m_Barotropic)
+		m_Barotropic->SetDensityBox(Min, Max, Density);
 	}
 	void AerodynamicsSimulation::SetDensitySphere(const Vector3& Center, float Radius, float Density)
 	{
-		if (m_Settings.Algorithm != AerodynamicsAlgorithm::Barotropic) throw std::logic_error("Mass density edits require barotropic gas");
-		if (m_Barotropic) m_Barotropic->SetDensitySphere(Center, Radius, Density);
+	    if (m_Settings.Algorithm != AerodynamicsAlgorithm::Barotropic)
+		throw std::logic_error("Mass density edits require barotropic gas");
+	    if (m_Barotropic)
+		m_Barotropic->SetDensitySphere(Center, Radius, Density);
 	}
 	void AerodynamicsSimulation::SetVelocityBox(const Vector3& Min, const Vector3& Max, const Vector3& Velocity)
 	{
-		if (m_Settings.Algorithm != AerodynamicsAlgorithm::Barotropic) throw std::logic_error("Velocity box edits require barotropic gas");
-		if (m_Barotropic) m_Barotropic->SetVelocityBox(Min, Max, Velocity);
+	    if (m_Settings.Algorithm != AerodynamicsAlgorithm::Barotropic)
+		throw std::logic_error("Velocity box edits require barotropic gas");
+	    if (m_Barotropic)
+		m_Barotropic->SetVelocityBox(Min, Max, Velocity);
 	}
 	AerodynamicSample AerodynamicsSimulation::Sample(const Vector3& Position) const
 	{
@@ -123,6 +161,8 @@ namespace Riemann
 	const std::vector<AirParticle>& AerodynamicsSimulation::GetParticles() const { return m_Barotropic ? m_Barotropic->GetParticles() : EmptyField<AirParticle>(); }
 	const std::vector<float>& AerodynamicsSimulation::GetTracerDensity() const { return m_Incompressible ? m_Incompressible->GetTracerDensity() : EmptyField<float>(); }
 	const std::vector<float>& AerodynamicsSimulation::GetTemperature() const { return m_Incompressible ? m_Incompressible->GetTemperature() : EmptyField<float>(); }
+	const std::vector<float>& AerodynamicsSimulation::GetFuel() const { return m_Incompressible ? m_Incompressible->GetFuel() : EmptyField<float>(); }
+	const std::vector<float>& AerodynamicsSimulation::GetBurnRate() const { return m_Incompressible ? m_Incompressible->GetBurnRate() : EmptyField<float>(); }
 	const std::vector<unsigned char>& AerodynamicsSimulation::GetSolidCells() const { return m_Incompressible ? m_Incompressible->GetSolidCells() : EmptyField<unsigned char>(); }
 	const std::vector<Vector3>& AerodynamicsSimulation::GetBoundaryVelocity() const { return m_Incompressible ? m_Incompressible->GetBoundaryVelocity() : EmptyField<Vector3>(); }
 	bool AerodynamicsSimulation::SetRigidObstacles(const std::vector<AerodynamicsObstacle>& Obstacles)
@@ -135,12 +175,19 @@ namespace Riemann
 	}
 	float AerodynamicsSimulation::GetDivergenceRMS() const
 	{
-		if (!IsInitialized()) return 0;
-		if (m_Incompressible) return m_Incompressible->GetDivergenceRMS();
-		if (GetMethod() != FluidSimulationMethod::Eulerian) throw std::logic_error("Grid divergence requires Eulerian discretization");
-		const auto& V = GetGridVelocity(); const auto N = m_Settings.Resolution; double Sum = 0;
-		for (int Z = 0; Z < N.z; ++Z) for (int Y = 0; Y < N.y; ++Y) for (int X = 0; X < N.x; ++X)
-		{
+	    if (!IsInitialized())
+		return 0;
+	    if (m_Incompressible)
+		return m_Incompressible->GetDivergenceRMS();
+	    if (GetMethod() != FluidSimulationMethod::Eulerian)
+		throw std::logic_error("Grid divergence requires Eulerian discretization");
+	    const std::vector<Maths::TVector3<float>> &V = GetGridVelocity();
+	    const Vector3i N = m_Settings.Resolution;
+	    double Sum = 0;
+	    for (int Z = 0; Z < N.z; ++Z)
+		for (int Y = 0; Y < N.y; ++Y)
+		    for (int X = 0; X < N.x; ++X)
+		    {
 			const int I = X + N.x * (Y + N.y * Z);
 			const float D = (V[I].x - (X ? V[I - 1].x : 0)) / m_CellSize.x
 				+ (V[I].y - (Y ? V[I - N.x].y : 0)) / m_CellSize.y
@@ -151,26 +198,41 @@ namespace Riemann
 	}
 	bool AerodynamicsSimulation::BuildDensityField(std::vector<float>* Field) const
 	{
-		if (!Field || !IsInitialized()) return false;
-		if (m_Barotropic) return m_Barotropic->BuildDensityField(Field);
-		*Field = GetGridDensity(); return true;
+	    if (!Field || !IsInitialized())
+		return false;
+	    if (m_Barotropic)
+		return m_Barotropic->BuildDensityField(Field);
+	    *Field = GetGridDensity();
+	    return true;
 	}
 	float AerodynamicsSimulation::GetTotalMass() const
 	{
-		if (!IsInitialized()) return 0;
-		if (m_Barotropic) return m_Barotropic->GetTotalMass();
-		double Mass = 0; for (float Density : GetGridDensity()) Mass += Density;
-		return (float)(Mass * m_CellSize.x * m_CellSize.y * m_CellSize.z);
+	    if (!IsInitialized())
+		return 0;
+	    if (m_Barotropic)
+		return m_Barotropic->GetTotalMass();
+	    double Mass = 0;
+	    for (float Density : GetGridDensity())
+		Mass += Density;
+	    return (float)(Mass * m_CellSize.x * m_CellSize.y * m_CellSize.z);
 	}
 	Vector3 AerodynamicsSimulation::GetTotalMomentum() const
 	{
-		if (!IsInitialized()) return Vector3::Zero();
-		if (m_Barotropic) return m_Barotropic->GetTotalMomentum();
-		const auto& V = GetGridVelocity(); const auto& Solid = GetSolidCells(); const auto N = m_Settings.Resolution;
-		Vector3 Momentum = Vector3::Zero();
-		for (int Z = 0; Z < N.z; ++Z) for (int Y = 0; Y < N.y; ++Y) for (int X = 0; X < N.x; ++X)
-		{
-			const int I = X + N.x * (Y + N.y * Z); if (Solid[I]) continue;
+	    if (!IsInitialized())
+		return Vector3::Zero();
+	    if (m_Barotropic)
+		return m_Barotropic->GetTotalMomentum();
+	    const std::vector<Maths::TVector3<float>> &V = GetGridVelocity();
+	    const std::vector<unsigned char> &Solid = GetSolidCells();
+	    const Vector3i N = m_Settings.Resolution;
+	    Vector3 Momentum = Vector3::Zero();
+	    for (int Z = 0; Z < N.z; ++Z)
+		for (int Y = 0; Y < N.y; ++Y)
+		    for (int X = 0; X < N.x; ++X)
+		    {
+			const int I = X + N.x * (Y + N.y * Z);
+			if (Solid[I])
+			    continue;
 			Momentum += Vector3(V[I].x + (X ? V[I - 1].x : 0), V[I].y + (Y ? V[I - N.x].y : 0),
 				V[I].z + (Z ? V[I - N.x * N.y].z : 0)) * 0.5f;
 		}
@@ -181,11 +243,13 @@ namespace Riemann
 	{
 		AerodynamicForceResult Result;
 		if (!IsInitialized() || !Finite(CenterOfMass) || !std::isfinite(DragCoefficient)
-			|| DragCoefficient < 0.0f) return Result;
+			|| DragCoefficient < 0.0f)
+			return Result;
 		for (const AerodynamicSurfaceSample& Surface : SurfaceSamples)
 		{
 			if (!Finite(Surface.Position) || !Finite(Surface.Normal)
-				|| !Finite(Surface.Velocity) || !std::isfinite(Surface.Area) || Surface.Area <= 0.0f) continue;
+				|| !Finite(Surface.Velocity) || !std::isfinite(Surface.Area) || Surface.Area <= 0.0f)
+				continue;
 			const Vector3 Normal = Surface.Normal.SafeUnit();
 			const AerodynamicSample Air = Sample(Surface.Position);
 			Vector3 Force = -Normal * ((Air.Pressure - m_Settings.AmbientPressure) * Surface.Area);
@@ -207,7 +271,8 @@ namespace Riemann
 		AerodynamicForceResult Result;
 		if (!IsInitialized() || !Finite(Center) || !Finite(LinearVelocity)
 			|| !std::isfinite(Radius) || !std::isfinite(DragCoefficient)
-			|| Radius <= 0.0f || DragCoefficient < 0.0f) return Result;
+			|| Radius <= 0.0f || DragCoefficient < 0.0f)
+			return Result;
 		const AerodynamicSample Air = Sample(Center);
 		const float Volume = (4.0f / 3.0f) * 3.14159265358979323846f * Radius * Radius * Radius;
 		const float Area = 3.14159265358979323846f * Radius * Radius;

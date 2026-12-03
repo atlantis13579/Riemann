@@ -1,4 +1,5 @@
 #include "Test.h"
+#include <functional>
 
 #include <algorithm>
 #include <chrono>
@@ -173,7 +174,8 @@ namespace
 		gemm<T>(nullptr, nullptr, 4, 5, 0, result);
 		gemm_block<T>(nullptr, nullptr, 4, 5, 5, 2, 1, 0, 4, 0, 4, result);
 		gemm<T>(nullptr, nullptr, 0, 0, 0, nullptr);
-		for (T value : result) EXPECT(value == (T)7);
+		for (T value : result)
+		    EXPECT(value == (T)7);
 		gemm_block<T>(nullptr, nullptr, 4, 9, 5, 1, 2, 6, 5, 2, 4, result);
 		for (int row = 0; row < 4; ++row)
 		{
@@ -183,7 +185,8 @@ namespace
 			}
 		}
 		gemm<T>(nullptr, nullptr, 4, 0, 5, result);
-		for (T value : result) EXPECT(value == (T)0);
+		for (T value : result)
+		    EXPECT(value == (T)0);
 		TDenseMatrix<T> left(4, 0), right(0, 5);
 		TDenseMatrix<T> product = left * right;
 		EXPECT(product.GetRows() == 4 && product.GetCols() == 5 && product.IsZero());
@@ -203,7 +206,8 @@ namespace
 		const int size = 35;
 		std::vector<T> input((size_t)size * size), q(input.size()), r(input.size()), reconstructed(input.size());
 		FillGemmInput(input, 12);
-		for (int i = 0; i < size; ++i) input[(size_t)i * size + i] += (T)40;
+		for (int i = 0; i < size; ++i)
+		    input[(size_t)i * size + i] += (T)40;
 		EXPECT(QRDecomposition<T>()(input.data(), size, size, q.data(), r.data()));
 		gemm(q.data(), r.data(), size, size, size, reconstructed.data());
 		EXPECT(GemmResultsAgree(reconstructed.data(), input.data(), input.size(), size * 4));
@@ -212,7 +216,8 @@ namespace
 			for (int column = 0; column < size; ++column)
 			{
 				T dot = (T)0;
-				for (int inner = 0; inner < size; ++inner) dot += q[(size_t)inner * size + row] * q[(size_t)inner * size + column];
+				for (int inner = 0; inner < size; ++inner)
+				    dot += q[(size_t)inner * size + row] * q[(size_t)inner * size + column];
 				EXPECT_NEAR(dot, row == column ? (T)1 : (T)0, (T)(size * 20) * std::numeric_limits<T>::epsilon());
 			}
 		}
@@ -302,12 +307,15 @@ namespace
 			{ 10, 10, 10 }, { 31, 63, 65 }, { 63, 127, 127 },
 			{ 64, 128, 128 }, { 65, 129, 129 }, { 67, 257, 131 }, { 5, 1031, 7 }, { 130, 17, 5 }
 		};
-		for (const auto& shape : shapes) TestGemmShape<T>(shape[0], shape[1], shape[2]);
+		for (const int (&shape)[3] : shapes)
+		    TestGemmShape<T>(shape[0], shape[1], shape[2]);
 		// Exercise every partial unrolled entry with full tiles and both output tails.
-		for (int depth = 1; depth <= 23; ++depth) TestGemmShape<T>(9, depth, 77);
+		for (int depth = 1; depth <= 23; ++depth)
+		    TestGemmShape<T>(9, depth, 77);
 		for (int rows = 1; rows <= 7; ++rows)
 		{
-			for (int columns = 1; columns <= 7; ++columns) TestGemmShape<T>(rows, 35, columns);
+		    for (int columns = 1; columns <= 7; ++columns)
+			TestGemmShape<T>(rows, 35, columns);
 		}
 		TestGemmSubblocks<T>();
 		TestGemmSmallSubblocksAndAliasing<T>();
@@ -326,9 +334,9 @@ namespace
 		std::vector<T> expected((size_t)rows * columns), result(expected.size());
 		FillGemmInput(left, 3);
 		FillGemmInput(right, 7);
-		auto reference = [&]() { gemm_block_ref(left.data(), right.data(), rows, depth, columns,
+		std::function<void()> reference = [&]() { gemm_block_ref(left.data(), right.data(), rows, depth, columns,
 			0, rows - 1, 0, depth - 1, 0, columns - 1, expected.data()); };
-		auto packed = [&]() { gemm(left.data(), right.data(), rows, depth, columns, result.data()); };
+		std::function<void()> packed = [&]() { gemm(left.data(), right.data(), rows, depth, columns, result.data()); };
 		reference();
 		packed();
 		EXPECT(GemmResultsAgree(result.data(), expected.data(), result.size(), depth));
@@ -336,7 +344,7 @@ namespace
 		double packedTime[5];
 		for (int sample = 0; sample < 5; ++sample)
 		{
-			auto begin = std::chrono::steady_clock::now();
+			std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
 			reference();
 			referenceTime[sample] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
 			GemmBenchmarkChecksum += (double)expected[(size_t)sample % expected.size()];

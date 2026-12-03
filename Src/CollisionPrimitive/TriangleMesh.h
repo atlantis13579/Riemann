@@ -50,7 +50,7 @@ namespace Riemann
 	class TriangleMesh : public StaticMesh
 	{
 	public:
-		using SweepTriangleCallback = void (*)(void* Context, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance);
+		using SweepTriangleCallback = void (*)(void* Context, uint32_t TriangleIndex, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance);
 
 		TriangleMesh()
 		{

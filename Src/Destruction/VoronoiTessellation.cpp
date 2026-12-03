@@ -265,14 +265,28 @@ namespace Riemann
 				return Result;
 			}
 
-			auto SignedDistance = [Normal, PlaneW](const Vector3& Point)
+			struct SignedDistanceCallable
 			{
-				return Normal.Dot(Point) - PlaneW;
+				const Vector3 Normal;
+				float PlaneW;
+
+				float operator()(const Vector3& Point) const
+				{
+					return Normal.Dot(Point) - PlaneW;
+				}
 			};
-			auto IsInside = [bKeepPositive, Epsilon](float Distance)
+			SignedDistanceCallable SignedDistance{Normal, PlaneW};
+			struct IsInsideCallable
 			{
-				return bKeepPositive ? Distance >= -Epsilon : Distance <= Epsilon;
+				bool bKeepPositive;
+				float Epsilon;
+
+				bool operator()(float Distance) const
+				{
+					return bKeepPositive ? Distance >= -Epsilon : Distance <= Epsilon;
+				}
 			};
+			IsInsideCallable IsInside{bKeepPositive, Epsilon};
 
 			Vector3 Previous = Polygon.back();
 			float PreviousDistance = SignedDistance(Previous);

@@ -5,6 +5,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class AerodynamicsBarotropicSolver;
 	class AerodynamicsIncompressibleSolver;
 
@@ -20,6 +21,7 @@ namespace Riemann
 		AerodynamicsSimulation& operator=(const AerodynamicsSimulation&) = delete;
 
 		bool Initialize(const AerodynamicsSimulationSettings& Settings);
+		void CaptureState(PhysicsStateRecorder& state);
 		void Reset();
 		void Step(float DeltaTime);
 		// World coupling consumes the complete interval and averages all pressure impulses.
@@ -47,6 +49,8 @@ namespace Riemann
 		const std::vector<AirParticle>& GetParticles() const;
 		const std::vector<float>& GetTracerDensity() const;
 		const std::vector<float>& GetTemperature() const;
+		const std::vector<float>& GetFuel() const;
+		const std::vector<float>& GetBurnRate() const;
 
 		bool SupportsMovingObstacles() const { return GetAlgorithm() == AerodynamicsAlgorithm::Incompressible; }
 		bool HasTracerField() const { return GetAlgorithm() == AerodynamicsAlgorithm::Incompressible; }
@@ -74,6 +78,7 @@ namespace Riemann
 		double GetPendingTime() const;
 
 	private:
+		uint64_t m_SolverGeneration = 0;
 		AerodynamicsSimulationSettings m_Settings;
 		Vector3 m_CellSize = Vector3::Zero();
 		std::unique_ptr<AerodynamicsBarotropicSolver> m_Barotropic;

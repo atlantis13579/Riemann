@@ -11,6 +11,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class Geometry;
 	class RigidBody;
 	class RigidBodyStatic;
@@ -152,6 +153,8 @@ namespace Riemann
 		std::unordered_set<RigidBody*> mIgnoredCollisionBodies;
 
 	public:
+		void ClearCollisionIgnores();
+		void CaptureState(PhysicsStateRecorder& state);
 		RigidBody();
 		virtual ~RigidBody();
 

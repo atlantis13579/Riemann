@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -18,6 +19,8 @@ namespace Riemann
 {
 	class DestructionSet;
 	class Geometry;
+	class PhysicsStateRecorder;
+	class PhysicsWorldState;
 	class PhysicsWorld;
 	class ForceField;
 	struct PhysicsWorldParam;
@@ -101,6 +104,8 @@ namespace Riemann
 		std::string Backend = "cpu";
 		bool AllowBackendFallback = true;
 		bool RigidCoupling = false;
+		std::string MaterialMesh;
+		float DropHeight = 1.1f;
 		Vector3 BoundsMin = Vector3(-5.0f, 0.0f, -3.0f);
 		Vector3 BoundsMax = Vector3(5.0f, 6.0f, 3.0f);
 		Vector3i Resolution = Vector3i(32, 24, 20);
@@ -270,9 +275,17 @@ namespace Riemann
 		float GetCameraSidebarPadding() const { return m_CameraSidebarPadding; }
 		const DirectionalLightDesc& GetLight() const { return m_Light; }
 		const std::string& GetName() const { return m_Name; }
+		bool HasBunnyPress() const { return m_PressBunny != nullptr; }
+		float GetBunnyPressYoungModulus() const { return m_PressYoungModulus; }
+		float GetBunnyPressDamping() const { return m_PressDamping; }
+		float GetBunnyPressTravel() const { return m_PressTravel; }
+		float GetBunnyPressFrequency() const { return m_PressFrequency; }
+		bool ApplyBunnyPressSettings(float youngModulus, float damping, float travel, float frequency);
 		const std::vector<SceneConfiguration>& GetConfigurations() const { return m_Configurations; }
 		const std::string& GetActiveConfigurationId() const { return m_ActiveConfigurationId; }
 		const SceneFieldSimulationDesc& GetFieldSimulation() const { return m_FieldSimulation; }
+		bool SupportsCheckpoint() const;
+		PhysicsWorldState CaptureCheckpoint(const std::function<void(PhysicsStateRecorder&)>& captureFields);
 		PhysicsWorld* GetSimulation() { return m_World.get(); }
 		const PhysicsWorld* GetSimulation() const { return m_World.get(); }
 		Geometry* AddTriangleMeshObject(const std::string& id, const StaticMesh& mesh, const Transform& transform, RigidType bodyType, const Vector4& color, bool renderBounds);
@@ -292,9 +305,14 @@ namespace Riemann
 		bool CreateReducedRagdollDemo(const class JsonValue& Root, std::string* Error);
 		bool CreatePhysicalAnimationDemo(const class JsonValue& Root, std::string* Error);
 		void SamplePhysicalAnimationDemo(float Dt);
+		bool CreateBunnyPress(const std::string& meshPath, std::string* errorMessage);
+		void UpdateBunnyPress(float dt);
+		void CreateBunnyPressModel(int side, const Vector3& plateHalfExtent);
+		void AddBunnyPressModelPart(int side, const char* name, Geometry* shape, const Vector4& color);
 		void SyncPhysicalAnimationDemo();
 		ClothSystem* CreateClothDemo(ClothSettings Settings, const Vector3& Center, const Vector3& Horizontal, const Vector3& Vertical, bool PinTop);
 		void SampleClothDemo(float Dt);
+		void PruneClothObject(ClothSystem*& Cloth, Geometry*& GeometryObject, std::vector<Vector3>& Rest, bool Present);
 		void PruneClothDemo();
 		bool CreateVehicles(const class JsonValue& root, const std::string& sourceName, std::string* errorMessage);
 		bool CreateDestructionBox(const SceneObjectDesc& desc, std::string* errorMessage);
@@ -411,7 +429,7 @@ namespace Riemann
 		ScalarField m_DemoFieldMask;
 		Vector3 m_DemoFieldCenter = Vector3::Zero();
 		double m_DestructionRecordingTime = 0;
-		std::vector<std::unique_ptr<DestructionCacheRecorder>> m_DestructionRecorders;
+		std::vector<std::shared_ptr<DestructionCacheRecorder>> m_DestructionRecorders;
 		std::vector<DestructionCache> m_DestructionCaches;
 		std::vector<std::unique_ptr<DestructionPlayback>> m_DestructionPlaybacks;
 		std::vector<DestructionPlaybackEvent> m_DestructionPlaybackEvents;
@@ -439,6 +457,16 @@ namespace Riemann
 		GeometryHandle m_DemoAttachmentHandle;
 		Geometry* m_DemoAttachmentGeometry = nullptr;
 		ForceField* m_DemoAttachmentGravity = nullptr;
+		DeformableBody* m_PressBunny = nullptr;
+		RigidBodyKinematics* m_PressPlates[2] = {};
+		Vector3 m_PressPlateCenters[2] = {};
+		std::vector<std::unique_ptr<Geometry>> m_PressModelParts;
+		float m_PressPhase = 0;
+		float m_PressMaxTravel = 0;
+		float m_PressYoungModulus = 26000.0f;
+		float m_PressDamping = 8.0f;
+		float m_PressTravel = 0.4f;
+		float m_PressFrequency = 1.0f;
 		std::vector<std::pair<DeformableBody*, Geometry*>> m_DemoSoftBodies;
 		std::vector<std::pair<DeformableBody*, Geometry*>> m_DemoContactBodies;
 		bool m_SoftRigidContactDemo = false;

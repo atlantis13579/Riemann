@@ -76,7 +76,8 @@ public:
 			}
 		}
 
-		if (heap_mem) delete[]heap_mem;
+		if (heap_mem)
+		    delete[] heap_mem;
 
 		return true;
 	}

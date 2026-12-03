@@ -6,6 +6,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class Geometry;
 	class RigidBody;
 	class RagdollVelocityContext;
@@ -52,6 +53,7 @@ namespace Riemann
 	class FrictionPatchSolver
 	{
 	public:
+		void CaptureState(PhysicsStateRecorder& state);
 		explicit FrictionPatchSolver(const FrictionPatchSettings& Settings = FrictionPatchSettings());
 		~FrictionPatchSolver();
 		void SetSettings(const FrictionPatchSettings& Settings);
@@ -62,7 +64,11 @@ namespace Riemann
 		void BeginSolve(const std::vector<RigidBody*>& Bodies = {}, GeneralizedVelocity* Velocities = nullptr, bool CarryNormalLoad = true, RagdollVelocityContext* ReducedRagdolls = nullptr);
 		void Prepare(const std::vector<FrictionContact>& Contacts, float Dt);
 		void Prepare(const std::vector<Geometry*>& Geometries, const std::vector<ContactManifold*>& Contacts, float Dt);
-		float Solve(float Dt);
+		struct Batch;
+		// Each batch borrows disjoint patches until the next BeginSolve or BeginFrame.
+		std::shared_ptr<Batch> PrepareIsland(const std::vector<Geometry*>& Geometries,
+			const std::vector<ContactManifold*>& Contacts, float Dt);
+		float Solve(float Dt, Batch* Island = nullptr);
 		const FrictionPatchStatistics& GetStatistics() const;
 
 	private:

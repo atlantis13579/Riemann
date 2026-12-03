@@ -8,6 +8,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class Geometry;
 	class KeyframeKinematics;
 	class RigidBodyStatic;
@@ -36,6 +37,7 @@ namespace Riemann
 	{
 	public:
 		virtual ~KinematicsDriver() {}
+		virtual void CaptureState(PhysicsStateRecorder& state);
 		virtual void		Simulate(float elapsed) = 0;
 
 		const std::string&	GetName() const { return m_ResName; }
@@ -48,6 +50,7 @@ namespace Riemann
 	class KinematicsTree : public KinematicsDriver
 	{
 	public:
+		void CaptureState(PhysicsStateRecorder& state) override;
 		KinematicsTree();
 		virtual ~KinematicsTree();
 

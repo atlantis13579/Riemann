@@ -5,6 +5,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class	RigidBodyDynamic;
 
 	struct ExplosionFieldParam
@@ -33,6 +34,7 @@ namespace Riemann
 	class ForceField
 	{
 	public:
+		virtual void CaptureState(PhysicsStateRecorder& state);
 		virtual ~ForceField() {}
 		virtual void		Update(float dt) {}
 		virtual bool		ApplyForce(RigidBodyDynamic* Rigid) = 0;

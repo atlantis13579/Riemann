@@ -168,20 +168,23 @@ namespace Riemann
 
 	int		VoxelField::WorldSpaceToVoxelIndex(const Vector3& pos) const
 	{
-		if (m_SizeX == 0 || !VoxelFinite(pos)) return -1;
-		const double fx = (double(pos.x) - m_BV.Min.x) / m_VoxelSize;
-		const double fz = (double(pos.z) - m_BV.Min.z) / m_VoxelSize;
-		if (fx < 0.0 || fx >= m_SizeX || fz < 0.0 || fz >= m_SizeZ) return -1;
-		const int x = (int)fx;
-		const int z = (int)fz;
-		return z * m_SizeX + x;
+	    if (m_SizeX == 0 || !VoxelFinite(pos))
+		return -1;
+	    const double fx = (double(pos.x) - m_BV.Min.x) / m_VoxelSize;
+	    const double fz = (double(pos.z) - m_BV.Min.z) / m_VoxelSize;
+	    if (fx < 0.0 || fx >= m_SizeX || fz < 0.0 || fz >= m_SizeZ)
+		return -1;
+	    const int x = (int)fx;
+	    const int z = (int)fz;
+	    return z * m_SizeX + x;
 	}
 
 	int		VoxelField::WorldSpaceToVoxelSpaceY(float pos_y) const
 	{
-		if (m_SizeY == 0 || !std::isfinite(pos_y)) return -1;
-		const double y = (double(pos_y) - m_BV.Min.y) / m_VoxelHeight;
-		return y >= 0.0 && y < m_SizeY ? (int)y : -1;
+	    if (m_SizeY == 0 || !std::isfinite(pos_y))
+		return -1;
+	    const double y = (double(pos_y) - m_BV.Min.y) / m_VoxelHeight;
+	    return y >= 0.0 && y < m_SizeY ? (int)y : -1;
 	}
 
 	float	VoxelField::VoxelSpaceToWorldSpaceY(uint16_t y) const
@@ -192,7 +195,8 @@ namespace Riemann
 	Box3	VoxelField::GetVoxelBox(const Vector3& pos) const
 	{
 		int idx = WorldSpaceToVoxelIndex(pos);
-		if (idx < 0) return Box3::Unit();
+		if (idx < 0)
+		    return Box3::Unit();
 		int z = idx / m_SizeX;
 		int x = idx - z * m_SizeX;
 		int y = WorldSpaceToVoxelSpaceY(pos.y);
@@ -228,7 +232,8 @@ namespace Riemann
 	bool VoxelField::AddVoxel(int idx, uint16_t ymin, uint16_t ymax, float MergeThr)
 	{
 		if (idx < 0 || size_t(idx) >= m_Fields.size() || ymin > ymax || ymax >= m_SizeY ||
-			!std::isfinite(MergeThr) || MergeThr < 0.0f) return false;
+			!std::isfinite(MergeThr) || MergeThr < 0.0f)
+			return false;
 		// MergeThr is the maximum empty gap in world-space Y; touching cells always merge.
 		const int Gap = (int)std::min(65536.0, std::floor(double(MergeThr) / m_VoxelHeight));
 		Voxel* s = AllocVoxel();
@@ -381,7 +386,8 @@ namespace Riemann
 	bool VoxelField::VoxelizationTri(const Vector3& v0, const Vector3& v1, const Vector3& v2, const VoxelizationInfo& info)
 	{
 		if (m_SizeX == 0 || !VoxelFinite(v0) || !VoxelFinite(v1) || !VoxelFinite(v2) ||
-			!std::isfinite(info.YMergeThr) || info.YMergeThr < 0.0f) return false;
+			!std::isfinite(info.YMergeThr) || info.YMergeThr < 0.0f)
+			return false;
 		// const float dy = m_BV.Max.y - m_BV.Min.y;
 		const float ics = 1.0f / m_VoxelSize;
 		const float ich = 1.0f / m_VoxelHeight;
@@ -468,7 +474,8 @@ namespace Riemann
 	{
 		const double A = (double(Min) - Origin) / Spacing;
 		const double B = (double(Max) - Origin) / Spacing;
-		if (A >= Count || B < 0.0 || (A != B && B <= 0.0)) return false;
+		if (A >= Count || B < 0.0 || (A != B && B <= 0.0))
+		    return false;
 		First = (int)std::max(0.0, std::floor(A));
 		// A nonzero interval is half-open, so an exact upper cell boundary adds no extra cell.
 		Last = A == B ? First : (int)std::min(double(Count - 1), std::ceil(B) - 1.0);
@@ -477,28 +484,34 @@ namespace Riemann
 
 	bool VoxelField::VoxelizationYPlane(float world_y_min, float world_y_max)
 	{
-		if (m_SizeY == 0 || !std::isfinite(world_y_min) || !std::isfinite(world_y_max) || world_y_min > world_y_max) return false;
-		int ymin, ymax;
-		if (!VoxelInterval(world_y_min, world_y_max, m_BV.Min.y, m_VoxelHeight, m_SizeY, ymin, ymax)) return true;
-		for (int i = 0; i < m_SizeX * m_SizeZ; ++i)
-		{
-			if (!AddVoxel(i, (uint16_t)ymin, (uint16_t)ymax, 0.0f)) return false;
-		}
+	    if (m_SizeY == 0 || !std::isfinite(world_y_min) || !std::isfinite(world_y_max) || world_y_min > world_y_max)
+		return false;
+	    int ymin, ymax;
+	    if (!VoxelInterval(world_y_min, world_y_max, m_BV.Min.y, m_VoxelHeight, m_SizeY, ymin, ymax))
+		return true;
+	    for (int i = 0; i < m_SizeX * m_SizeZ; ++i)
+	    {
+		if (!AddVoxel(i, (uint16_t)ymin, (uint16_t)ymax, 0.0f))
+		    return false;
+	    }
 		return true;
 	}
 
 	bool VoxelField::VoxelizationCube(const Box3& cube)
 	{
 		if (m_SizeX == 0 || !VoxelFinite(cube.Min) || !VoxelFinite(cube.Max) ||
-			cube.Min.x > cube.Max.x || cube.Min.y > cube.Max.y || cube.Min.z > cube.Max.z) return false;
+			cube.Min.x > cube.Max.x || cube.Min.y > cube.Max.y || cube.Min.z > cube.Max.z)
+			return false;
 		int x0, x1, y0, y1, z0, z1;
 		if (!VoxelInterval(cube.Min.x, cube.Max.x, m_BV.Min.x, m_VoxelSize, m_SizeX, x0, x1) ||
 			!VoxelInterval(cube.Min.y, cube.Max.y, m_BV.Min.y, m_VoxelHeight, m_SizeY, y0, y1) ||
-			!VoxelInterval(cube.Min.z, cube.Max.z, m_BV.Min.z, m_VoxelSize, m_SizeZ, z0, z1)) return true;
+			!VoxelInterval(cube.Min.z, cube.Max.z, m_BV.Min.z, m_VoxelSize, m_SizeZ, z0, z1))
+			return true;
 		for (int z = z0; z <= z1; ++z)
 		for (int x = x0; x <= x1; ++x)
 		{
-			if (!AddVoxel(z * m_SizeX + x, (uint16_t)y0, (uint16_t)y1, 0.0f)) return false;
+		    if (!AddVoxel(z * m_SizeX + x, (uint16_t)y0, (uint16_t)y1, 0.0f))
+			return false;
 		}
 		return true;
 	}
@@ -570,12 +583,13 @@ namespace Riemann
 
 	int			VoxelField::FilterByY(float world_y)
 	{
-		if (m_SizeY == 0 || !std::isfinite(world_y) || world_y < m_BV.Min.y) return 0;
-		const int ny = (int)std::min(double(m_SizeY - 1), (double(world_y) - m_BV.Min.y) / m_VoxelHeight);
-		return Filter([=](Voxel* v) -> bool
-			{
-				return v->ymin <= ny;
-			});
+	    if (m_SizeY == 0 || !std::isfinite(world_y) || world_y < m_BV.Min.y)
+		return 0;
+	    const int ny = (int)std::min(double(m_SizeY - 1), (double(world_y) - m_BV.Min.y) / m_VoxelHeight);
+	    return Filter([=](Voxel *v) -> bool
+			  {
+			      return v->ymin <= ny;
+			  });
 	}
 
 	int			VoxelField::FilterByData(uint32_t data)
@@ -591,14 +605,14 @@ namespace Riemann
 		if ((int)volumes.size() > TopN)
 		{
 			std::vector<uint64_t> volume_list;
-			for (auto it : volumes)
+			for (std::pair<const int, uint64_t> it : volumes)
 			{
 				volume_list.push_back(it.second);
 			}
 			std::sort(volume_list.begin(), volume_list.end());
 
 			uint64_t area_thr = volume_list[volume_list.size() - TopN];
-			auto filter_func = [&volumes, area_thr](Voxel *v)
+			std::function<bool(Voxel*)> filter_func = [&volumes, area_thr](Voxel *v)
 			{
 				auto it = volumes.find(v->data);
 				if (it != volumes.end() && it->second <= area_thr)
@@ -613,7 +627,7 @@ namespace Riemann
 
 	void	VoxelField::TraversalVoxel(std::function<bool(Voxel* v)> callback)
 	{
-		for (auto v : m_Fields)
+		for (Riemann::Voxel * v : m_Fields)
 		{
 			while (v)
 			{
@@ -680,7 +694,7 @@ namespace Riemann
 
 		while (!queue_vx.empty())
 		{
-			auto next = queue_vx.front();
+			std::pair<Riemann::Voxel *, int> next = queue_vx.front();
 			queue_vx.pop();
 			voxel_count += next.first->ymax - next.first->ymin + 1;
 		
@@ -708,7 +722,8 @@ namespace Riemann
 	{
 		uint16_t Thr = (uint16_t)std::max(1, (int)floorf(IntersectThr * m_InvVoxelHeight));
 		int SpaceFound = 0;
-		if (volumes) volumes->clear();
+		if (volumes)
+		    volumes->clear();
 
 		for (int i = 0; i < m_SizeX * m_SizeZ; ++i)
 		{
@@ -718,7 +733,8 @@ namespace Riemann
 				if (curr->data == 0)
 				{
 					uint64_t voxel_count = SeparateImpl(i, curr, ++SpaceFound, Thr);
-					if (volumes) volumes->emplace(SpaceFound, voxel_count);
+					if (volumes)
+					    volumes->emplace(SpaceFound, voxel_count);
 				}
 
 				curr = curr->next;
@@ -733,7 +749,8 @@ namespace Riemann
 		int Count = 0;
 		for (int i = 0; i < m_SizeZ * m_SizeX; ++i)
 		{
-			if (m_Fields[i] != nullptr) Count++;
+		    if (m_Fields[i] != nullptr)
+			Count++;
 		}
 		return Count;
 	}
@@ -772,12 +789,14 @@ namespace Riemann
 	void	VoxelField::GenerateBitmapByLevel(std::vector<int>& levels, int * level_max) const
 	{
 		levels.assign(m_Fields.size(), 0);
-		if (level_max) *level_max = 0;
+		if (level_max)
+		    *level_max = 0;
 
 		for (int i = 0; i < m_SizeX * m_SizeZ; ++i)
 		{
 			levels[i] = CountVoxel(m_Fields[i]);
-			if (level_max) *level_max = std::max(*level_max, levels[i]);
+			if (level_max)
+			    *level_max = std::max(*level_max, levels[i]);
 		}
 	}
 
@@ -800,7 +819,8 @@ namespace Riemann
 			return m_Fields.empty() && m_VoxelBatchs.empty() && m_VoxelSize == 0.0f && m_VoxelHeight == 0.0f;
 		}
 		if (!VoxelDimensionsValid(m_BV, m_SizeX, m_SizeY, m_SizeZ, m_VoxelSize, m_VoxelHeight) ||
-			m_Fields.size() != size_t(m_SizeX) * m_SizeZ) return false;
+			m_Fields.size() != size_t(m_SizeX) * m_SizeZ)
+			return false;
 		size_t Count = 0;
 		for (const Voxel* Head : m_Fields)
 		{
@@ -808,7 +828,8 @@ namespace Riemann
 			for (const Voxel* V = Head; V; V = V->next)
 			{
 				if (V->ymin > V->ymax || V->ymax >= m_SizeY || V->ymin <= PreviousMax ||
-					++Count > size_t(m_VoxelBatchs.size())) return false;
+					++Count > size_t(m_VoxelBatchs.size()))
+					return false;
 				PreviousMax = V->ymax;
 			}
 		}
@@ -828,12 +849,14 @@ namespace Riemann
 	bool VoxelField::GenerateMesh(StaticMesh& Mesh, int x1, int x2, int z1, int z2) const
 	{
 		Mesh.Clear();
-		if (x1 > x2 || z1 > z2 || !Verify()) return false;
+		if (x1 > x2 || z1 > z2 || !Verify())
+		    return false;
 		x1 = std::max(0, x1);
 		x2 = std::min(m_SizeX - 1, x2);
 		z1 = std::max(0, z1);
 		z2 = std::min(m_SizeZ - 1, z2);
-		if (x1 > x2 || z1 > z2) return true;
+		if (x1 > x2 || z1 > z2)
+		    return true;
 
 		// Each face owns four vertices so hard voxel edges retain their flat normals.
 		static const int Corners[6][4][3] = {
@@ -850,22 +873,34 @@ namespace Riemann
 		};
 		std::vector<Vector3> Vertices, VertexNormals;
 		std::vector<uint32_t> Indices;
-		auto AddFace = [&](int x, int y, int z, int Face) -> bool
+		struct AddFaceCallable
 		{
-			if (Vertices.size() > std::numeric_limits<uint32_t>::max() - 4) return false;
-			const uint32_t Base = (uint32_t)Vertices.size();
-			for (int i = 0; i < 4; ++i)
+			const VoxelField* capturedOwner;
+			std::vector<Vector3>& Vertices;
+			const int (&Corners)[6][4][3];
+			std::vector<Vector3>& VertexNormals;
+			const Vector3 (&Normals)[6];
+			std::vector<uint32_t>& Indices;
+
+			bool operator()(int x, int y, int z, int Face) const
 			{
-				const int* C = Corners[Face][i];
+			    if (Vertices.size() > std::numeric_limits<uint32_t>::max() - 4)
+				return false;
+			    const uint32_t Base = (uint32_t)Vertices.size();
+			    for (int i = 0; i < 4; ++i)
+			    {
+				const int *C = Corners[Face][i];
 				Vertices.emplace_back(
-					m_BV.Min.x + (x + C[0]) * m_VoxelSize,
-					m_BV.Min.y + (y + C[1]) * m_VoxelHeight,
-					m_BV.Min.z + (z + C[2]) * m_VoxelSize);
+				    capturedOwner->m_BV.Min.x + (x + C[0]) * capturedOwner->m_VoxelSize,
+				    capturedOwner->m_BV.Min.y + (y + C[1]) * capturedOwner->m_VoxelHeight,
+				    capturedOwner->m_BV.Min.z + (z + C[2]) * capturedOwner->m_VoxelSize);
 				VertexNormals.push_back(Normals[Face]);
+			    }
+			    Indices.insert(Indices.end(), {Base, Base + 1, Base + 2, Base, Base + 2, Base + 3});
+			    return true;
 			}
-			Indices.insert(Indices.end(), {Base, Base + 1, Base + 2, Base, Base + 2, Base + 3});
-			return true;
 		};
+		AddFaceCallable AddFace{this, Vertices, Corners, VertexNormals, Normals, Indices};
 
 		for (int z = z1; z <= z2; ++z)
 		for (int x = x1; x <= x2; ++x)
@@ -882,16 +917,20 @@ namespace Riemann
 			int PreviousMax = -2;
 			for (const Voxel* V = m_Fields[Index]; V; V = V->next)
 			{
-				if (int(V->ymin) > PreviousMax + 1 && !AddFace(x, V->ymin, z, 2)) return false;
-				if ((!V->next || int(V->next->ymin) > int(V->ymax) + 1) && !AddFace(x, V->ymax, z, 3)) return false;
-				for (int y = V->ymin; y <= V->ymax; ++y)
+			    if (int(V->ymin) > PreviousMax + 1 && !AddFace(x, V->ymin, z, 2))
+				return false;
+			    if ((!V->next || int(V->next->ymin) > int(V->ymax) + 1) && !AddFace(x, V->ymax, z, 3))
+				return false;
+			    for (int y = V->ymin; y <= V->ymax; ++y)
+			    {
+				for (int Side = 0; Side < 4; ++Side)
 				{
-					for (int Side = 0; Side < 4; ++Side)
-					{
-						const Voxel*& N = Neighbors[Side];
-						while (N && N->ymax < y) N = N->next;
-						if ((!N || N->ymin > y) && !AddFace(x, y, z, SideFaces[Side])) return false;
-					}
+				    const Voxel *&N = Neighbors[Side];
+				    while (N && N->ymax < y)
+					N = N->next;
+				    if ((!N || N->ymin > y) && !AddFace(x, y, z, SideFaces[Side]))
+					return false;
+				}
 				}
 				PreviousMax = V->ymax;
 			}
@@ -919,32 +958,35 @@ namespace Riemann
 
 	bool VoxelField::SerializeTo(const char* filename)
 	{
-		if (!filename || !Verify()) return false;
-		VoxelFileHeader Header = {};
-		Header.Version = VOXEL_FILE_VERSION;
-		Header.SizeX = m_SizeX;
-		Header.SizeY = m_SizeY;
-		Header.SizeZ = m_SizeZ;
-		Header.VoxelSize = m_VoxelSize;
-		Header.VoxelHeight = m_VoxelHeight;
-		Header.BV = m_BV;
-		std::vector<VoxelFast> Voxels;
-		std::vector<VoxelFileField> Fields;
-		for (size_t i = 0; i < m_Fields.size(); ++i)
+	    if (!filename || !Verify())
+		return false;
+	    VoxelFileHeader Header = {};
+	    Header.Version = VOXEL_FILE_VERSION;
+	    Header.SizeX = m_SizeX;
+	    Header.SizeY = m_SizeY;
+	    Header.SizeZ = m_SizeZ;
+	    Header.VoxelSize = m_VoxelSize;
+	    Header.VoxelHeight = m_VoxelHeight;
+	    Header.BV = m_BV;
+	    std::vector<VoxelFast> Voxels;
+	    std::vector<VoxelFileField> Fields;
+	    for (size_t i = 0; i < m_Fields.size(); ++i)
+	    {
+		if (!m_Fields[i])
+		    continue;
+		VoxelFileField Field = {(uint32_t)i, (uint32_t)Voxels.size(), 0};
+		for (const Voxel *V = m_Fields[i]; V; V = V->next)
 		{
-			if (!m_Fields[i]) continue;
-			VoxelFileField Field = {(uint32_t)i, (uint32_t)Voxels.size(), 0};
-			for (const Voxel* V = m_Fields[i]; V; V = V->next)
-			{
-				Voxels.push_back({V->data, V->ymin, V->ymax});
-				++Field.numVoxels;
-			}
-			Fields.push_back(Field);
+		    Voxels.push_back({V->data, V->ymin, V->ymax});
+		    ++Field.numVoxels;
 		}
+		Fields.push_back(Field);
+	    }
 		Header.nVoxels = (uint32_t)Voxels.size();
 		Header.nFields = (uint32_t)Fields.size();
 		FileWriter File(filename);
-		if (!File.IsLoaded()) return false;
+		if (!File.IsLoaded())
+		    return false;
 		const uint32_t Magic = VOXEL_FILE_MAGIC;
 		return File.Write(&Magic, sizeof(Magic)) == sizeof(Magic) &&
 			File.Write(&Header, sizeof(Header)) == sizeof(Header) &&
@@ -954,32 +996,38 @@ namespace Riemann
 
 	bool VoxelField::SerializeFrom(const char* filename)
 	{
-		if (!filename) return false;
-		FileReader File(filename);
-		uint32_t Magic = 0;
-		VoxelFileHeader Header = {};
-		if (!File.IsLoaded() || File.Read(&Magic, sizeof(Magic)) != sizeof(Magic) || Magic != VOXEL_FILE_MAGIC ||
-			File.Read(&Header, sizeof(Header)) != sizeof(Header) || Header.Version != VOXEL_FILE_VERSION) return false;
-		const uint64_t ExpectedSize = sizeof(Magic) + sizeof(Header) +
-			uint64_t(Header.nVoxels) * sizeof(VoxelFast) + uint64_t(Header.nFields) * sizeof(VoxelFileField);
-		if (File.GetFileSize() != ExpectedSize || Header.nVoxels > uint32_t(std::numeric_limits<int>::max())) return false;
+	    if (!filename)
+		return false;
+	    FileReader File(filename);
+	    uint32_t Magic = 0;
+	    VoxelFileHeader Header = {};
+	    if (!File.IsLoaded() || File.Read(&Magic, sizeof(Magic)) != sizeof(Magic) || Magic != VOXEL_FILE_MAGIC ||
+		File.Read(&Header, sizeof(Header)) != sizeof(Header) || Header.Version != VOXEL_FILE_VERSION)
+		return false;
+	    const uint64_t ExpectedSize = sizeof(Magic) + sizeof(Header) +
+					  uint64_t(Header.nVoxels) * sizeof(VoxelFast) + uint64_t(Header.nFields) * sizeof(VoxelFileField);
+	    if (File.GetFileSize() != ExpectedSize || Header.nVoxels > uint32_t(std::numeric_limits<int>::max()))
+		return false;
 
-		const bool Empty = Header.SizeX == 0 && Header.SizeY == 0 && Header.SizeZ == 0;
-		if (Empty)
-		{
-			if (Header.nFields || Header.nVoxels || Header.VoxelSize != 0.0f || Header.VoxelHeight != 0.0f ||
-				Header.BV.Min != Vector3::Zero() || Header.BV.Max != Vector3::Zero()) return false;
-			VoxelField Field;
-			Swap(Field);
-			return true;
-		}
+	    const bool Empty = Header.SizeX == 0 && Header.SizeY == 0 && Header.SizeZ == 0;
+	    if (Empty)
+	    {
+		if (Header.nFields || Header.nVoxels || Header.VoxelSize != 0.0f || Header.VoxelHeight != 0.0f ||
+		    Header.BV.Min != Vector3::Zero() || Header.BV.Max != Vector3::Zero())
+		    return false;
+		VoxelField Field;
+		Swap(Field);
+		return true;
+	    }
 		if (!VoxelDimensionsValid(Header.BV, Header.SizeX, Header.SizeY, Header.SizeZ, Header.VoxelSize, Header.VoxelHeight) ||
-			Header.nFields > uint64_t(Header.SizeX) * Header.SizeZ || Header.nFields > Header.nVoxels) return false;
+			Header.nFields > uint64_t(Header.SizeX) * Header.SizeZ || Header.nFields > Header.nVoxels)
+			return false;
 
 		std::vector<VoxelFast> Voxels(Header.nVoxels);
 		std::vector<VoxelFileField> Fields(Header.nFields);
 		if ((!Voxels.empty() && File.Read(Voxels.data(), Voxels.size() * sizeof(VoxelFast)) != Voxels.size() * sizeof(VoxelFast)) ||
-			(!Fields.empty() && File.Read(Fields.data(), Fields.size() * sizeof(VoxelFileField)) != Fields.size() * sizeof(VoxelFileField))) return false;
+			(!Fields.empty() && File.Read(Fields.data(), Fields.size() * sizeof(VoxelFileField)) != Fields.size() * sizeof(VoxelFileField)))
+			return false;
 
 		uint32_t NextVoxel = 0;
 		uint32_t PreviousIndex = 0;
@@ -987,18 +1035,21 @@ namespace Riemann
 		{
 			const VoxelFileField& Field = Fields[i];
 			if (Field.idx >= uint64_t(Header.SizeX) * Header.SizeZ || (i && Field.idx <= PreviousIndex) ||
-				Field.firstVoxel != NextVoxel || Field.numVoxels == 0 || Field.numVoxels > Header.nVoxels - NextVoxel) return false;
+				Field.firstVoxel != NextVoxel || Field.numVoxels == 0 || Field.numVoxels > Header.nVoxels - NextVoxel)
+				return false;
 			int PreviousMax = -1;
 			for (uint32_t j = 0; j < Field.numVoxels; ++j)
 			{
 				const VoxelFast& V = Voxels[NextVoxel + j];
-				if (V.ymin > V.ymax || V.ymax >= Header.SizeY || V.ymin <= PreviousMax) return false;
+				if (V.ymin > V.ymax || V.ymax >= Header.SizeY || V.ymin <= PreviousMax)
+				    return false;
 				PreviousMax = V.ymax;
 			}
 			PreviousIndex = Field.idx;
 			NextVoxel += Field.numVoxels;
 		}
-		if (NextVoxel != Header.nVoxels) return false;
+		if (NextVoxel != Header.nVoxels)
+		    return false;
 
 		// Allocate into a temporary field only after the entire file has been validated.
 		VoxelField Result;

@@ -61,7 +61,8 @@ namespace Riemann
 		int DecodeTriangleEdge(int CaseIndex, int EntryIndex)
 		{
 			const char Value = PackedTriangleTable[CaseIndex * 16 + EntryIndex];
-			if (Value == 'F') return -1;
+			if (Value == 'F')
+			    return -1;
 			return Value <= '9' ? Value - '0' : Value - 'A' + 10;
 		}
 
@@ -91,15 +92,13 @@ namespace Riemann
 
 	bool MarchingCubes::Extract(const MarchingCubesInput& Input, FluidSurfaceMesh* Mesh)
 	{
-		if (Mesh == nullptr) return false;
-		Mesh->Clear();
-		if (Input.Values == nullptr || !IsFiniteVector(Input.Origin) || !IsFiniteVector(Input.Spacing)
-			|| !std::isfinite(Input.IsoValue) || Input.Spacing.x <= 0.0f
-			|| Input.Spacing.y <= 0.0f || Input.Spacing.z <= 0.0f
-			|| Input.Resolution.x < 2 || Input.Resolution.y < 2 || Input.Resolution.z < 2)
-		{
-			return false;
-		}
+	    if (Mesh == nullptr)
+		return false;
+	    Mesh->Clear();
+	    if (Input.Values == nullptr || !IsFiniteVector(Input.Origin) || !IsFiniteVector(Input.Spacing) || !std::isfinite(Input.IsoValue) || Input.Spacing.x <= 0.0f || Input.Spacing.y <= 0.0f || Input.Spacing.z <= 0.0f || Input.Resolution.x < 2 || Input.Resolution.y < 2 || Input.Resolution.z < 2)
+	    {
+		return false;
+	    }
 
 		const size_t NX = (size_t)Input.Resolution.x;
 		const size_t NY = (size_t)Input.Resolution.y;
@@ -112,11 +111,14 @@ namespace Riemann
 		const size_t SampleCount = NX * NY * NZ;
 		// This includes the ghost layer around every grid accepted by FluidSimulation.
 		const size_t MaxSampleCount = (size_t)32 * 1024 * 1024;
-		if (SampleCount > MaxSampleCount) return false;
-		if (Input.ValueCount < SampleCount) return false;
+		if (SampleCount > MaxSampleCount)
+		    return false;
+		if (Input.ValueCount < SampleCount)
+		    return false;
 		for (size_t Index = 0; Index < SampleCount; ++Index)
 		{
-			if (!std::isfinite(Input.Values[Index])) return false;
+		    if (!std::isfinite(Input.Values[Index]))
+			return false;
 		}
 		const double FloatMaximum = (double)std::numeric_limits<float>::max();
 		const double FarX = (double)Input.Origin.x + (double)(NX - 1) * (double)Input.Spacing.x;
@@ -129,10 +131,17 @@ namespace Riemann
 			return false;
 		}
 
-		auto SampleIndex = [NX, NY](int X, int Y, int Z) -> size_t
+		struct SampleIndexCallable
 		{
-			return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+			const size_t NX;
+			const size_t NY;
+
+			size_t operator()(int X, int Y, int Z) const
+			{
+				return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+			}
 		};
+		SampleIndexCallable SampleIndex{NX, NY};
 		std::vector<Vector3> Gradients(SampleCount, Vector3::Zero());
 		for (int Z = 0; Z < Input.Resolution.z; ++Z)
 		for (int Y = 0; Y < Input.Resolution.y; ++Y)
@@ -169,67 +178,87 @@ namespace Riemann
 		std::vector<int32_t> ZEdges(ZEdgeCount, -1);
 		std::vector<Vector3> FaceNormals;
 
-		auto EdgeVertex = [&](int CellX, int CellY, int CellZ, int Edge) -> int32_t
+		struct EdgeVertexCallable
 		{
-			const int CornerA = EdgeCorners[Edge][0], CornerB = EdgeCorners[Edge][1];
-			int AX = CellX + CornerOffset[CornerA][0];
-			int AY = CellY + CornerOffset[CornerA][1];
-			int AZ = CellZ + CornerOffset[CornerA][2];
-			int BX = CellX + CornerOffset[CornerB][0];
-			int BY = CellY + CornerOffset[CornerB][1];
-			int BZ = CellZ + CornerOffset[CornerB][2];
-			const int Axis = AX != BX ? 0 : (AY != BY ? 1 : 2);
-			if (BX < AX || BY < AY || BZ < AZ)
-			{
-				std::swap(AX, BX); std::swap(AY, BY); std::swap(AZ, BZ);
-			}
-			int32_t* Cached = nullptr;
-			if (Axis == 0) Cached = &XEdges[(size_t)AX + (NX - 1) * ((size_t)AY + NY * (size_t)AZ)];
-			if (Axis == 1) Cached = &YEdges[(size_t)AX + NX * ((size_t)AY + (NY - 1) * (size_t)AZ)];
-			if (Axis == 2) Cached = &ZEdges[(size_t)AX + NX * ((size_t)AY + NY * (size_t)AZ)];
-			if (*Cached >= 0) return *Cached;
+			std::vector<int32_t>& XEdges;
+			const size_t& NX;
+			const size_t& NY;
+			std::vector<int32_t>& YEdges;
+			std::vector<int32_t>& ZEdges;
+			SampleIndexCallable& SampleIndex;
+			const MarchingCubesInput& Input;
+			FluidSurfaceMesh *& Mesh;
+			std::vector<Vector3>& Gradients;
+			std::vector<Vector3>& FaceNormals;
 
-			const size_t IndexA = SampleIndex(AX, AY, AZ), IndexB = SampleIndex(BX, BY, BZ);
-			const double ValueA = (double)Input.Values[IndexA], ValueB = (double)Input.Values[IndexB];
-			const double Denominator = ValueB - ValueA;
-			double T = std::fabs(Denominator) > (double)std::numeric_limits<float>::epsilon()
-				? ((double)Input.IsoValue - ValueA) / Denominator : 0.5;
-			T = std::max(1.0e-4, std::min(1.0 - 1.0e-4, T));
-			const double GridX = (double)AX + (double)(BX - AX) * T;
-			const double GridY = (double)AY + (double)(BY - AY) * T;
-			const double GridZ = (double)AZ + (double)(BZ - AZ) * T;
-			Mesh->Positions.push_back(Vector3(
-				(float)((double)Input.Origin.x + GridX * (double)Input.Spacing.x),
-				(float)((double)Input.Origin.y + GridY * (double)Input.Spacing.y),
-				(float)((double)Input.Origin.z + GridZ * (double)Input.Spacing.z)));
-			const double NormalSign = Input.HighValuesInside ? -1.0 : 1.0;
-			const double NormalX = NormalSign * ((double)Gradients[IndexA].x
-				+ ((double)Gradients[IndexB].x - (double)Gradients[IndexA].x) * T);
-			const double NormalY = NormalSign * ((double)Gradients[IndexA].y
-				+ ((double)Gradients[IndexB].y - (double)Gradients[IndexA].y) * T);
-			const double NormalZ = NormalSign * ((double)Gradients[IndexA].z
-				+ ((double)Gradients[IndexB].z - (double)Gradients[IndexA].z) * T);
-			const double NormalLengthSquared = NormalX * NormalX + NormalY * NormalY + NormalZ * NormalZ;
-			const double NormalEpsilon = (double)std::numeric_limits<float>::epsilon();
-			Vector3 Normal = Vector3::Zero();
-			if (NormalLengthSquared > NormalEpsilon * NormalEpsilon
-				&& std::isfinite(NormalLengthSquared))
+			int32_t operator()(int CellX, int CellY, int CellZ, int Edge) const
 			{
-				const double InverseLength = 1.0 / std::sqrt(NormalLengthSquared);
-				Normal = Vector3((float)(NormalX * InverseLength), (float)(NormalY * InverseLength),
-					(float)(NormalZ * InverseLength));
+				const int CornerA = EdgeCorners[Edge][0], CornerB = EdgeCorners[Edge][1];
+				int AX = CellX + CornerOffset[CornerA][0];
+				int AY = CellY + CornerOffset[CornerA][1];
+				int AZ = CellZ + CornerOffset[CornerA][2];
+				int BX = CellX + CornerOffset[CornerB][0];
+				int BY = CellY + CornerOffset[CornerB][1];
+				int BZ = CellZ + CornerOffset[CornerB][2];
+				const int Axis = AX != BX ? 0 : (AY != BY ? 1 : 2);
+				if (BX < AX || BY < AY || BZ < AZ)
+				{
+					std::swap(AX, BX); std::swap(AY, BY); std::swap(AZ, BZ);
+				}
+				int32_t* Cached = nullptr;
+				if (Axis == 0)
+				    Cached = &XEdges[(size_t)AX + (NX - 1) * ((size_t)AY + NY * (size_t)AZ)];
+				if (Axis == 1)
+				    Cached = &YEdges[(size_t)AX + NX * ((size_t)AY + (NY - 1) * (size_t)AZ)];
+				if (Axis == 2)
+				    Cached = &ZEdges[(size_t)AX + NX * ((size_t)AY + NY * (size_t)AZ)];
+				if (*Cached >= 0)
+				    return *Cached;
+
+				const size_t IndexA = SampleIndex(AX, AY, AZ), IndexB = SampleIndex(BX, BY, BZ);
+				const double ValueA = (double)Input.Values[IndexA], ValueB = (double)Input.Values[IndexB];
+				const double Denominator = ValueB - ValueA;
+				double T = std::fabs(Denominator) > (double)std::numeric_limits<float>::epsilon()
+					? ((double)Input.IsoValue - ValueA) / Denominator : 0.5;
+				T = std::max(1.0e-4, std::min(1.0 - 1.0e-4, T));
+				const double GridX = (double)AX + (double)(BX - AX) * T;
+				const double GridY = (double)AY + (double)(BY - AY) * T;
+				const double GridZ = (double)AZ + (double)(BZ - AZ) * T;
+				Mesh->Positions.push_back(Vector3(
+					(float)((double)Input.Origin.x + GridX * (double)Input.Spacing.x),
+					(float)((double)Input.Origin.y + GridY * (double)Input.Spacing.y),
+					(float)((double)Input.Origin.z + GridZ * (double)Input.Spacing.z)));
+				const double NormalSign = Input.HighValuesInside ? -1.0 : 1.0;
+				const double NormalX = NormalSign * ((double)Gradients[IndexA].x
+					+ ((double)Gradients[IndexB].x - (double)Gradients[IndexA].x) * T);
+				const double NormalY = NormalSign * ((double)Gradients[IndexA].y
+					+ ((double)Gradients[IndexB].y - (double)Gradients[IndexA].y) * T);
+				const double NormalZ = NormalSign * ((double)Gradients[IndexA].z
+					+ ((double)Gradients[IndexB].z - (double)Gradients[IndexA].z) * T);
+				const double NormalLengthSquared = NormalX * NormalX + NormalY * NormalY + NormalZ * NormalZ;
+				const double NormalEpsilon = (double)std::numeric_limits<float>::epsilon();
+				Vector3 Normal = Vector3::Zero();
+				if (NormalLengthSquared > NormalEpsilon * NormalEpsilon
+					&& std::isfinite(NormalLengthSquared))
+				{
+					const double InverseLength = 1.0 / std::sqrt(NormalLengthSquared);
+					Normal = Vector3((float)(NormalX * InverseLength), (float)(NormalY * InverseLength),
+						(float)(NormalZ * InverseLength));
+				}
+				Mesh->Normals.push_back(Normal);
+				FaceNormals.push_back(Vector3::Zero());
+				*Cached = (int32_t)Mesh->Positions.size() - 1;
+				return *Cached;
 			}
-			Mesh->Normals.push_back(Normal);
-			FaceNormals.push_back(Vector3::Zero());
-			*Cached = (int32_t)Mesh->Positions.size() - 1;
-			return *Cached;
 		};
+		EdgeVertexCallable EdgeVertex{XEdges, NX, NY, YEdges, ZEdges, SampleIndex, Input, Mesh, Gradients, FaceNormals};
 
 		const double MaxSpacing = (double)std::max(Input.Spacing.x,
 			std::max(Input.Spacing.y, Input.Spacing.z));
 		const double SpacingSquared = MaxSpacing * MaxSpacing;
 		const double MinimumAreaSquared = 1.0e-30 * SpacingSquared * SpacingSquared;
-		if (!std::isfinite(MinimumAreaSquared)) return false;
+		if (!std::isfinite(MinimumAreaSquared))
+		    return false;
 		for (int Z = 0; Z + 1 < Input.Resolution.z; ++Z)
 		for (int Y = 0; Y + 1 < Input.Resolution.y; ++Y)
 		for (int X = 0; X + 1 < Input.Resolution.x; ++X)
@@ -240,27 +269,33 @@ namespace Riemann
 				const float Value = Input.Values[SampleIndex(X + CornerOffset[Corner][0],
 					Y + CornerOffset[Corner][1], Z + CornerOffset[Corner][2])];
 				const bool Inside = Input.HighValuesInside ? Value >= Input.IsoValue : Value < Input.IsoValue;
-				if (Inside) CaseIndex |= 1 << Corner;
+				if (Inside)
+				    CaseIndex |= 1 << Corner;
 			}
 			for (int Entry = 0; Entry < 16; Entry += 3)
 			{
 				const int EdgeA = DecodeTriangleEdge(CaseIndex, Entry);
-				if (EdgeA < 0) break;
+				if (EdgeA < 0)
+				    break;
 				const int EdgeB = DecodeTriangleEdge(CaseIndex, Entry + 1);
 				const int EdgeC = DecodeTriangleEdge(CaseIndex, Entry + 2);
-				if (EdgeB < 0 || EdgeC < 0 || EdgeA > 11 || EdgeB > 11 || EdgeC > 11) return false;
+				if (EdgeB < 0 || EdgeC < 0 || EdgeA > 11 || EdgeB > 11 || EdgeC > 11)
+				    return false;
 				uint32_t A = (uint32_t)EdgeVertex(X, Y, Z, EdgeA);
 				uint32_t B = (uint32_t)EdgeVertex(X, Y, Z, EdgeB);
 				uint32_t C = (uint32_t)EdgeVertex(X, Y, Z, EdgeC);
-				if (A == B || A == C || B == C) continue;
+				if (A == B || A == C || B == C)
+				    continue;
 				const Vector3 AB = Mesh->Positions[B] - Mesh->Positions[A];
 				const Vector3 AC = Mesh->Positions[C] - Mesh->Positions[A];
 				const double FaceX = (double)AB.y * (double)AC.z - (double)AB.z * (double)AC.y;
 				const double FaceY = (double)AB.z * (double)AC.x - (double)AB.x * (double)AC.z;
 				const double FaceZ = (double)AB.x * (double)AC.y - (double)AB.y * (double)AC.x;
 				const double FaceLengthSquared = FaceX * FaceX + FaceY * FaceY + FaceZ * FaceZ;
-				if (!std::isfinite(FaceLengthSquared)) return false;
-				if (FaceLengthSquared <= MinimumAreaSquared) continue;
+				if (!std::isfinite(FaceLengthSquared))
+				    return false;
+				if (FaceLengthSquared <= MinimumAreaSquared)
+				    continue;
 				const double InverseFaceLength = 1.0 / std::sqrt(FaceLengthSquared);
 				Vector3 FaceNormal((float)(FaceX * InverseFaceLength),
 					(float)(FaceY * InverseFaceLength), (float)(FaceZ * InverseFaceLength));

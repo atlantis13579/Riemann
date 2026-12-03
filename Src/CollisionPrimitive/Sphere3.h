@@ -193,8 +193,8 @@ namespace Riemann
 		bool SweepConvex(const Vector3& Direction, const ConvexMesh* convex, Vector3* p, Vector3* n, float* t) const;
 		bool SweepTriangle(const Vector3& Direction, const Vector3 &A, const Vector3 &B, const Vector3 &C, Vector3* p, Vector3* n, float* t) const;
         bool SweepQuad(const Vector3& Direction, const Vector3 &A, const Vector3 &B, const Vector3 &C, const Vector3 &D, Vector3* p, Vector3* n, float* t) const;
-		bool SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t) const;
-		bool SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t) const;
+		bool SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex = nullptr) const;
+		bool SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex = nullptr) const;
 
 		static Sphere3 ComputeBoundingSphere_MostSeparated(const Vector3* points, int n);
 		static Sphere3 ComputeBoundingSphere_Eigen(const Vector3* points, int n);
@@ -246,7 +246,7 @@ namespace Riemann
 		static Vector3	GetSupport(const Vector3& Center, float Radius, const Vector3& Direction)
 		{
 			float distSqr = Direction.SquareLength();
-			if (distSqr <= 1e-6)
+			if (distSqr <= 1e-6f)
 			{
 				return Center;
 			}

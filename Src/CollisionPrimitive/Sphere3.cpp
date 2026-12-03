@@ -97,13 +97,15 @@ static Vector3 ClosestPtPointTriangle(const Vector3& p, const Vector3& a, const 
 	Vector3 ap = p - a;
 	float d1 = DotProduct(ab, ap);
 	float d2 = DotProduct(ac, ap);
-	if (d1 <= 0.0f && d2 <= 0.0f) return a; // barycentric coordinates (1,0,0)
+	if (d1 <= 0.0f && d2 <= 0.0f)
+	    return a; // barycentric coordinates (1,0,0)
 
 	// Check if P in vertex region outside B
 	Vector3 bp = p - b;
 	float d3 = DotProduct(ab, bp);
 	float d4 = DotProduct(ac, bp);
-	if (d3 >= 0.0f && d4 <= d3) return b; // barycentric coordinates (0,1,0)
+	if (d3 >= 0.0f && d4 <= d3)
+	    return b; // barycentric coordinates (0,1,0)
 
 	// Check if P in edge region of AB, if so return projection of P onto AB
 	float vc = d1 * d4 - d3 * d2;
@@ -116,7 +118,8 @@ static Vector3 ClosestPtPointTriangle(const Vector3& p, const Vector3& a, const 
 	Vector3 cp = p - c;
 	float d5 = DotProduct(ab, cp);
 	float d6 = DotProduct(ac, cp);
-	if (d6 >= 0.0f && d5 <= d6) return c; // barycentric coordinates (0,0,1)
+	if (d6 >= 0.0f && d5 <= d6)
+	    return c; // barycentric coordinates (0,0,1)
 
 	// Check if P in edge region of AC, if so return projection of P onto AC
 	float vb = d5 * d2 - d1 * d6;
@@ -890,18 +893,18 @@ static void ComputeSphereTriangleSweepResult(const Vector3& center, const Vector
 	FillSphereTriangleSweepHit(center, direction, hitTime, A, B, C, p, n, t);
 }
 
-static void TestSphereTriangleForBestSweep(const Sphere3& sphere, const Vector3& direction, const Vector3& unitDir, const Vector3& A, const Vector3& B, const Vector3& C, float& bestDistance, float& bestAlignment, Vector3 bestTri[3], bool& hit)
+static bool TestSphereTriangleForBestSweep(const Sphere3& sphere, const Vector3& direction, const Vector3& unitDir, const Vector3& A, const Vector3& B, const Vector3& C, float& bestDistance, float& bestAlignment, Vector3 bestTri[3], bool& hit)
 {
 	float currentDistance;
 	Vector3 unusedP, unusedN;
 	if (!sphere.SweepTriangle(direction, A, B, C, &unusedP, &unusedN, &currentDistance))
 	{
-		return;
+		return false;
 	}
 
 	if (currentDistance > bestDistance)
 	{
-		return;
+		return false;
 	}
 
 	Vector3 triNormal = (B - A).Cross(C - A);
@@ -919,7 +922,9 @@ static void TestSphereTriangleForBestSweep(const Sphere3& sphere, const Vector3&
 		bestTri[1] = B;
 		bestTri[2] = C;
 		hit = true;
+		return true;
 	}
+	return false;
 }
 
 struct SphereMeshSweepContext
@@ -930,16 +935,18 @@ struct SphereMeshSweepContext
 	float BestAlignment;
 	Vector3 BestTriangle[3];
 	bool Hit;
+	uint32_t FaceIndex;
 };
 
-static void TestSphereMeshSweepTriangle(void* Context, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
+static void TestSphereMeshSweepTriangle(void* Context, uint32_t TriangleIndex, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
 {
 	SphereMeshSweepContext* Sweep = static_cast<SphereMeshSweepContext*>(Context);
-	TestSphereTriangleForBestSweep(*Sweep->Shape, *Sweep->Direction, Sweep->UnitDirection,
-		A, B, C, BestDistance, Sweep->BestAlignment, Sweep->BestTriangle, Sweep->Hit);
+	if (TestSphereTriangleForBestSweep(*Sweep->Shape, *Sweep->Direction, Sweep->UnitDirection,
+		A, B, C, BestDistance, Sweep->BestAlignment, Sweep->BestTriangle, Sweep->Hit))
+		Sweep->FaceIndex = TriangleIndex;
 }
 
-bool Sphere3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t) const
+bool Sphere3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (hf == nullptr || hf->Cells == nullptr || hf->nX < 2 || hf->nZ < 2 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -1002,7 +1009,8 @@ bool Sphere3::SweepHeightField(const Vector3& Direction, const HeightField3* hf,
 			const int numTriVerts = hf->GetCellTriangle(i, j, tris);
 			for (int k = 0; k < numTriVerts; k += 3)
 			{
-				TestSphereTriangleForBestSweep(*this, Direction, unitDir, tris[k], tris[k + 1], tris[k + 2], bestDistance, bestAlignment, bestTri, hit);
+				if (TestSphereTriangleForBestSweep(*this, Direction, unitDir, tris[k], tris[k + 1], tris[k + 2], bestDistance, bestAlignment, bestTri, hit) && FaceIndex)
+					*FaceIndex = hf->GetTriangleFaceIndex(i, j, k / 3);
 			}
 		}
 	}
@@ -1016,7 +1024,7 @@ bool Sphere3::SweepHeightField(const Vector3& Direction, const HeightField3* hf,
 	return true;
 }
 
-bool Sphere3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t) const
+bool Sphere3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (trimesh == nullptr || trimesh->NumTriangles == 0 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -1040,6 +1048,8 @@ bool Sphere3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* tr
 	{
 		return false;
 	}
+	if (FaceIndex)
+		*FaceIndex = Context.FaceIndex;
 
 	ComputeSphereTriangleSweepResult(Center, Direction, bestDistance,
 		Context.BestTriangle[0], Context.BestTriangle[1], Context.BestTriangle[2], p, n, t);
@@ -1242,7 +1252,8 @@ void Sphere3::GetVertices(int stackCount, int sliceCount, std::vector<Vector3>* 
 	float thetaStep = 2.0f * mPI / sliceCount;
 
 	Vertices->push_back(Center + Vector3(0, Radius, 0));
-	if (Normals) Normals->push_back(Vector3::UnitY());
+	if (Normals)
+	    Normals->push_back(Vector3::UnitY());
 
 	for (int i = 1; i < stackCount; i++)
 	{
@@ -1252,11 +1263,13 @@ void Sphere3::GetVertices(int stackCount, int sliceCount, std::vector<Vector3>* 
 			float theta = j * thetaStep;
 			Vector3 p = Vector3(sinf(phi) * cosf(theta), cosf(phi), sinf(phi) * sinf(theta)) * Radius;
 			Vertices->push_back(Center + p);
-			if (Normals) Normals->push_back(p);
+			if (Normals)
+			    Normals->push_back(p);
 		}
 	}
 	Vertices->push_back(Center + Vector3(0, -Radius, 0));
-	if (Normals) Normals->push_back(-Vector3::UnitY());
+	if (Normals)
+	    Normals->push_back(-Vector3::UnitY());
 }
 
 

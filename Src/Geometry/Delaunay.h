@@ -65,27 +65,34 @@ namespace Riemann
 	};
 
 
-	class Delaunay
+	template<typename Scalar>
+	class TDelaunay
 	{
+		using Point = Maths::TVector2<Scalar>;
 	public:
-		bool Triangulate(const std::vector<Vector2>& points);
+		bool Triangulate(const std::vector<Point>& points);
 
 		int GetNumTriangles() const;
-		void GetTriangle(int index, Vector2& A, Vector2& B, Vector2& C);
+		void GetTriangle(int index, Point& A, Point& B, Point& C);
 
-		std::vector<Vector2>			Points;
+		std::vector<Point>			Points;
 		std::vector<DelaunayTriangle>	Triangles;
 	};
 
-	class ConstrainedDelaunay
+	template<typename Scalar>
+	class TConstrainedDelaunay
 	{
+		using Point = Maths::TVector2<Scalar>;
 	public:
-		bool Triangulate(const std::vector<Vector2>& points, std::vector<DelaunayEdge>& edges);
+		bool Triangulate(const std::vector<Point>& points, std::vector<DelaunayEdge>& edges);
 
 		int GetNumTriangles() const;
-		void GetTriangle(int index, Vector2& A, Vector2& B, Vector2& C);
+		void GetTriangle(int index, Point& A, Point& B, Point& C);
 
-		std::vector<Vector2>			Points;
+		std::vector<Point>			Points;
 		std::vector<DelaunayTriangle>	Triangles;
 	};
+
+	using Delaunay = TDelaunay<float>;
+	using ConstrainedDelaunay = TConstrainedDelaunay<float>;
 }

@@ -17,7 +17,8 @@ namespace Riemann
 	{
 		const bool Embedded = IsEmbeddedRenderMeshEnabled();
 		const std::vector<Index3>& triangles = Embedded ? m_Asset.GetRenderTriangles() : GetSurfaceTriangles();
-		if (!m_RenderGeometry && triangles.empty()) return;
+		if (!m_RenderGeometry && triangles.empty())
+		    return;
 		if (!m_RenderGeometry)
 		{
 			m_RenderGeometry = GeometryFactory::CreateTriangleMesh();
@@ -46,37 +47,42 @@ namespace Riemann
 		}
 		mesh->BoundingVolume.SetEmpty();
 		// Embedded render vertices may lie inside the simulated tetrahedral surface.
-		if (Embedded) for (const auto& P : m_Particles) mesh->BoundingVolume.Encapsulate(P.Position);
+		if (Embedded)
+		    for (const Riemann::DeformableParticle &P : m_Particles)
+			mesh->BoundingVolume.Encapsulate(P.Position);
 		mesh->mNormals.assign(count, Vector3::Zero());
 		for (uint32_t i = 0; i < count; ++i)
 		{
-			if (!Embedded) mesh->Vertices[i] = GetParticle(i).Position;
-			else
+		    if (!Embedded)
+			mesh->Vertices[i] = GetParticle(i).Position;
+		    else
+		    {
+			const Riemann::TetrahedralRenderBinding &Binding = m_Asset.GetRenderBindings()[i];
+			const Riemann::TetrahedralAssetElement &E = m_Asset.GetElements()[Binding.Element];
+			const Vector3 &Origin = m_Particles[E.Vertices[0]].Position;
+			DeformationGradient::DVector P(Origin.x, Origin.y, Origin.z);
+			for (int J = 1; J < 4; ++J)
 			{
-				const auto& Binding = m_Asset.GetRenderBindings()[i]; const auto& E = m_Asset.GetElements()[Binding.Element];
-				const auto& Origin = m_Particles[E.Vertices[0]].Position;
-				DeformationGradient::DVector P(Origin.x, Origin.y, Origin.z);
-				for (int J = 1; J < 4; ++J)
-				{
-					const auto& V = m_Particles[E.Vertices[J]].Position;
-					P += DeformationGradient::DVector((double)V.x - Origin.x, (double)V.y - Origin.y, (double)V.z - Origin.z) * Binding.Weights[J];
-				}
-				mesh->Vertices[i] = Vector3((float)P.x, (float)P.y, (float)P.z);
-				if (!std::isfinite(mesh->Vertices[i].x) || !std::isfinite(mesh->Vertices[i].y) || !std::isfinite(mesh->Vertices[i].z)) throw std::overflow_error("Embedded render position overflow");
+			    const Vector3 &V = m_Particles[E.Vertices[J]].Position;
+			    P += DeformationGradient::DVector((double)V.x - Origin.x, (double)V.y - Origin.y, (double)V.z - Origin.z) * Binding.Weights[J];
 			}
+			mesh->Vertices[i] = Vector3((float)P.x, (float)P.y, (float)P.z);
+			if (!std::isfinite(mesh->Vertices[i].x) || !std::isfinite(mesh->Vertices[i].y) || !std::isfinite(mesh->Vertices[i].z))
+			    throw std::overflow_error("Embedded render position overflow");
+		    }
 			mesh->BoundingVolume.Encapsulate(mesh->Vertices[i]);
 		}
 		m_RenderNormals.assign(count, DeformationGradient::DVector(0));
 		for (const Index3& triangle : triangles)
 		{
-			const auto& A = mesh->Vertices[triangle.a]; const auto& B = mesh->Vertices[triangle.b]; const auto& C = mesh->Vertices[triangle.c];
-			const auto Normal = DeformationGradient::DVector((double)B.x - A.x, (double)B.y - A.y, (double)B.z - A.z)
+			const Vector3& A = mesh->Vertices[triangle.a]; const Vector3& B = mesh->Vertices[triangle.b]; const Vector3& C = mesh->Vertices[triangle.c];
+			const Maths::TVector3<double> Normal = DeformationGradient::DVector((double)B.x - A.x, (double)B.y - A.y, (double)B.z - A.z)
 				.Cross(DeformationGradient::DVector((double)C.x - A.x, (double)C.y - A.y, (double)C.z - A.z));
 			m_RenderNormals[triangle.a] += Normal; m_RenderNormals[triangle.b] += Normal; m_RenderNormals[triangle.c] += Normal;
 		}
 		for (size_t I = 0; I < m_RenderNormals.size(); ++I)
 		{
-			const auto& N = m_RenderNormals[I]; const double Length = std::hypot(std::hypot(N.x, N.y), N.z);
+			const Maths::TVector3<double>& N = m_RenderNormals[I]; const double Length = std::hypot(std::hypot(N.x, N.y), N.z);
 			mesh->mNormals[I] = Length > 0 ? Vector3((float)(N.x / Length), (float)(N.y / Length), (float)(N.z / Length)) : Vector3::Zero();
 		}
 		m_RenderGeometry->SetShapeBounds(mesh->BoundingVolume);

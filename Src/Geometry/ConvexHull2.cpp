@@ -1,184 +1,122 @@
-
 #include "ConvexHull2.h"
-
-#include "../Maths/Maths.h"
+#include <algorithm>
+#include <functional>
 
 namespace Riemann
 {
-	void __convex_points_sort(int* p, int low, int high, int ori, const std::vector<Vector2>& points)
+	template<typename Scalar>
+	void ConvexHull_GrahamScan(const std::vector<Maths::TVector2<Scalar>>& points, std::vector<Maths::TVector2<Scalar>>* hull)
 	{
-		const float kEpilson = 0.00001f;
-
-		int i, j, pivot;
-		if (low < high)
+		using Point = Maths::TVector2<Scalar>;
+		std::vector<Point> sorted(points);
+		std::sort(sorted.begin(), sorted.end(), [](const Point& a, const Point& b)
 		{
-			int pi = Maths::RandomInt(low, high);
-			pivot = p[pi];
-			p[pi] = p[low];
-			p[low] = pivot;
-
-			i = low;
-			j = high;
-
-			while (i < j)
-			{
-				while (i < j && (points[pivot].y < points[p[j]].y - kEpilson || (fabsf(points[pivot].y - points[p[j]].y) <= kEpilson && points[pivot].x <= points[p[j]].x)))
-					--j;
-				if (i < j)
-					p[i++] = p[j];
-
-				while (i < j && (points[pivot].y > points[p[i]].y + kEpilson || (fabsf(points[pivot].y - points[p[i]].y) <= kEpilson && points[pivot].x >= points[p[i]].x)))
-					++i;
-				if (i < j)
-					p[j--] = p[i];
-			}
-
-			p[i] = pivot;
-
-			__convex_points_sort(p, low, i - 1, ori, points);
-			__convex_points_sort(p, i + 1, high, ori, points);
+			return a.y < b.y || (a.y == b.y && a.x < b.x);
+		});
+		sorted.erase(std::unique(sorted.begin(), sorted.end(), [](const Point& a, const Point& b)
+		{
+			return a.x == b.x && a.y == b.y;
+		}), sorted.end());
+		if (sorted.size() < 3)
+		{
+			*hull = sorted;
+			return;
 		}
-	}
-
-	void ConvexHull_GrahamScan(const std::vector<Vector2>& points, std::vector<Vector2>* hull)
-	{
 		hull->clear();
-		int nPts = (int)points.size();
-
-		std::vector<int> order;
-		order.resize(nPts);
-
-		int ii, jj;
-		for (ii = 0; ii < nPts; ++ii)
-			order[ii] = ii;
-
-		__convex_points_sort(&order[0], 0, nPts - 1, ii, points);
-
-		hull->push_back(points[order[0]]);
-		hull->push_back(points[order[1]]);
-		for (jj = 1, ii = 2; ii < nPts; ++ii)
+		const std::function<void(const Point&, size_t)> append = [&](const Point& p, size_t start)
 		{
-			Vector2 i1 = jj == 0 ? hull->back() : hull->at(jj - 1);
-			Vector2 i2 = hull->at(jj);
-			int i3 = order[ii];
-			float ddd = (i1 - points[i3]).Cross(i2 - points[i3]);
-			while (jj >= 1 && (i1 - points[i3]).Cross(i2 - points[i3]) <= 0)
+			while (hull->size() >= start + 2)
 			{
-				--jj;
-				i1 = jj == 0 ? hull->back() : hull->at(jj - 1);
-				i2 = hull->at(jj);
-				ddd = (i1 - points[i3]).Cross(i2 - points[i3]);
-			}
-			// assert(jj + 1 < nPts);
-			++jj;
-			if (jj < (int)hull->size())
-				(*hull)[jj] = points[i3];
-			else
-				hull->push_back(points[i3]);
-		}
-
-		// assert(jj < nPts && (hull->at(jj) - points[order[nPts - 1]]).SquareLength() < 0.001f );
-
-		int top = jj + 1;
-		for (ii = nPts - 2; ii >= 0; --ii)
-		{
-			Vector2 i1 = jj == 0 ? hull->back() : hull->at(jj - 1);
-			Vector2 i2 = hull->at(jj);
-			int i3 = order[ii];
-			while (jj >= top && (i1 - points[i3]).Cross(i2 - points[i3]) <= 0)
-			{
-				--jj;
-				i1 = hull->at(jj - 1);
-				i2 = hull->at(jj);
-			}
-			if (jj + 1 == nPts)
-				return;
-			++jj;
-			if (jj < (int)hull->size())
-				(*hull)[jj] = points[i3];
-			else
-				hull->push_back(points[i3]);
-		}
-
-		hull->resize(jj + 1);
-	}
-
-
-	static bool IsFarAway(const Vector2& v0, const Vector2& v1, const Vector2& v2)
-	{
-		return (v0 - v1).SquareLength() < (v0 - v2).SquareLength();
-	}
-
-	void ConvexHull_GiftWrapping(const std::vector<Vector2>& points, std::vector<Vector2>* hull)
-	{
-		const float kEpilson = 0.00001f;
-
-		int nPts = (int)points.size();
-		int istart = 0;
-		for (int j = 1; j < nPts; ++j)		// O(N)
-		{
-			if (points[j].y < points[istart].y - kEpilson || (fabsf(points[j].y - points[istart].y) <= kEpilson && points[j].x < points[istart].x))
-				istart = j;
-		}
-
-		hull->push_back(points[istart]);
-
-		int i2 = istart;
-		for (int j = 1; j < nPts; ++j)		// O(M)
-		{
-			int i1 = i2;
-			i2 = i1;
-
-			for (int i = 0; i < nPts; ++i)	// O(N)
-			{
-				float cross = (points[i2] - points[i1]).Cross(points[i] - points[i1]);
-				if (cross < -kEpilson || (fabsf(cross) <= kEpilson && IsFarAway(points[i1], points[i2], points[i])))
+				const Point& a = (*hull)[hull->size() - 2];
+				if ((hull->back() - a).Cross(p - a) > 0)
 				{
-					i2 = i;
+					break;
 				}
+				hull->pop_back();
 			}
-
-			if (i2 == istart)
-				break;
-			hull->push_back(points[i2]);
+			hull->push_back(p);
+		};
+		for (const Point& p : sorted)
+		{
+			append(p, 0);
 		}
+		const size_t last = hull->size() - 1;
+		for (size_t i = sorted.size() - 1; i > 0; --i)
+		{
+			append(sorted[i - 1], last);
+		}
+		hull->pop_back();
 	}
 
-	#define	n(_s)	(((_s)+1)%nPts)
-
-	void RotatingCaliper(const std::vector<Vector2>& convex, int* i1, int* i2)
+	template<typename Scalar>
+	void ConvexHull_GiftWrapping(const std::vector<Maths::TVector2<Scalar>>& points, std::vector<Maths::TVector2<Scalar>>* hull)
 	{
-		if (convex.size() < 1)
+		using Point = Maths::TVector2<Scalar>;
+		std::vector<Point> boundary;
+		if (!points.empty())
+		{
+			const Point start = *std::min_element(points.begin(), points.end(), [](const Point& a, const Point& b)
+			{
+				return a.y < b.y || (a.y == b.y && a.x < b.x);
+			});
+			Point current = start;
+			do
+			{
+				boundary.push_back(current);
+				Point next = current;
+				for (const Point& p : points)
+				{
+					const Point edge = next - current;
+					const Point candidate = p - current;
+					const Scalar cross = edge.Cross(candidate);
+					if (cross < 0 || (cross == 0 && candidate.SquareLength() > edge.SquareLength()))
+					{
+						next = p;
+					}
+				}
+				current = next;
+			} while ((current.x != start.x || current.y != start.y) && boundary.size() < points.size());
+		}
+		hull->swap(boundary);
+	}
+
+	template<typename Scalar>
+	void RotatingCaliper(const std::vector<Maths::TVector2<Scalar>>& convex, int* i1, int* i2)
+	{
+		const int count = static_cast<int>(convex.size());
+		*i1 = count == 0 ? -1 : 0;
+		*i2 = count > 1 ? 1 : *i1;
+		if (count < 3)
 		{
 			return;
 		}
-
-		float max_dist = 0.0f;
-		int nPts = (int)convex.size();
-		for (int i = 0, j = 1; i < nPts - 1; ++i)
+		Scalar largest = 0;
+		int j = 1;
+		for (int i = 0; i < count; ++i)
 		{
-			while ((convex[n(i)] - convex[i]).Cross(convex[j] - convex[i]) <= (convex[n(i)] - convex[i]).Cross(convex[n(j)] - convex[i]))
-				j = n(j);
-
-			float dist = (convex[i] - convex[j]).SquareLength();
-			if (dist > max_dist)
+			const int next = (i + 1) % count;
+			const Maths::TVector2<Scalar> edge = convex[next] - convex[i];
+			while (std::abs(edge.Cross(convex[(j + 1) % count] - convex[i])) > std::abs(edge.Cross(convex[j] - convex[i])))
 			{
-				max_dist = dist;
-				*i1 = i;
-				*i2 = j;
+				j = (j + 1) % count;
+			}
+			for (int endpoint : {i, next})
+			{
+				const Scalar distance = (convex[endpoint] - convex[j]).SquareLength();
+				if (distance > largest)
+				{
+					largest = distance;
+					*i1 = endpoint;
+					*i2 = j;
+				}
 			}
 		}
-
-		////////// Verify ///////////////
-		// max_dist = (v[*i1] - v[*i2]).SquareLength();
-		// for (int i = 0; i < nPts; ++i)
-		// for (int j = 0; j < nPts; ++j)
-		// {
-		// 	float dist = (v[i] - v[j]).SquareLength();
-		//	assert(dist <= max_dist);
-		// }
-		//////////////////////////////
 	}
 
-	#undef n
+	template void ConvexHull_GrahamScan(const std::vector<Maths::TVector2<float>>&, std::vector<Maths::TVector2<float>>*);
+	template void ConvexHull_GiftWrapping(const std::vector<Maths::TVector2<float>>&, std::vector<Maths::TVector2<float>>*);
+	template void RotatingCaliper(const std::vector<Maths::TVector2<float>>&, int*, int*);
+	template void ConvexHull_GrahamScan(const std::vector<Maths::TVector2<double>>&, std::vector<Maths::TVector2<double>>*);
+	template void ConvexHull_GiftWrapping(const std::vector<Maths::TVector2<double>>&, std::vector<Maths::TVector2<double>>*);
+	template void RotatingCaliper(const std::vector<Maths::TVector2<double>>&, int*, int*);
 }

@@ -14,10 +14,13 @@ namespace Riemann
 	class FluidSimulation;
 	class AerodynamicsSimulation;
 
+	constexpr int FlameSliceBands = 12;
+
 	struct GasDensityVisualizationSettings
 	{
 		GasDensityVisualizationSettings();
 
+		Vector3 ToEye = Vector3::UnitZ();
 		float RelativeThreshold;
 		Vector4 CompressedColor;
 		Vector4 RarefiedColor;

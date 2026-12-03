@@ -561,7 +561,8 @@ protected:
     inline T Vector3<T>::Normalize()
     {
         T n = GetNorm();
-        if (n != T(0.0)) (*this) /= n;
+        if (n != T(0.0))
+            (*this) /= n;
         return n;
     }
 
@@ -570,7 +571,8 @@ protected:
     {
         Vector3<T> ret = *this;
         T n = GetNorm();
-        if (n != T(0.0)) ret /= n;
+        if (n != T(0.0))
+            ret /= n;
         return ret;
     }
 
@@ -944,14 +946,14 @@ public:
 
     double GetElapsedSeconds()
     {
-        auto s = PeekElapsedSeconds();
+        double s = PeekElapsedSeconds();
         Reset();
         return s;
     }
 
     double PeekElapsedSeconds()
     {
-        auto now = std::chrono::high_resolution_clock::now();
+        std::chrono::high_resolution_clock::time_point now = std::chrono::high_resolution_clock::now();
         std::chrono::duration<double> diff = now - m_startTime;
         return diff.count();
     }
@@ -5033,25 +5035,34 @@ bool TriBoxOverlap(const Vect3& boxCenter,
     /*
      * These should use Get*() instead of subscript for consistency, but the function calls are long enough already
      */
-    if (!AxisTest( e0[2], -e0[1], fez, fey, v0[1], v0[2], v2[1], v2[2], boxHalfSize[1], boxHalfSize[2])) return 0; // X01
-    if (!AxisTest(-e0[2],  e0[0], fez, fex, v0[0], v0[2], v2[0], v2[2], boxHalfSize[0], boxHalfSize[2])) return 0; // Y02
-    if (!AxisTest( e0[1], -e0[0], fey, fex, v1[0], v1[1], v2[0], v2[1], boxHalfSize[0], boxHalfSize[1])) return 0; // Z12
+    if (!AxisTest(e0[2], -e0[1], fez, fey, v0[1], v0[2], v2[1], v2[2], boxHalfSize[1], boxHalfSize[2]))
+        return 0; // X01
+    if (!AxisTest(-e0[2], e0[0], fez, fex, v0[0], v0[2], v2[0], v2[2], boxHalfSize[0], boxHalfSize[2]))
+        return 0; // Y02
+    if (!AxisTest(e0[1], -e0[0], fey, fex, v1[0], v1[1], v2[0], v2[1], boxHalfSize[0], boxHalfSize[1]))
+        return 0; // Z12
 
     fex = fabs(e1[0]);
     fey = fabs(e1[1]);
     fez = fabs(e1[2]);
 
-    if (!AxisTest( e1[2], -e1[1], fez, fey, v0[1], v0[2], v2[1], v2[2], boxHalfSize[1], boxHalfSize[2])) return 0; // X01
-    if (!AxisTest(-e1[2],  e1[0], fez, fex, v0[0], v0[2], v2[0], v2[2], boxHalfSize[0], boxHalfSize[2])) return 0; // Y02
-    if (!AxisTest( e1[1], -e1[0], fey, fex, v0[0], v0[1], v1[0], v1[1], boxHalfSize[0], boxHalfSize[2])) return 0; // Z0
+    if (!AxisTest(e1[2], -e1[1], fez, fey, v0[1], v0[2], v2[1], v2[2], boxHalfSize[1], boxHalfSize[2]))
+        return 0; // X01
+    if (!AxisTest(-e1[2], e1[0], fez, fex, v0[0], v0[2], v2[0], v2[2], boxHalfSize[0], boxHalfSize[2]))
+        return 0; // Y02
+    if (!AxisTest(e1[1], -e1[0], fey, fex, v0[0], v0[1], v1[0], v1[1], boxHalfSize[0], boxHalfSize[2]))
+        return 0; // Z0
 
     fex = fabs(e2[0]);
     fey = fabs(e2[1]);
     fez = fabs(e2[2]);
 
-    if (!AxisTest( e2[2], -e2[1], fez, fey, v0[1], v0[2], v1[1], v1[2], boxHalfSize[1], boxHalfSize[2])) return 0; // X2
-    if (!AxisTest(-e2[2],  e2[0], fez, fex, v0[0], v0[2], v1[0], v1[2], boxHalfSize[0], boxHalfSize[2])) return 0; // Y1
-    if (!AxisTest( e2[1], -e2[0], fey, fex, v1[0], v1[1], v2[0], v2[1], boxHalfSize[0], boxHalfSize[1])) return 0; // Z12
+    if (!AxisTest(e2[2], -e2[1], fez, fey, v0[1], v0[2], v1[1], v1[2], boxHalfSize[1], boxHalfSize[2]))
+        return 0; // X2
+    if (!AxisTest(-e2[2], e2[0], fez, fex, v0[0], v0[2], v1[0], v1[2], boxHalfSize[0], boxHalfSize[2]))
+        return 0; // Y1
+    if (!AxisTest(e2[1], -e2[0], fey, fex, v1[0], v1[1], v2[0], v2[1], boxHalfSize[0], boxHalfSize[1]))
+        return 0; // Z12
 
     /*  first test overlap in the {x,y,z}-directions */
     /*  find min, max of the triangle each direction, and test for overlap in */
@@ -5594,7 +5605,7 @@ uint32_t QuickHull::ComputeConvexHull(const std::vector<Vertex>& vertices,
                          double(0.0001),
                          maxHullVertices);
 
-    auto& vlist = ch.GetVertexPool();
+    const std::vector<Riemann::VHACDConvexDecomposition::Vector3<double>>& vlist = ch.GetVertexPool();
     if ( !vlist.empty() )
     {
         size_t vcount = vlist.size();
@@ -5677,11 +5688,10 @@ class ThreadPool {
     ThreadPool(int worker);
     ~ThreadPool();
     template<typename F, typename... Args>
-    auto enqueue(F&& f, Args&& ... args)
 #ifndef __cpp_lib_is_invocable
-        -> std::future< typename std::result_of< F( Args... ) >::type>;
+    std::future<typename std::result_of<F(Args...)>::type> enqueue(F&& f, Args&& ... args);
 #else
-        -> std::future< typename std::invoke_result_t<F, Args...>>;
+    std::future<std::invoke_result_t<F, Args...>> enqueue(F&& f, Args&& ... args);
 #endif
  private:
     std::vector<std::thread> workers;
@@ -5718,7 +5728,7 @@ ThreadPool::ThreadPool(int worker)
                         }
                         this->cv.wait(lock);
                     }
-                    auto task = this->tasks.front();
+                    std::function<void()> task = this->tasks.front();
                     this->tasks.pop_front();
                     lock.unlock();
                     task();
@@ -5730,12 +5740,12 @@ ThreadPool::ThreadPool(int worker)
 }
 
 template<typename F, typename... Args>
-auto ThreadPool::enqueue(F&& f, Args&& ... args)
 #ifndef __cpp_lib_is_invocable
-    -> std::future< typename std::result_of< F( Args... ) >::type>
+std::future<typename std::result_of<F(Args...)>::type>
 #else
-    -> std::future< typename std::invoke_result_t<F, Args...>>
+std::future<std::invoke_result_t<F, Args...>>
 #endif
+ThreadPool::enqueue(F&& f, Args&& ... args)
 {
 
 #ifndef __cpp_lib_is_invocable
@@ -5743,10 +5753,10 @@ auto ThreadPool::enqueue(F&& f, Args&& ... args)
 #else
     using return_type = typename std::invoke_result_t< F, Args... >;
 #endif
-    auto task = std::make_shared<std::packaged_task<return_type()> > (
+    std::shared_ptr<std::packaged_task<return_type()>> task = std::make_shared<std::packaged_task<return_type()> > (
         std::bind(std::forward<F>(f), std::forward<Args>(args)...)
     );
-    auto result = task->get_future();
+    std::future<return_type> result = task->get_future();
 
     {
         std::unique_lock<std::mutex> lock(task_mutex);
@@ -5769,7 +5779,7 @@ ThreadPool::~ThreadPool() {
         closed = true;
     }
     cv.notify_all();
-    for (auto && worker : workers) 
+    for (std::thread& worker : workers)
     {
         worker.join();
     }
@@ -6010,7 +6020,7 @@ VoxelHull::VoxelHull(const VoxelHull& parent,
 
     // First, we copy all of the interior voxels from our parent
     // which intersect our region
-    for (auto& i : parent.m_interiorVoxels)
+    for (const Riemann::VHACDConvexDecomposition::Voxel& i : parent.m_interiorVoxels)
     {
         Vector3<uint32_t> v = i.GetVoxel();
         if (v.CWiseAllGE(m_1) && v.CWiseAllLE(m_2))
@@ -6068,7 +6078,7 @@ VoxelHull::VoxelHull(const VoxelHull& parent,
         }
     }
     // Next we copy all of the surface voxels which intersect our region
-    for (auto& i : parent.m_surfaceVoxels)
+    for (const Riemann::VHACDConvexDecomposition::Voxel& i : parent.m_surfaceVoxels)
     {
         Vector3<uint32_t> v = i.GetVoxel();
         if (v.CWiseAllGE(m_1) && v.CWiseAllLE(m_2))
@@ -6077,7 +6087,7 @@ VoxelHull::VoxelHull(const VoxelHull& parent,
         }
     }
     // Our parent's new surface voxels become our new surface voxels so long as they intersect our region
-    for (auto& i : parent.m_newSurfaceVoxels)
+    for (const Riemann::VHACDConvexDecomposition::Voxel& i : parent.m_newSurfaceVoxels)
     {
         Vector3<uint32_t> v = i.GetVoxel();
         if (v.CWiseAllGE(m_1) && v.CWiseAllLE(m_2))
@@ -6089,15 +6099,15 @@ VoxelHull::VoxelHull(const VoxelHull& parent,
     // Recompute the min-max bounding box which would be different after the split occurs
     m_1 = Vector3<uint32_t>(0x7FFFFFFF);
     m_2 = Vector3<uint32_t>(0);
-    for (auto& i : m_surfaceVoxels)
+    for (Riemann::VHACDConvexDecomposition::Voxel& i : m_surfaceVoxels)
     {
         MinMaxVoxelRegion(i);
     }
-    for (auto& i : m_newSurfaceVoxels)
+    for (Riemann::VHACDConvexDecomposition::Voxel& i : m_newSurfaceVoxels)
     {
         MinMaxVoxelRegion(i);
     }
-    for (auto& i : m_interiorVoxels)
+    for (Riemann::VHACDConvexDecomposition::Voxel& i : m_interiorVoxels)
     {
         MinMaxVoxelRegion(i);
     }
@@ -6250,11 +6260,11 @@ void VoxelHull::BuildVoxelMesh()
     // Each time we perform a plane split, voxels which are along the splitting plane become
     // 'new surface voxels'.
 
-    for (auto& i : m_surfaceVoxels)
+    for (Riemann::VHACDConvexDecomposition::Voxel& i : m_surfaceVoxels)
     {
         AddVoxelBox(i);
     }
-    for (auto& i : m_newSurfaceVoxels)
+    for (Riemann::VHACDConvexDecomposition::Voxel& i : m_newSurfaceVoxels)
     {
         AddVoxelBox(i);
     }
@@ -7017,13 +7027,13 @@ void VHACDImpl::Clean()
 
     m_trees.clear();
 
-    for (auto& ch : m_convexHulls)
+    for (Riemann::VHACDConvexDecomposition::IVHACD::ConvexHull *& ch : m_convexHulls)
     {
         ReleaseConvexHull(ch);
     }
     m_convexHulls.clear();
 
-    for (auto& ch : m_hulls)
+    for (std::pair<const unsigned int, Riemann::VHACDConvexDecomposition::IVHACD::ConvexHull *>& ch : m_hulls)
     {
         ReleaseConvexHull(ch.second);
     }
@@ -7356,7 +7366,7 @@ void VHACDImpl::PerformConvexDecomposition()
             // a job to be performed in a background thread
             std::vector<std::future<void>> futures(oldList.size());
             uint32_t futureCount = 0;
-            for (auto& i : oldList)
+            for (std::unique_ptr<Riemann::VHACDConvexDecomposition::VoxelHull>& i : oldList)
             {
                 if ( i->IsComplete() || count > MaxConvexHullFragments )
                 {
@@ -7390,7 +7400,7 @@ void VHACDImpl::PerformConvexDecomposition()
             // Now, we rebuild the pending convex hulls list by
             // adding the two children to the output list if
             // we need to recurse them further
-            for (auto& vh : oldList)
+            for (std::unique_ptr<Riemann::VHACDConvexDecomposition::VoxelHull>& vh : oldList)
             {
                 if ( vh->IsComplete() || count > MaxConvexHullFragments )
                 {
@@ -7426,7 +7436,7 @@ void VHACDImpl::PerformConvexDecomposition()
         ProgressUpdate(Stages::INITIALIZING_CONVEX_HULLS_FOR_MERGING,
                        0,
                        "Initializing ConvexHulls");
-        for (auto& vh : m_voxelHulls)
+        for (std::unique_ptr<Riemann::VHACDConvexDecomposition::VoxelHull>& vh : m_voxelHulls)
         {
             if ( m_canceled )
             {
@@ -7596,7 +7606,7 @@ void VHACDImpl::PerformConvexDecomposition()
                         // Compute the cost between this new merged hull
                         // and all existing convex hulls and then
                         // add that to the priority queue
-                        for (auto& i : m_hulls)
+                        for (std::pair<const unsigned int, Riemann::VHACDConvexDecomposition::IVHACD::ConvexHull *>& i : m_hulls)
                         {
                             if ( m_canceled )
                             {
@@ -7654,7 +7664,7 @@ void VHACDImpl::PerformConvexDecomposition()
                 ProgressUpdate(Stages::FINALIZING_RESULTS,
                                0,
                                "Finalizing results");
-                for (auto& i : m_hulls)
+                for (std::pair<const unsigned int, Riemann::VHACDConvexDecomposition::IVHACD::ConvexHull *>& i : m_hulls)
                 {
                     if ( m_canceled )
                     {
@@ -7687,7 +7697,7 @@ void VHACDImpl::PerformConvexDecomposition()
                            0,
                            "Finalizing results");
             m_meshId = 0;
-            for (auto& ch : hulls)
+            for (Riemann::VHACDConvexDecomposition::IVHACD::ConvexHull *& ch : hulls)
             {
                 // We now must reduce the convex hull
                 if ( ch->m_points.size() > m_params.m_maxNumVerticesPerCH  || m_params.m_shrinkWrap )
@@ -8316,7 +8326,7 @@ void VHACDAsyncImpl::ProcessPendingMessages() const
     if ( m_haveMessages )
     {
         m_messageMutex.lock();
-        for (auto& i : m_messages)
+        for (LogMessage& i : m_messages)
         {
             if ( i.m_overallProgress == -1 )
             {

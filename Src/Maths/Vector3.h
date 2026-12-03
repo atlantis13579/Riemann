@@ -5,8 +5,9 @@
 #undef max
 #undef min 
 
-#include <math.h>
+#include <cmath>
 #include <algorithm>
+#include <type_traits>
 #include <limits>
 
 namespace Maths
@@ -61,6 +62,21 @@ namespace Maths
 			return TVector3<T>(x / m, y / m, z / m);
 		}
 
+		// A nonzero floating-point direction can be normalized even when its
+		// squared length underflows or its unscaled length overflows.
+		TVector3<T> UnitOr(const TVector3<T>& fallback) const
+		{
+			static_assert(std::is_floating_point<T>::value, "A unit direction requires floating-point coordinates.");
+			const T scale = std::max({std::abs(x), std::abs(y), std::abs(z)});
+			if (!(scale > T(0)) || !std::isfinite(scale))
+			{
+				return fallback;
+			}
+			const TVector3<T> scaled = *this / scale;
+			const T length = scaled.Length();
+			return length > T(0) ? scaled / length : fallback;
+		}
+
 		TVector3<T> SafeUnit() const
 		{
 			T m = Length();
@@ -96,7 +112,7 @@ namespace Maths
 
 		inline T    Length() const
 		{
-			return sqrtf(x * x + y * y + z * z);
+			return static_cast<T>(std::sqrt(x * x + y * y + z * z));
 		}
 
 		inline T    SquareLength() const

@@ -48,74 +48,110 @@ float Diagonal(int3 P)
 float SurfaceProduct(uint I)
 {
 	float V = 0;
-	for (int J = CellRanges[I].x; J < CellRanges[I].y; ++J) { Entry E = CellEntries[J]; V += E.Weight * Response[E.Index]; }
-	return V;
+        for (int J = CellRanges[I].x; J < CellRanges[I].y; ++J)
+        {
+            Entry E = CellEntries[J];
+            V += E.Weight * Response[E.Index];
+        }
+        return V;
 }
-[numthreads(512,1,1)]
-void BuildLookup(uint I : SV_DispatchThreadID)
+[numthreads(512, 1, 1)] void BuildLookup(uint I : SV_DispatchThreadID)
 {
-	if (I < Counts.x) { Face F = Faces[I]; LookupOut[F.Cell * 3 + F.Axis] = I; }
-	if (I < Counts.y) { int3 C = ActiveCells[I]; CellRangesOut[C.x] = C.yz; }
+    if (I < Counts.x)
+    {
+        Face F = Faces[I];
+        LookupOut[F.Cell * 3 + F.Axis] = I;
+    }
+    if (I < Counts.y)
+    {
+        int3 C = ActiveCells[I];
+        CellRangesOut[C.x] = C.yz;
+    }
 }
-[numthreads(512,1,1)]
-void SurfaceResponse(uint I : SV_DispatchThreadID)
+    [numthreads(512, 1, 1)] void SurfaceResponse(uint I : SV_DispatchThreadID)
 {
-	if (I >= Size.w) return; float V = 0;
-	for (int J = RowOffsets[I]; J < RowOffsets[I + 1]; ++J)
-	{
-		Entry E = RowEntries[J]; int3 P = Position(E.Index);
-		float X = Product[P];
-		V += E.Weight * X;
-	}
+    if (I >= Size.w)
+        return;
+    float V = 0;
+    for (int J = RowOffsets[I]; J < RowOffsets[I + 1]; ++J)
+    {
+        Entry E = RowEntries[J];
+        int3 P = Position(E.Index);
+        float X = Product[P];
+        V += E.Weight * X;
+    }
 	ResponseOut[I] = V;
 }
-[numthreads(8,4,4)]
-void InitializeState(uint3 Id : SV_DispatchThreadID)
+[numthreads(8, 4, 4)] void InitializeState(uint3 Id : SV_DispatchThreadID)
 {
-	if (!Inside(Id)) return; int3 P = Id; uint I = Id.x + Size.x * (Id.y + Size.y * Id.z);
-	float Base = Diagonal(P), D = Base, Divergence = 0;
-	[unroll] for (int A = 0; A < 3; ++A)
-	{
-		int3 N = P; N[A] -= 1;
-		Divergence += (Velocity[P][A] - (Inside(N) ? Velocity[N][A] : 0)) * sqrt(Weight[A]);
-	}
-	for (int J = CellRanges[I].x; J < CellRanges[I].y; ++J)
-	{
-		Entry E = CellEntries[J]; float Sum = 0;
-		for (int K = RowOffsets[E.Index]; K < RowOffsets[E.Index + 1]; ++K) Sum += abs(RowEntries[K].Weight);
-		D += abs(E.Weight) * Sum;
-	}
-	float R = Solid[P] != 0 || D <= 0 ? 0 : -Divergence;
-	float Inv = Solid[P] != 0 || D <= 0 ? 0 : 1 / D;
-	StateOut[P] = float4(R, Inv, Base, 0);
+    if (!Inside(Id))
+        return;
+    int3 P = Id;
+    uint I = Id.x + Size.x * (Id.y + Size.y * Id.z);
+    float Base = Diagonal(P), D = Base, Divergence = 0;
+    [unroll] for (int A = 0; A < 3; ++A)
+    {
+        int3 N = P;
+        N[A] -= 1;
+        Divergence += (Velocity[P][A] - (Inside(N) ? Velocity[N][A] : 0)) * sqrt(Weight[A]);
+    }
+    for (int J = CellRanges[I].x; J < CellRanges[I].y; ++J)
+    {
+        Entry E = CellEntries[J];
+        float Sum = 0;
+        for (int K = RowOffsets[E.Index]; K < RowOffsets[E.Index + 1]; ++K)
+            Sum += abs(RowEntries[K].Weight);
+        D += abs(E.Weight) * Sum;
+    }
+    float R = Solid[P] != 0 || D <= 0 ? 0 : -Divergence;
+    float Inv = Solid[P] != 0 || D <= 0 ? 0 : 1 / D;
+    StateOut[P] = float4(R, Inv, Base, 0);
 }
-[numthreads(8,4,4)]
-void RelaxPressure(uint3 Id : SV_DispatchThreadID)
+    [numthreads(8, 4, 4)] void RelaxPressure(uint3 Id : SV_DispatchThreadID)
 {
-	if (!Inside(Id)) return; int3 P = Id; uint I = Id.x + Size.x * (Id.y + Size.y * Id.z); float4 S = State[P];
-	float X = Product[P]; float V = S.z * X;
-	[unroll] for (int A = 0; A < 3; ++A)
-	{
-		int3 N = 0; N[A] = 1;
-		if (Inside(P - N) && !Closed(P - N)) V -= Weight[A] * Product[P - N];
-		if (Inside(P + N) && !Closed(P + N)) V -= Weight[A] * Product[P + N];
-	}
+    if (!Inside(Id))
+        return;
+    int3 P = Id;
+    uint I = Id.x + Size.x * (Id.y + Size.y * Id.z);
+    float4 S = State[P];
+    float X = Product[P];
+    float V = S.z * X;
+    [unroll] for (int A = 0; A < 3; ++A)
+    {
+        int3 N = 0;
+        N[A] = 1;
+        if (Inside(P - N) && !Closed(P - N))
+            V -= Weight[A] * Product[P - N];
+        if (Inside(P + N) && !Closed(P + N))
+            V -= Weight[A] * Product[P + N];
+    }
 	float Step = Relaxation.x * S.y * (S.x - V - SurfaceProduct(I)) + Relaxation.y * (X - Previous[P]);
 	ScalarOut[P] = X + Step;
 }
-[numthreads(8,4,4)]
-void ApplyCorrection(uint3 Id : SV_DispatchThreadID)
+[numthreads(8, 4, 4)] void ApplyCorrection(uint3 Id : SV_DispatchThreadID)
 {
-	if (!Inside(Id)) return; int3 P = Id; uint I = Id.x + Size.x * (Id.y + Size.y * Id.z); float3 V = Velocity[P].xyz, W = Wall[P].xyz;
-	[unroll] for (int A = 0; A < 3; ++A)
-	{
-		uint F = Lookup[I * 3 + A];
-		if (F != 0xffffffff) { Face B = Faces[F]; W[A] += dot(B.Weights, float3(Response[B.Nodes.x], Response[B.Nodes.y], Response[B.Nodes.z])); }
-		int3 N = P; N[A] += 1;
-		if (Solid[P] || Closed(N)) V[A] = W[A];
-		else V[A] -= ((Inside(N) ? Product[N] : 0) - Product[P]) * sqrt(Weight[A]);
-	}
-	ScalarOut[P] = Product[P];
-	VelocityOut[P] = float4(V, 0); WallOut[P] = float4(W, 0);
+    if (!Inside(Id))
+        return;
+    int3 P = Id;
+    uint I = Id.x + Size.x * (Id.y + Size.y * Id.z);
+    float3 V = Velocity[P].xyz, W = Wall[P].xyz;
+    [unroll] for (int A = 0; A < 3; ++A)
+    {
+        uint F = Lookup[I * 3 + A];
+        if (F != 0xffffffff)
+        {
+            Face B = Faces[F];
+            W[A] += dot(B.Weights, float3(Response[B.Nodes.x], Response[B.Nodes.y], Response[B.Nodes.z]));
+        }
+        int3 N = P;
+        N[A] += 1;
+        if (Solid[P] || Closed(N))
+            V[A] = W[A];
+        else
+            V[A] -= ((Inside(N) ? Product[N] : 0) - Product[P]) * sqrt(Weight[A]);
+    }
+    ScalarOut[P] = Product[P];
+    VelocityOut[P] = float4(V, 0);
+    WallOut[P] = float4(W, 0);
 }
 )HLSL"

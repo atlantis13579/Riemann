@@ -35,6 +35,9 @@ namespace Riemann
 		static float GenerationDistance(const GeometryWorldState& A, const GeometryWorldState& B,
 			const ContactGenerationSettings& Settings, float Dt);
 		static Box3 Bounds(const GeometryWorldState& State, const ContactGenerationSettings& Settings, float Dt);
+		static void AddWitness(int IndexA, int IndexB, const GeometryWorldState& A, const GeometryWorldState& B,
+			const ContactGenerationSettings& Settings, ContactManifold& Manifold, const Vector3& PointA,
+			const Vector3& PointB, const Vector3& Normal, float Depth);
 		static bool GenerateSeparated(int IndexA, int IndexB, const GeometryWorldState& A, const GeometryWorldState& B,
 			const ContactGenerationSettings& Settings, float Dt, ContactManifold& Manifold, bool& SeparationKnown);
 		static void ApplyOffsets(const GeometryWorldState& A, const GeometryWorldState& B,

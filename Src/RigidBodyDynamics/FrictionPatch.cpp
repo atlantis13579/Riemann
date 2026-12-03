@@ -1,3 +1,4 @@
+#include "WorldState.h"
 #include "FrictionPatch.h"
 #include "CollidingContact.h"
 #include "Jacobian.h"
@@ -128,6 +129,7 @@ namespace Riemann
 			Geometry* ShapeB;
 			Vector3 Normal;
 			std::vector<Reference> Points;
+			Patch* Cached = nullptr;
 		};
 		FrictionPatchSettings Settings;
 		FrictionPatchStatistics Statistics;
@@ -151,7 +153,8 @@ namespace Riemann
 		{
 			const float Mass = InverseMass(Body);
 			RigidBodyDynamic* Dynamic = Body->CastDynamic();
-			if (!Dynamic || Dynamic->Freezing || Impulse.SquareLength() == 0.0f) return;
+			if (!Dynamic || Dynamic->Freezing || Impulse.SquareLength() == 0.0f)
+			    return;
 			if (Body->ReducedRagdoll && ReducedRagdolls)
 			{
 				RagdollImpulseResponse Response;
@@ -160,8 +163,16 @@ namespace Riemann
 			}
 			const Vector3 Angular = InverseInertia(Body, Offset.Cross(Impulse));
 			const auto Found = Velocities.find(Body);
-			if (Found == Velocities.end()) { Body->V += Impulse * Mass; Body->W += Angular; }
-			else { Found->second->v += Impulse * Mass; Found->second->w += Angular; }
+			if (Found == Velocities.end())
+			{
+			    Body->V += Impulse * Mass;
+			    Body->W += Angular;
+			}
+			else
+			{
+			    Found->second->v += Impulse * Mass;
+			    Found->second->w += Angular;
+			}
 			Body->CastDynamic()->Wakeup();
 		}
 		Vector3 RelativeVelocity(const Patch& P, const Vector3& RA, const Vector3& RB) const
@@ -176,6 +187,24 @@ namespace Riemann
 		}
 	};
 
+	struct FrictionPatchSolver::Batch
+	{
+		std::vector<Storage::ActivePatch> Active;
+		FrictionPatchStatistics Statistics;
+	};
+
+	void FrictionPatchSolver::CaptureState(PhysicsStateRecorder& state)
+	{
+		Storage& s = *m_Storage;
+		state.Save(s.Settings, s.Statistics, s.Frame, s.SolveId, s.WarmStartingEnabled, s.Patches);
+		state.AfterRestore([this]()
+		{
+			m_Storage->Active.clear();
+			m_Storage->Velocities.clear();
+			m_Storage->ReducedRagdolls = nullptr;
+		});
+	}
+
 	FrictionPatchSolver::FrictionPatchSolver(const FrictionPatchSettings& Settings) : m_Storage(new Storage)
 	{
 		SetSettings(Settings);
@@ -183,16 +212,18 @@ namespace Riemann
 	FrictionPatchSolver::~FrictionPatchSolver() = default;
 	void FrictionPatchSolver::SetSettings(const FrictionPatchSettings& Settings)
 	{
-		if (!Settings.IsValid()) throw std::invalid_argument("Invalid friction patch settings");
-		m_Storage->Settings = Settings;
-		Reset();
+	    if (!Settings.IsValid())
+		throw std::invalid_argument("Invalid friction patch settings");
+	    m_Storage->Settings = Settings;
+	    Reset();
 	}
 	const FrictionPatchSettings& FrictionPatchSolver::GetSettings() const { return m_Storage->Settings; }
 	void FrictionPatchSolver::SetWarmStartingEnabled(bool Enabled)
 	{
-		if (m_Storage->WarmStartingEnabled == Enabled) return;
-		m_Storage->WarmStartingEnabled = Enabled;
-		Reset();
+	    if (m_Storage->WarmStartingEnabled == Enabled)
+		return;
+	    m_Storage->WarmStartingEnabled = Enabled;
+	    Reset();
 	}
 	const FrictionPatchStatistics& FrictionPatchSolver::GetStatistics() const { return m_Storage->Statistics; }
 	void FrictionPatchSolver::Reset()
@@ -203,12 +234,15 @@ namespace Riemann
 	void FrictionPatchSolver::BeginFrame(uint64_t Frame)
 	{
 		Storage& S = *m_Storage;
-		if (Frame < S.Frame) Reset();
+		if (Frame < S.Frame)
+		    Reset();
 		S.Frame = Frame;
 		for (auto It = S.Patches.begin(); It != S.Patches.end();)
 		{
-			if (Frame - It->second.Frame > S.Settings.RetentionFrames) It = S.Patches.erase(It);
-			else ++It;
+		    if (Frame - It->second.Frame > S.Settings.RetentionFrames)
+			It = S.Patches.erase(It);
+		    else
+			++It;
 		}
 	}
 	void FrictionPatchSolver::BeginSolve(const std::vector<RigidBody*>& Bodies, GeneralizedVelocity* Velocities, bool CarryNormalLoad, RagdollVelocityContext* ReducedRagdolls)
@@ -218,20 +252,22 @@ namespace Riemann
 		S.CarryNormalLoad = CarryNormalLoad; S.ReducedRagdolls = ReducedRagdolls;
 		S.Active.clear(); S.Velocities.clear();
 		if (S.Settings.Enabled && Velocities)
-			for (size_t Index = 0; Index < Bodies.size(); ++Index) S.Velocities.emplace(Bodies[Index], Velocities + Index);
+		    for (size_t Index = 0; Index < Bodies.size(); ++Index)
+			S.Velocities.emplace(Bodies[Index], Velocities + Index);
 	}
 	void FrictionPatchSolver::Prepare(const std::vector<Geometry*>& Geometries,
 		const std::vector<ContactManifold*>& Manifolds, float Dt)
 	{
-		if (!m_Storage->Settings.Enabled) return;
-		std::vector<FrictionContact> Points;
-		for (ContactManifold* Manifold : Manifolds)
-		{
-			if (!Manifold || Manifold->indexA < 0 || Manifold->indexB < 0
-				|| (size_t)Manifold->indexA >= Geometries.size() || (size_t)Manifold->indexB >= Geometries.size()) continue;
-			for (int Index = 0; Index < std::min(MAX_CONTACT_POINTS, Manifold->NumContactPointCount); ++Index)
-				Points.push_back({ Geometries[Manifold->indexA], Geometries[Manifold->indexB], Manifold->PatchId, &Manifold->ContactPoints[Index] });
-		}
+	    if (!m_Storage->Settings.Enabled)
+		return;
+	    std::vector<FrictionContact> Points;
+	    for (ContactManifold *Manifold : Manifolds)
+	    {
+		if (!Manifold || Manifold->indexA < 0 || Manifold->indexB < 0 || (size_t)Manifold->indexA >= Geometries.size() || (size_t)Manifold->indexB >= Geometries.size())
+		    continue;
+		for (int Index = 0; Index < std::min(MAX_CONTACT_POINTS, Manifold->NumContactPointCount); ++Index)
+		    Points.push_back({Geometries[Manifold->indexA], Geometries[Manifold->indexB], Manifold->PatchId, &Manifold->ContactPoints[Index]});
+	    }
 		Prepare(Points, Dt);
 	}
 
@@ -239,24 +275,30 @@ namespace Riemann
 	{
 		Storage& S = *m_Storage;
 		S.Active.clear(); S.Statistics = FrictionPatchStatistics();
-		if (!S.Settings.Enabled || !std::isfinite(Dt) || Dt <= 0.0f) return;
+		if (!S.Settings.Enabled || !std::isfinite(Dt) || Dt <= 0.0f)
+		    return;
 		std::map<Storage::Key, size_t> ActiveIndices;
 		for (const FrictionContact& Input : Contacts)
 		{
 			if (!Input.ShapeA || !Input.ShapeB || !Input.Point || !Finite(Input.Point->Normal)
-				|| !Finite(Input.Point->PositionWorldA) || !Finite(Input.Point->PositionWorldB)) continue;
+				|| !Finite(Input.Point->PositionWorldA) || !Finite(Input.Point->PositionWorldB))
+				continue;
 			if (!Input.ShapeA->IsSimulationEnabled() || !Input.ShapeB->IsSimulationEnabled()
-				|| Input.ShapeA->IsTriggerEnabled() || Input.ShapeB->IsTriggerEnabled()) continue;
+				|| Input.ShapeA->IsTriggerEnabled() || Input.ShapeB->IsTriggerEnabled())
+				continue;
 			RigidBody* A = Input.ShapeA->GetParent<RigidBody>();
 			RigidBody* B = Input.ShapeB->GetParent<RigidBody>();
-			if (!A || !B || A == B) continue;
+			if (!A || !B || A == B)
+			    continue;
 			const bool WritableA = A->CastDynamic() && !A->CastDynamic()->Freezing;
 			const bool WritableB = B->CastDynamic() && !B->CastDynamic()->Freezing;
-			if (!WritableA && !WritableB) continue;
+			if (!WritableA && !WritableB)
+			    continue;
 			const uintptr_t AddressA = reinterpret_cast<uintptr_t>(Input.ShapeA), AddressB = reinterpret_cast<uintptr_t>(Input.ShapeB);
 			const bool Reversed = AddressA > AddressB;
 			const Vector3 Normal = (Reversed ? -Input.Point->Normal : Input.Point->Normal).SafeUnit();
-			if (Normal.SquareLength() == 0.0f) continue;
+			if (Normal.SquareLength() == 0.0f)
+			    continue;
 			size_t Cluster = 0;
 			for (;; ++Cluster)
 			{
@@ -265,7 +307,8 @@ namespace Riemann
 				if (Found != ActiveIndices.end())
 				{
 					Storage::ActivePatch& Active = S.Active[Found->second];
-					if (Active.Normal.Dot(Normal) < S.Settings.NormalCosine) continue;
+					if (Active.Normal.Dot(Normal) < S.Settings.NormalCosine)
+					    continue;
 					Active.Points.push_back({ Input.Point, Reversed });
 				}
 				else
@@ -283,6 +326,7 @@ namespace Riemann
 			RigidBody* A = Active.ShapeA->GetParent<RigidBody>();
 			RigidBody* B = Active.ShapeB->GetParent<RigidBody>();
 			Storage::Patch& P = S.Patches[Active.Id];
+			Active.Cached = &P;
 			const GeometryHandle HandleA = A->FindGeometryHandle(Active.ShapeA), HandleB = B->FindGeometryHandle(Active.ShapeB);
 			const bool Valid = P.A == A && P.B == B && P.HandleA == HandleA && P.HandleB == HandleB
 				&& S.Frame - P.Frame <= 1
@@ -290,13 +334,15 @@ namespace Riemann
 				&& P.SurfaceA == SurfaceRevision(Active.ShapeA) && P.SurfaceB == SurfaceRevision(Active.ShapeB)
 				&& P.LocalPoseA == *Active.ShapeA->GetTransform() && P.LocalPoseB == *Active.ShapeB->GetTransform()
 				&& (A->Q * P.NormalA).Dot(Active.Normal) >= S.Settings.NormalCosine;
-			if (!Valid) P = Storage::Patch();
+			if (!Valid)
+			    P = Storage::Patch();
 			P.A = A; P.B = B; P.HandleA = HandleA; P.HandleB = HandleB;
 			P.RevisionA = Active.ShapeA->GetCollisionRevision(); P.RevisionB = Active.ShapeB->GetCollisionRevision();
 			P.SurfaceA = SurfaceRevision(Active.ShapeA); P.SurfaceB = SurfaceRevision(Active.ShapeB);
 			P.LocalPoseA = *Active.ShapeA->GetTransform(); P.LocalPoseB = *Active.ShapeB->GetTransform();
 			const bool NewFrame = P.Frame != S.Frame || !Valid;
-			if (P.SolveId != S.SolveId || NewFrame) P.PreviousNormal = NewFrame || !S.CarryNormalLoad ? 0.0f : P.TotalNormal;
+			if (P.SolveId != S.SolveId || NewFrame)
+			    P.PreviousNormal = NewFrame || !S.CarryNormalLoad ? 0.0f : P.TotalNormal;
 			const std::vector<Storage::Anchor> Previous = P.Anchors;
 			if (NewFrame)
 			{
@@ -307,7 +353,12 @@ namespace Riemann
 					for (size_t J = I + 1; J < Active.Points.size(); ++J)
 					{
 						const float Distance = (Active.Points[I].Midpoint() - Active.Points[J].Midpoint()).SquareLength();
-						if (Distance > Span) { Span = Distance; First = I; Second = J; }
+						if (Distance > Span)
+						{
+						    Span = Distance;
+						    First = I;
+						    Second = J;
+						}
 					}
 				P.Anchors.clear();
 				std::vector<bool> Used(Previous.size(), false);
@@ -322,17 +373,24 @@ namespace Riemann
 					size_t Best = Previous.size();
 					for (size_t Old = 0; Old < Previous.size(); ++Old)
 					{
-						if (Used[Old]) continue;
-						const Vector3 PA = A->BodyLocalToWorld(Previous[Old].LocalA), PB = B->BodyLocalToWorld(Previous[Old].LocalB);
-						if ((PB - PA).SquareLength() > S.Settings.AnchorBreakDistance * S.Settings.AnchorBreakDistance) continue;
-						const float Distance = (PA - Point).SquareLength() + (PB - Point).SquareLength();
-						if (Distance < BestDistance) { Best = Old; BestDistance = Distance; }
+					    if (Used[Old])
+						continue;
+					    const Vector3 PA = A->BodyLocalToWorld(Previous[Old].LocalA), PB = B->BodyLocalToWorld(Previous[Old].LocalB);
+					    if ((PB - PA).SquareLength() > S.Settings.AnchorBreakDistance * S.Settings.AnchorBreakDistance)
+						continue;
+					    const float Distance = (PA - Point).SquareLength() + (PB - Point).SquareLength();
+					    if (Distance < BestDistance)
+					    {
+						Best = Old;
+						BestDistance = Distance;
+					    }
 					}
 					if (Best < Previous.size())
 					{
 						Used[Best] = true;
 						Anchor = Previous[Best];
-						if (Anchor.Sliding) S.Attach(Anchor, P, Point);
+						if (Anchor.Sliding)
+						    S.Attach(Anchor, P, Point);
 						const float Ratio = S.WarmStartingEnabled && P.Dt > 0.0f ? std::max(S.Settings.MinimumTimeStepRatio,
 							std::min(S.Settings.MaximumTimeStepRatio, Dt / P.Dt)) : 0.0f;
 						Anchor.WarmImpulse = A->Q * Anchor.CachedImpulseA * (S.Settings.WarmStartFactor * Ratio);
@@ -353,15 +411,27 @@ namespace Riemann
 		S.Statistics.Patches = S.Active.size();
 	}
 
-	float FrictionPatchSolver::Solve(float Dt)
+	std::shared_ptr<FrictionPatchSolver::Batch> FrictionPatchSolver::PrepareIsland(const std::vector<Geometry*>& Geometries,
+		const std::vector<ContactManifold*>& Contacts, float Dt)
+	{
+		std::shared_ptr<Batch> Island = std::make_shared<Batch>();
+		Prepare(Geometries, Contacts, Dt);
+		Island->Active.swap(m_Storage->Active);
+		Island->Statistics = m_Storage->Statistics;
+		return Island;
+	}
+
+	float FrictionPatchSolver::Solve(float Dt, Batch* Island)
 	{
 		Storage& S = *m_Storage;
-		if (!S.Settings.Enabled || !std::isfinite(Dt) || Dt <= 0.0f) return 0.0f;
-		S.Statistics.SlidingAnchors = 0;
+		if (!S.Settings.Enabled || !std::isfinite(Dt) || Dt <= 0.0f)
+		    return 0.0f;
+		FrictionPatchStatistics& Statistics = Island ? Island->Statistics : S.Statistics;
+		Statistics.SlidingAnchors = 0;
 		float Error = 0.0f;
-		for (Storage::ActivePatch& Active : S.Active)
+		for (Storage::ActivePatch& Active : (Island ? Island->Active : S.Active))
 		{
-			Storage::Patch& P = S.Patches[Active.Id];
+			Storage::Patch& P = *Active.Cached;
 			float NormalLoad = P.PreviousNormal;
 			bool Touching = false;
 			for (const Storage::Reference& Ref : Active.Points)
@@ -373,13 +443,19 @@ namespace Riemann
 					NormalLoad += std::max(0.0f, Ref.Point->totalImpulseNormal);
 				}
 			}
-			if (!Touching) NormalLoad = 0.0f;
+			if (!Touching)
+			    NormalLoad = 0.0f;
 			P.TotalNormal = NormalLoad;
-			if (P.Anchors.empty()) continue;
+			if (P.Anchors.empty())
+			    continue;
 			const float LoadPerAnchor = NormalLoad / (float)P.Anchors.size();
-			const float DynamicFriction = std::sqrt(std::max(0.0f, P.A->GetFrictionDynamic() * P.B->GetFrictionDynamic()));
-			const float StaticFriction = std::max(DynamicFriction,
-				std::sqrt(std::max(0.0f, P.A->GetFrictionStatic() * P.B->GetFrictionStatic())));
+			const Storage::Reference& Reference = Active.Points.front();
+			const ContactSurface& Surface = Reference.Point->Surface;
+			const float DynamicFriction = Surface.ResolveDynamicFriction(
+				std::sqrt(std::max(0.0f, P.A->GetFrictionDynamic() * P.B->GetFrictionDynamic())));
+			const float StaticFriction = std::max(DynamicFriction, Surface.ResolveStaticFriction(
+				std::sqrt(std::max(0.0f, P.A->GetFrictionStatic() * P.B->GetFrictionStatic()))));
+			const Vector3 TargetVelocity = Reference.Reversed ? -Surface.TargetVelocity : Surface.TargetVelocity;
 			Vector3 Tangent, Binormal;
 			Active.Normal.GetPerpVectors(Tangent, Binormal);
 			const Vector3 Axes[] = { Tangent, Binormal };
@@ -405,9 +481,9 @@ namespace Riemann
 				const Storage::Anchor& Anchor = P.Anchors[Index];
 				const Vector3 PA = P.A->BodyLocalToWorld(Anchor.LocalA), PB = P.B->BodyLocalToWorld(Anchor.LocalB);
 				const Vector3 RA = PA - P.A->X, RB = PB - P.B->X;
-				const Vector3 Relative = S.RelativeVelocity(P, RA, RB);
+				const Vector3 Relative = S.RelativeVelocity(P, RA, RB) - TargetVelocity;
 				Vector3 Bias = Vector3::Zero();
-				if (!Anchor.Sliding)
+				if (!Anchor.Sliding && TargetVelocity.IsZero())
 				{
 					const Vector3 Difference = PB - PA;
 					Bias = LimitLength((Difference - Active.Normal * Difference.Dot(Active.Normal)) * (S.Settings.PositionBias / Dt),
@@ -427,7 +503,8 @@ namespace Riemann
 				OldImpulse[I] = P.Anchors[I / TangentDimensions].Impulse.Dot(Rows[I].Axis);
 			RagdollImpulseResponse Responses[MaximumRows];
 			const bool ReducedRagdoll = S.ReducedRagdolls && (P.A->ReducedRagdoll || P.B->ReducedRagdoll);
-			if (ReducedRagdoll) for (size_t J = 0; J < Dimension; ++J)
+			if (ReducedRagdoll)
+			    for (size_t J = 0; J < Dimension; ++J)
 				S.ReducedRagdolls->Response(P.A, -Rows[J].Axis, -Rows[J].AngularA, P.B, Rows[J].Axis, Rows[J].AngularB, Responses[J]);
 			double Scale = 0.0;
 			for (size_t I = 0; I < Dimension; ++I)
@@ -446,22 +523,27 @@ namespace Riemann
 					Block[I][Dimension + 1] += Block[I][J] * OldImpulse[J];
 				}
 			}
-			if (!std::isfinite(Scale) || Scale <= S.Settings.MinimumEffectiveMass) continue;
+			if (!std::isfinite(Scale) || Scale <= S.Settings.MinimumEffectiveMass)
+			    continue;
 			double Normalized[MaximumRows * MaximumRows], Eigenvalues[MaximumRows], Eigenvectors[MaximumRows * MaximumRows];
 			for (size_t I = 0; I < Dimension; ++I)
-				for (size_t J = 0; J < Dimension; ++J) Normalized[I * Dimension + J] = Block[I][J] / Scale;
+			    for (size_t J = 0; J < Dimension; ++J)
+				Normalized[I * Dimension + J] = Block[I][J] / Scale;
 			Maths::LinearAlgebra::SymmetricEigenSolver<double>()(Normalized, (int)Dimension, Eigenvalues, Eigenvectors);
 			double Solution[MaximumRows][2] = {};
 			for (size_t Mode = 0; Mode < Dimension; ++Mode)
 			{
-				if (Eigenvalues[Mode] <= S.Settings.RelativeRankTolerance * Eigenvalues[0]) continue;
-				for (size_t Target = 0; Target < 2; ++Target)
-				{
-					double Projection = 0.0;
-					for (size_t Row = 0; Row < Dimension; ++Row) Projection += Eigenvectors[Row * Dimension + Mode] * Block[Row][Dimension + Target];
-					Projection /= Eigenvalues[Mode] * Scale;
-					for (size_t Row = 0; Row < Dimension; ++Row) Solution[Row][Target] += Eigenvectors[Row * Dimension + Mode] * Projection;
-				}
+			    if (Eigenvalues[Mode] <= S.Settings.RelativeRankTolerance * Eigenvalues[0])
+				continue;
+			    for (size_t Target = 0; Target < 2; ++Target)
+			    {
+				double Projection = 0.0;
+				for (size_t Row = 0; Row < Dimension; ++Row)
+				    Projection += Eigenvectors[Row * Dimension + Mode] * Block[Row][Dimension + Target];
+				Projection /= Eigenvalues[Mode] * Scale;
+				for (size_t Row = 0; Row < Dimension; ++Row)
+				    Solution[Row][Target] += Eigenvectors[Row * Dimension + Mode] * Projection;
+			    }
 			}
 			for (size_t Index = 0; Index < P.Anchors.size(); ++Index)
 			{
@@ -476,8 +558,9 @@ namespace Riemann
 				const bool CanStick = !Anchor.Sliding || Slip.Length() <= S.Settings.RestickSpeed;
 				if (CanStick && Candidate.Length() <= StaticFriction * LoadPerAnchor)
 				{
-					if (Anchor.Sliding) S.Attach(Anchor, P, (PA + PB) * 0.5f);
-					Anchor.Sliding = false;
+				    if (Anchor.Sliding)
+					S.Attach(Anchor, P, (PA + PB) * 0.5f);
+				    Anchor.Sliding = false;
 				}
 				else
 				{
@@ -490,7 +573,8 @@ namespace Riemann
 				Error = std::max(Error, Delta.SquareLength());
 				Anchor.Impulse = Candidate;
 				Anchor.CachedImpulseA = P.A->Q.Conjugate() * Candidate;
-				if (Anchor.Sliding) ++S.Statistics.SlidingAnchors;
+				if (Anchor.Sliding)
+				    ++Statistics.SlidingAnchors;
 				// Report at the closest geometric point. The solver itself applies the
 				// impulse at its persistent anchor, whose torque can differ slightly.
 				size_t Closest = 0;
@@ -498,7 +582,11 @@ namespace Riemann
 				for (size_t Index = 1; Index < Active.Points.size(); ++Index)
 				{
 					const float Next = (Active.Points[Index].Midpoint() - (PA + PB) * 0.5f).SquareLength();
-					if (Next < Distance) { Distance = Next; Closest = Index; }
+					if (Next < Distance)
+					{
+					    Distance = Next;
+					    Closest = Index;
+					}
 				}
 				const Storage::Reference& Ref = Active.Points[Closest];
 				const Vector3 Reported = Ref.Reversed ? -Candidate : Candidate;

@@ -9,6 +9,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class GeometryFactory;
 	class DistanceFieldShape;
 	class GeometryRegistration;
@@ -51,12 +52,15 @@ namespace Riemann
 
 	class Geometry
 	{
+		friend class PhysicsWorld;
 		friend class GeometryFactory;
 		friend class GeometryRegistration;
 	public:
 		Geometry();
 		virtual ~Geometry();
+		uint32_t GetFaceMaterial(uint32_t Face) const;
 
+		void CaptureState(PhysicsStateRecorder& state);
 		inline const Vector3& GetPosition() const
 		{
 			return m_Transform.pos;
@@ -149,10 +153,11 @@ namespace Riemann
 		}
 		void SetFilterData(const CollisionData& Data)
 		{
-			if (Data.v0 == m_FilterData.v0 && Data.v1 == m_FilterData.v1 && Data.v2 == m_FilterData.v2 && Data.v3 == m_FilterData.v3) return;
-			m_FilterData = Data;
-			++m_FilterRevision;
-			MarkCollisionDirty();
+		    if (Data.v0 == m_FilterData.v0 && Data.v1 == m_FilterData.v1 && Data.v2 == m_FilterData.v2 && Data.v3 == m_FilterData.v3)
+			return;
+		    m_FilterData = Data;
+		    ++m_FilterRevision;
+		    MarkCollisionDirty();
 		}
 		uint64_t GetFilterRevision() const { return m_FilterRevision; }
 		void SetContactOffsets(float ContactOffset, float RestOffset);
@@ -181,15 +186,21 @@ namespace Riemann
 		}
 
 		inline uint32_t			GetFlags() const { return m_Flags; }
-		inline void				SetFlags(uint32_t Flags) { if (m_Flags != Flags) MarkCollisionDirty(); m_Flags = Flags; }
+		inline void SetFlags(uint32_t Flags)
+		{
+		    if (m_Flags != Flags)
+			MarkCollisionDirty();
+		    m_Flags = Flags;
+		}
 		inline bool				HasFlag(uint32_t Flag) const { return (m_Flags & Flag) != 0; }
 		inline void				SetFlag(uint32_t Flag, bool Enabled)
 		{
-			if (HasFlag(Flag) != Enabled) MarkCollisionDirty();
-			if (Enabled)
-			{
-				m_Flags |= Flag;
-			}
+		    if (HasFlag(Flag) != Enabled)
+			MarkCollisionDirty();
+		    if (Enabled)
+		    {
+			m_Flags |= Flag;
+		    }
 			else
 			{
 				m_Flags &= ~Flag;
@@ -213,8 +224,8 @@ namespace Riemann
 		bool					Penetration(const Geometry* Geom, Vector3* Normal, float* Depth) const;
 		bool					SweepTestFast(const Transform& ShapeTransform, const Vector3& Direction, const Vector3& Bmin, const Vector3& Bmax, float* t) const;
 		bool					SweepTestFast(const Vector3& Direction, const Vector3& Bmin, const Vector3& Bmax, float* t) const;
-		bool					Sweep(const Transform& ShapeTransform, const Vector3& Direction, const Geometry* Geom, const Transform& GeomTransform, Vector3* position, Vector3* normal, float* t) const;
-		bool					Sweep(const Vector3& Direction, const Geometry* Geom, Vector3* position, Vector3* normal, float* t) const;
+		bool					Sweep(const Transform& ShapeTransform, const Vector3& Direction, const Geometry* Geom, const Transform& GeomTransform, Vector3* position, Vector3* normal, float* t, uint32_t* FaceIndex = nullptr) const;
+		bool					Sweep(const Vector3& Direction, const Geometry* Geom, Vector3* position, Vector3* normal, float* t, uint32_t* FaceIndex = nullptr) const;
 
 		virtual void			UpdateVolumeProperties() = 0;
 		void					UpdateBounds();
@@ -266,7 +277,11 @@ namespace Riemann
 		GeometryPlacementStorage() = default;
 		GeometryPlacementStorage(const GeometryPlacementStorage&) = delete;
 		GeometryPlacementStorage& operator=(const GeometryPlacementStorage&) = delete;
-		~GeometryPlacementStorage() { if (Object) Object->~Geometry(); }
+		~GeometryPlacementStorage()
+		{
+		    if (Object)
+			Object->~Geometry();
+		}
 	};
 
 	class GeometryFactory

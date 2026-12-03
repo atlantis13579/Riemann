@@ -14,6 +14,7 @@
 namespace Riemann
 {
 	class AABBTree;
+	class PhysicsStateRecorder;
 	class AABBPruner;
 	class DynamicAABBTree;
 	class Geometry;
@@ -76,6 +77,15 @@ namespace Riemann
 		RigidBody* SourceBody = nullptr;
 	};
 
+	struct SceneQueryHit
+	{
+		Geometry* Shape;
+		GeometryHandle Handle;
+		uint32_t FaceIndex;
+		float Distance;
+		Vector3 Point, Normal;
+	};
+
 	struct RayCastResult
 	{
 		RayCastResult()
@@ -91,7 +101,10 @@ namespace Riemann
 			hitPoint = Vector3::Zero();
 			hitNormal = Vector3::UnitY();
 			hitGeom = nullptr;
+			hitFaceIndex = UINT32_MAX;
+			hitHandle = GeometryHandle();
 			hitGeometries.clear();
+			hits.clear();
 			hitTestCount = 0;
 		}
 
@@ -103,12 +116,18 @@ namespace Riemann
 				return;
 			}
 			hit = hit || rhs.hit;
-			hitPoint = hitTimeMin < rhs.hitTimeMin ? hitPoint : rhs.hitPoint;
-			hitNormal = hitTimeMin < rhs.hitTimeMin ? hitNormal : rhs.hitNormal;
-			hitGeom = hitTimeMin < rhs.hitTimeMin ? hitGeom : rhs.hitGeom;
+			if (rhs.hit && rhs.hitTimeMin <= hitTimeMin)
+			{
+				hitPoint = rhs.hitPoint;
+				hitNormal = rhs.hitNormal;
+				hitGeom = rhs.hitGeom;
+				hitFaceIndex = rhs.hitFaceIndex;
+				hitHandle = rhs.hitHandle;
+			}
 			hitTime = hitTime < rhs.hitTime ? hitTime : rhs.hitTime;
 			hitTimeMin = hitTimeMin < rhs.hitTimeMin ? hitTimeMin : rhs.hitTimeMin;
 			hitGeometries.insert(hitGeometries.end(), rhs.hitGeometries.begin(), rhs.hitGeometries.end());
+			hits.insert(hits.end(), rhs.hits.begin(), rhs.hits.end());
 			hitTestCount += rhs.hitTestCount;
 		}
 
@@ -124,8 +143,12 @@ namespace Riemann
 		Vector3					hitNormal;
 		Geometry* hitGeom;
 		std::vector<Geometry*>  hitGeometries;
+		std::vector<SceneQueryHit> hits;
 
 		int						hitTestCount;       // debug
+		// Index in the target mesh, or two times the terrain sample index plus its triangle slot.
+		uint32_t hitFaceIndex;
+		GeometryHandle hitHandle;
 	};
 
 	struct IntersectOption
@@ -215,7 +238,10 @@ namespace Riemann
 			hitNormal = Vector3::Zero();
 			hitPosition = Vector3::Zero();
 			hitGeom = nullptr;
+			hitFaceIndex = UINT32_MAX;
+			hitHandle = GeometryHandle();
 			hitGeometries.clear();
+			hits.clear();
 			hitTestCount = 0;
 		}
 
@@ -227,10 +253,16 @@ namespace Riemann
 				return;
 			}
 			hit = hit || rhs.hit;
-			hitPosition = hitTimeMin < rhs.hitTimeMin ? hitPosition : rhs.hitPosition;
-			hitNormal = hitTimeMin < rhs.hitTimeMin ? hitNormal : rhs.hitNormal;
-			hitGeom = hitTimeMin < rhs.hitTimeMin ? hitGeom : rhs.hitGeom;
+			if (rhs.hit && rhs.hitTimeMin <= hitTimeMin)
+			{
+				hitPosition = rhs.hitPosition;
+				hitNormal = rhs.hitNormal;
+				hitGeom = rhs.hitGeom;
+				hitFaceIndex = rhs.hitFaceIndex;
+				hitHandle = rhs.hitHandle;
+			}
 			hitGeometries.insert(hitGeometries.end(), rhs.hitGeometries.begin(), rhs.hitGeometries.end());
+			hits.insert(hits.end(), rhs.hits.begin(), rhs.hits.end());
 			hitTime = hitTime < rhs.hitTime ? hitTime : rhs.hitTime;
 			hitTimeMin = hitTimeMin < rhs.hitTimeMin ? hitTimeMin : rhs.hitTimeMin;
 			hitTestCount += rhs.hitTestCount;
@@ -248,7 +280,11 @@ namespace Riemann
 		Vector3					hitPosition;
 		Geometry*				hitGeom;
 		std::vector<Geometry*>  hitGeometries;
+		std::vector<SceneQueryHit> hits;
 		int						hitTestCount;       // debug
+		// Index in the target mesh, or two times the terrain sample index plus its triangle slot.
+		uint32_t hitFaceIndex;
+		GeometryHandle hitHandle;
 	};
 
 	struct GeometryQueryProxy
@@ -295,6 +331,7 @@ namespace Riemann
 	{
 	public:
 		GeometryQuery();
+		void CaptureState(PhysicsStateRecorder& state);
 		~GeometryQuery();
 		void SetDefaultCollisionFilter(CollisionFilter* Filter) { m_DefaultFilter = Filter; }
 		CollisionFilter* GetDefaultCollisionFilter() const { return m_DefaultFilter; }

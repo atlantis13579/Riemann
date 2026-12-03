@@ -9,6 +9,7 @@
 #include "../Src/CollisionPrimitive/HeightField3.h"
 #include "../Src/CollisionPrimitive/OrientedBox3.h"
 #include "../Src/CollisionPrimitive/Sphere3.h"
+#include "../Src/CollisionPrimitive/SupportSimplex.h"
 #include "../Src/CollisionPrimitive/TriangleMesh.h"
 #include "../Src/Collision/GeometryObject.h"
 #include "../Src/Collision/GeometryQuery.h"
@@ -868,8 +869,71 @@ void TestMutableTerrain()
 	}
 }
 
+static void TestConvexSweepWitness()
+{
+	std::unique_ptr<Geometry> hull(GeometryFactory::CreateConvexMesh());
+	InitConvexBox(*hull->GetShapeObj<ConvexMesh>(), Vector3(-0.25f), Vector3(0.25f));
+	std::unique_ptr<Geometry> mesh(GeometryFactory::CreateTriangleMesh());
+	TriangleMesh& triangles = *mesh->GetShapeObj<TriangleMesh>();
+	AddTriangleToMesh(triangles, Vector3(1,-2,-2), Vector3(1,2,-2), Vector3(1,0,2));
+	AddTriangleToMesh(triangles, Vector3(0,-2,-2), Vector3(0,2,-2), Vector3(0,0,2));
+	Vector3 point, normal;
+	float time = -1;
+	uint32_t face = UINT32_MAX;
+	const Transform start(Vector3(-3,0,0));
+	EXPECT(hull->Sweep(start, Vector3::UnitX(), mesh.get(), Transform::Identity(), &point, &normal, &time, &face));
+	EXPECT_NEAR(time, 2.75f, 1e-4f);
+	EXPECT_NEAR(start.LocalToWorld(point).x, 0.0f, 1e-4f);
+	EXPECT(normal.x < -0.99f);
+	EXPECT(face == 1);
+	EXPECT_FALSE(hull->Sweep(start, -Vector3::UnitX(), mesh.get(), Transform::Identity(), &point, &normal, &time));
+	triangles.SetTriangleMaterial(0, 3);
+	triangles.SetTriangleMaterial(1, 9);
+	triangles.Compact();
+	triangles.BuildBVH();
+	RayCastOption options;
+	RayCastResult hit;
+	EXPECT(mesh->RayCast(start.pos, Vector3::UnitX(), &options, &hit));
+	EXPECT(hit.hitFaceIndex < triangles.NumTriangles);
+	EXPECT(mesh->GetFaceMaterial(hit.hitFaceIndex) == 9);
+	if (hit.hitFaceIndex < triangles.NumTriangles)
+		EXPECT_NEAR(triangles.GetVertex(hit.hitFaceIndex, 0).x, 0.0f, 1e-5f);
+	std::unique_ptr<Geometry> ground(GeometryFactory::CreateHeightField(Box3(Vector3(-2), Vector3(2)), 3, 3));
+	HeightField3& field = *ground->GetShapeObj<HeightField3>();
+	InitFlatHeightField(field, false);
+	field.SetTriangleHole(0, 0, 0, true);
+	EXPECT(hull->Sweep(Transform(Vector3(-0.4f, 2,-0.4f)), -Vector3::UnitY(), ground.get(),
+		Transform::Identity(), &point, &normal, &time, &face));
+	EXPECT_NEAR(time, 1.75f, 1e-4f);
+	EXPECT(face == 1);
+}
+
 void TestCollisionPrimitive()
 {
+	for (float Scale : {1e-18f, 1.0f, 1e18f})
+	{
+		const Vector3 Face[] = {Vector3(-1, 0, 1e-6f), Vector3(1, -1e-5f, 1e-6f), Vector3(1, 1e-5f, 1e-6f)};
+		SupportSimplex::SupportVertex Vertices[3];
+		for (int I = 0; I < 3; ++I)
+		{
+			Vertices[I] = {Face[I] * Scale, Face[I] * Scale, Vector3::Zero()};
+		}
+		int Count = 3;
+		Vector3 Closest, PointA, PointB;
+		EXPECT(SupportSimplex::ReduceSimplex(Vertices, Count, Closest, PointA, PointB));
+		EXPECT(Count == 3);
+		EXPECT((Closest / Scale - Vector3(0, 0, 1e-6f)).Length() < 1e-7f);
+		EXPECT(((PointA - PointB) / Scale - Closest / Scale).Length() < 1e-7f);
+	}
+	{
+		ConvexMesh Hull;
+		InitConvexBox(Hull, Vector3(-2.6e38f, -1, -1), Vector3(-1.6e38f, 1, 1));
+		float Time = -1.0f;
+		EXPECT(Hull.IntersectRay(Vector3(2e38f, 0, 0), Vector3(-2e38f, 0, 0), &Time));
+		EXPECT_NEAR(Time, 1.8f, 3e-6f);
+		EXPECT_FALSE(Hull.IntersectRay(Vector3(2e38f, 0, 0), Vector3(2e38f, 0, 0), &Time));
+	}
+	TestConvexSweepWitness();
 	TestGeometryFactoryAxialShapes();
 	TestOrientedBoxTransforms();
 	TestAABBSweepPrimitives();

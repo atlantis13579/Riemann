@@ -37,10 +37,12 @@ namespace Riemann
 		void SetSettings(const PBDSolverSettings& Settings);
 		SolverBackend GetBackend() const { return m_Backend.GetStatistics().Backend; }
 		const PBDBackendStatistics& GetBackendStatistics() const { return m_Backend.GetStatistics(); }
+		void CaptureState(PhysicsStateRecorder& state);
 		void ResetState();
 		void SetFrictionPatchSettings(const FrictionPatchSettings& Settings) { m_Friction.SetSettings(Settings); }
 		void BeginStep(const std::vector<RigidBodyDynamic*>& Bodies, float Dt);
 		void PredictPoses(float Dt);
+		void DiscardContact(Geometry* A, Geometry* B, uint32_t Patch, const Contact* Point = nullptr);
 		void AddContacts(const std::vector<Geometry*>& Geometries, const std::vector<ContactManifold*>& Manifolds);
 		void SolvePositions(float Dt);
 		void SolveJointPositions(const std::vector<PositionConstraint*>& Joints, float Dt);
@@ -81,7 +83,11 @@ namespace Riemann
 			float VelocityLambda = 0.0f;
 			float TangentLambda = 0.0f;
 			float BinormalLambda = 0.0f;
+			Vector3 SurfaceVelocity = Vector3::Zero();
 			float RestitutionVelocity = 0.0f;
+			float ImpactSpeed = 0.0f;
+			bool Matches(Geometry* A, Geometry* B, const Contact& Point, const Vector3& UnitNormal) const;
+			void UpdateSurface(const ContactSurface& Surface);
 			float DynamicFriction = 0.0f;
 			float StaticFriction = 0.0f;
 			float InitialDepth = 0.0f;

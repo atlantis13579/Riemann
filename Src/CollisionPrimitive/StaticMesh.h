@@ -25,6 +25,7 @@ namespace Riemann
 		std::vector<uint16_t>	mIndices;
 		std::vector<Vector3>	mNormals;
 		std::vector<Vector3>	mUV3s;
+		std::vector<uint32_t> TriangleMaterials;
 		Box3					BoundingVolume;
 		uint8_t					Flags;
 		std::string				ResourceId;
@@ -48,6 +49,7 @@ namespace Riemann
 			mIndices.clear();
 			mNormals.clear();
 			mUV3s.clear();
+			TriangleMaterials.clear();
 			Flags = 0;
 			BoundingVolume = Box3(Vector3::Zero(), Vector3::Zero());
 			ResourceId.clear();
@@ -77,7 +79,11 @@ namespace Riemann
 				const uint32_t* source = GetIndices32();
 				for (size_t i = 0; i < size_t(3) * NumTriangles; ++i)
 				{
-					if (source[i] > 65535) { fits16 = false; break; }
+				    if (source[i] > 65535)
+				    {
+					fits16 = false;
+					break;
+				    }
 				}
 			}
 			if (fits16)
@@ -325,6 +331,15 @@ namespace Riemann
 			AddTriangle(k + 6, k + 7, k + 3);
 		}
 
+		bool SetTriangleMaterial(uint32_t Triangle, uint32_t Material)
+		{
+			if (Triangle >= NumTriangles)
+				return false;
+			TriangleMaterials.resize(NumTriangles, UINT32_MAX);
+			TriangleMaterials[Triangle] = Material;
+			return true;
+		}
+
 		void Reorder(const std::vector<uint32_t>& IndicesPermute)
 		{
 			std::vector<uint16_t> newIndices(NumTriangles * 3 * GetIndicesWidth());
@@ -349,6 +364,14 @@ namespace Riemann
 					pDst[3 * i + 1] = pSrc[3 * IndicesPermute[i] + 1];
 					pDst[3 * i + 2] = pSrc[3 * IndicesPermute[i] + 2];
 				}
+			}
+			if (!TriangleMaterials.empty())
+			{
+				std::vector<uint32_t> materials(NumTriangles, UINT32_MAX);
+				for (uint32_t i = 0; i < NumTriangles; ++i)
+					if (IndicesPermute[i] < TriangleMaterials.size())
+						materials[i] = TriangleMaterials[IndicesPermute[i]];
+				TriangleMaterials.swap(materials);
 			}
 			mIndices = std::move(newIndices);
 			Indices = &mIndices[0];
@@ -387,7 +410,8 @@ namespace Riemann
 				char row[512];
 				row[0] = '\0';
 				p = ParseRow(p, pEnd, row, sizeof(row) / sizeof(char));
-				if (row[0] == '#') continue;
+				if (row[0] == '#')
+				    continue;
 				if (row[0] == 'v' && row[1] != 'n' && row[1] != 't')
 				{
 					Vector3 v;
@@ -739,12 +763,14 @@ namespace Riemann
 				case '\r':
 					break;
 				case '\n':
-					if (start) break;
-					done = true;
+				    if (start)
 					break;
+				    done = true;
+				    break;
 				case '\t':
 				case ' ':
-					if (start) break;
+				    if (start)
+					break;
 				default:
 					start = false;
 					row[n++] = c;

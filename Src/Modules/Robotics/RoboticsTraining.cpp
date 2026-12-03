@@ -58,7 +58,8 @@ namespace
 			throw std::runtime_error("Invalid spider training course");
 		Result.Pixels.resize(size_t(Result.Width) * Result.Height);
 		File.read(reinterpret_cast<char*>(Result.Pixels.data()), Result.Pixels.size());
-		if (!File) throw std::runtime_error("Incomplete spider training course");
+		if (!File)
+		    throw std::runtime_error("Incomplete spider training course");
 		return Result;
 	}
 
@@ -108,8 +109,10 @@ namespace
 		void Reset()
 		{
 			World.reset(new PhysicsWorld(PhysicsWorldParam()));
-			if (TerrainScale > 0) AddCourse(*World, *Course, TerrainScale);
-			else World->CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), RigidBodyParam());
+			if (TerrainScale > 0)
+			    AddCourse(*World, *Course, TerrainScale);
+			else
+			    World->CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), RigidBodyParam());
 			Control = std::make_shared<RoboticsRobotControl>();
 			ArticulatedRobotSettings Settings = CreateRoboticsRobotSettings(Control);
 			if (TrainingId >= 0)
@@ -199,7 +202,8 @@ namespace
 				Reward -= 0.005f * Action[I] * Action[I] + 0.00005f * Observation[36 + I] * Observation[36 + I];
 			const bool Fallen = Robot->GetPosition().y < 0.25f || Up.y < 0.55f;
 			Reward -= 5.0f * (3 - LastGroundedFrames) / 3.0f;
-			if (Fallen) Reward -= 5;
+			if (Fallen)
+			    Reward -= 5;
 			return {Reward, Fallen || Actions >= MaximumActions};
 		}
 	};
@@ -208,7 +212,8 @@ namespace
 	std::unique_ptr<Maths::LinearAlgebra::NeuralNetwork> BuildActor(const std::vector<float>& Weights)
 	{
 		using namespace Maths::LinearAlgebra;
-		if (Weights.size() != WeightCount) throw std::runtime_error("Invalid spider policy weights");
+		if (Weights.size() != WeightCount)
+		    throw std::runtime_error("Invalid spider policy weights");
 		return std::unique_ptr<NeuralNetwork>(new NeuralNetwork(86,
 			{{NeuralLayerType::Linear, 128}, {NeuralLayerType::ELU},
 			{NeuralLayerType::Linear, 128}, {NeuralLayerType::ELU},
@@ -218,14 +223,18 @@ namespace
 
 	void ExportPolicy(const std::vector<float>& Weights, const std::string& Path)
 	{
-		if (Weights.size() != WeightCount) throw std::runtime_error("Invalid spider policy weights");
-		const std::string Temporary = Path + ".tmp";
-		std::ofstream File(Temporary, std::ios::binary | std::ios::trunc);
-		if (!File) throw std::runtime_error("Cannot open spider policy output");
-		File.write(reinterpret_cast<const char*>(Weights.data()), Weights.size() * sizeof(float));
-		if (!File) throw std::runtime_error("Could not write spider policy");
-		File.close();
-		if (!File) throw std::runtime_error("Could not close spider policy");
+	    if (Weights.size() != WeightCount)
+		throw std::runtime_error("Invalid spider policy weights");
+	    const std::string Temporary = Path + ".tmp";
+	    std::ofstream File(Temporary, std::ios::binary | std::ios::trunc);
+	    if (!File)
+		throw std::runtime_error("Cannot open spider policy output");
+	    File.write(reinterpret_cast<const char *>(Weights.data()), Weights.size() * sizeof(float));
+	    if (!File)
+		throw std::runtime_error("Could not write spider policy");
+	    File.close();
+	    if (!File)
+		throw std::runtime_error("Could not close spider policy");
 #ifdef _WIN32
 		if (!MoveFileExA(Temporary.c_str(), Path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 			throw std::runtime_error("Could not replace spider policy");
@@ -238,7 +247,8 @@ namespace
 	std::vector<float> ImportPolicy(const std::string& Path)
 	{
 		std::ifstream File(Path, std::ios::binary);
-		if (!File) return {};
+		if (!File)
+		    return {};
 		std::vector<float> Weights(WeightCount);
 		File.read(reinterpret_cast<char*>(Weights.data()), Weights.size() * sizeof(float));
 		if (!File || File.peek() != std::char_traits<char>::eof())
@@ -266,7 +276,8 @@ namespace
 			{
 				const double Value = Env.Control->TargetOffset[M];
 				Result.MeanActionOffset += static_cast<float>(std::abs(Value));
-				if (I >= 100) Result.MeanActionChange += static_cast<float>(std::abs(Value - PreviousTarget[M]));
+				if (I >= 100)
+				    Result.MeanActionChange += static_cast<float>(std::abs(Value - PreviousTarget[M]));
 				PreviousTarget[M] = Value;
 			}
 			Result.Distance += Env.Robot->GetPosition().x - Before;
@@ -276,40 +287,45 @@ namespace
 				Result.Segments[Result.Steps / 100 - 1] = Result.Distance - SegmentOrigin;
 				SegmentOrigin = Result.Distance;
 			}
-			if (Result.Steps == 100) Result.First5 = Result.Distance;
-			if (Result.Steps == Steps - 100) Result.Last5 = -Result.Distance;
+			if (Result.Steps == 100)
+			    Result.First5 = Result.Distance;
+			if (Result.Steps == Steps - 100)
+			    Result.Last5 = -Result.Distance;
 			Result.MinHeight = std::min(Result.MinHeight, Env.LastMinHeight);
 			Result.MinUp = std::min(Result.MinUp, Env.LastMinUp);
 			Result.Grounded += Env.LastGroundedFrames;
-			if (Done && I != Steps - 1) break;
+			if (Done && I != Steps - 1)
+			    break;
 		}
 		if (Result.Steps > 0)
 		{
 			Result.FinalFacing = (Env.Robot->GetDynamics().GetLinkTransform(0).quat * Vector3::UnitX()).x;
 			Result.Lateral = Env.Robot->GetPosition().z;
 			Result.MeanActionOffset /= Result.Steps * RoboticsMotorCount;
-			if (Result.Steps > 100) Result.MeanActionChange /= (Result.Steps - 100) * RoboticsMotorCount;
-			if (Result.Steps == Steps) Result.Last5 += Result.Distance;
-			else Result.Last5 = 0;
+			if (Result.Steps > 100)
+			    Result.MeanActionChange /= (Result.Steps - 100) * RoboticsMotorCount;
+			if (Result.Steps == Steps)
+			    Result.Last5 += Result.Distance;
+			else
+			    Result.Last5 = 0;
 		}
 		return Result;
 	}
 
 	float AcceptanceScore(const Evaluation& Flat, const Evaluation& Course)
 	{
-		if (Flat.Steps != 600 || Course.Steps != 600) return -1000000.0f;
-		const auto Deficit = [](const Evaluation& Run, float Distance)
+	    if (Flat.Steps != 600 || Course.Steps != 600)
+		return -1000000.0f;
+	    struct DeficitCallable
+	    {
+
+		float operator()(const Evaluation &Run, float Distance) const
 		{
-			return std::max(0.0f, Distance - Run.Distance) / Distance
-				+ std::max(0.0f, 2.0f - Run.Last5) / 2.0f
-				+ 3.0f * std::max(0.0f, 0.75f - Run.FinalFacing)
-				+ 3.0f * std::max(0, 1401 - Run.Grounded) / 1401.0f
-				+ std::max(0.0f, std::abs(Run.Lateral) - 2.0f)
-				+ 5.0f * std::max(0.0f, 0.35f - Run.MinHeight)
-				+ 5.0f * std::max(0.0f, 0.9f - Run.MinUp);
-		};
-		return -100.0f * (Deficit(Flat, 24) + Deficit(Course, 22.5f))
-			+ std::min(Flat.Distance, 34.0f) / 10.0f + std::min(Course.Distance, 33.0f) / 10.0f;
+			return std::max(0.0f, Distance - Run.Distance) / Distance + std::max(0.0f, 2.0f - Run.Last5) / 2.0f + 3.0f * std::max(0.0f, 0.75f - Run.FinalFacing) + 3.0f * std::max(0, 1401 - Run.Grounded) / 1401.0f + std::max(0.0f, std::abs(Run.Lateral) - 2.0f) + 5.0f * std::max(0.0f, 0.35f - Run.MinHeight) + 5.0f * std::max(0.0f, 0.9f - Run.MinUp);
+		    }
+	    };
+	    const DeficitCallable Deficit{};
+	    return -100.0f * (Deficit(Flat, 24) + Deficit(Course, 22.5f)) + std::min(Flat.Distance, 34.0f) / 10.0f + std::min(Course.Distance, 33.0f) / 10.0f;
 	}
 
 	struct SocketRuntime
@@ -317,7 +333,8 @@ namespace
 		SocketRuntime()
 		{
 			WSADATA Data{};
-			if (WSAStartup(MAKEWORD(2, 2), &Data)) throw std::runtime_error("Cannot start TCP");
+			if (WSAStartup(MAKEWORD(2, 2), &Data))
+			    throw std::runtime_error("Cannot start TCP");
 		}
 		~SocketRuntime() { WSACleanup(); }
 	};
@@ -327,10 +344,24 @@ namespace
 		SOCKET Value = INVALID_SOCKET;
 		Socket() = default;
 		explicit Socket(SOCKET Value) : Value(Value) {}
-		~Socket() { if (Value != INVALID_SOCKET) closesocket(Value); }
+		~Socket()
+		{
+		    if (Value != INVALID_SOCKET)
+			closesocket(Value);
+		}
 		Socket(const Socket&) = delete;
 		Socket(Socket&& Other) noexcept : Value(Other.Value) { Other.Value = INVALID_SOCKET; }
-		Socket& operator=(Socket&& Other) noexcept { if (this != &Other) { if (Value != INVALID_SOCKET) closesocket(Value); Value = Other.Value; Other.Value = INVALID_SOCKET; } return *this; }
+		Socket &operator=(Socket &&Other) noexcept
+		{
+		    if (this != &Other)
+		    {
+			if (Value != INVALID_SOCKET)
+			    closesocket(Value);
+			Value = Other.Value;
+			Other.Value = INVALID_SOCKET;
+		    }
+		    return *this;
+		}
 	};
 
 	struct ElmanProcess
@@ -339,33 +370,39 @@ namespace
 		ElmanProcess(const std::string& Path, int Port, const std::string& Model,
 			const std::string& Loss, const std::string& Backend)
 		{
-			if (Path.empty()) throw std::runtime_error("Select an Elman executable before training");
-			const DWORD Attributes = GetFileAttributesA(Path.c_str());
-			if (Attributes == INVALID_FILE_ATTRIBUTES || (Attributes & FILE_ATTRIBUTE_DIRECTORY))
-				throw std::runtime_error("Elman executable is missing");
-			auto SourcePath = [](const std::string& Source)
+		    if (Path.empty())
+			throw std::runtime_error("Select an Elman executable before training");
+		    const DWORD Attributes = GetFileAttributesA(Path.c_str());
+		    if (Attributes == INVALID_FILE_ATTRIBUTES || (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+			throw std::runtime_error("Elman executable is missing");
+		    struct SourcePathCallable
+		    {
+
+			std::string operator()(const std::string &Source) const
 			{
 				const DWORD Length = GetFullPathNameA(Source.c_str(), 0, nullptr, nullptr);
-				if (!Length) throw std::runtime_error("Cannot resolve robotics graph source");
+				if (!Length)
+				    throw std::runtime_error("Cannot resolve robotics graph source");
 				std::vector<char> Absolute(Length);
 				if (!GetFullPathNameA(Source.c_str(), Length, Absolute.data(), nullptr))
-					throw std::runtime_error("Cannot resolve robotics graph source");
+				    throw std::runtime_error("Cannot resolve robotics graph source");
 				const DWORD Flags = GetFileAttributesA(Absolute.data());
 				if (Flags == INVALID_FILE_ATTRIBUTES || (Flags & FILE_ATTRIBUTE_DIRECTORY))
-					throw std::runtime_error("Missing robotics graph source: " + Source);
+				    throw std::runtime_error("Missing robotics graph source: " + Source);
 				return std::string(Absolute.data());
-			};
-			if (Backend != "cpu" && Backend != "cuda" && Backend != "metal")
-				throw std::invalid_argument("Invalid robotics training backend");
-			std::string Command = "\"" + Path + "\" robotics-ppo-client --port " + std::to_string(Port)
-				+ " --model \"" + SourcePath(Model) + "\" --loss \"" + SourcePath(Loss) + "\" --backend " + Backend;
-			STARTUPINFOA Startup{};
-			Startup.cb = sizeof(Startup);
-			const size_t Separator = Path.find_last_of("/\\");
-			const std::string Directory = Separator == std::string::npos ? std::string() : Path.substr(0, Separator);
-			if (!CreateProcessA(Path.c_str(), &Command[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
-				nullptr, Directory.empty() ? nullptr : Directory.c_str(), &Startup, &Info))
-				throw std::runtime_error("Cannot start Elman executable");
+			    }
+		    };
+		    SourcePathCallable SourcePath{};
+		    if (Backend != "cpu" && Backend != "cuda" && Backend != "metal")
+			throw std::invalid_argument("Invalid robotics training backend");
+		    std::string Command = "\"" + Path + "\" robotics-ppo-client --port " + std::to_string(Port) + " --model \"" + SourcePath(Model) + "\" --loss \"" + SourcePath(Loss) + "\" --backend " + Backend;
+		    STARTUPINFOA Startup{};
+		    Startup.cb = sizeof(Startup);
+		    const size_t Separator = Path.find_last_of("/\\");
+		    const std::string Directory = Separator == std::string::npos ? std::string() : Path.substr(0, Separator);
+		    if (!CreateProcessA(Path.c_str(), &Command[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+					nullptr, Directory.empty() ? nullptr : Directory.c_str(), &Startup, &Info))
+			throw std::runtime_error("Cannot start Elman executable");
 		}
 		~ElmanProcess()
 		{
@@ -375,7 +412,8 @@ namespace
 					TerminateProcess(Info.hProcess, 1);
 				CloseHandle(Info.hProcess);
 			}
-			if (Info.hThread) CloseHandle(Info.hThread);
+			if (Info.hThread)
+			    CloseHandle(Info.hThread);
 		}
 		bool Running() const { return WaitForSingleObject(Info.hProcess, 0) == WAIT_TIMEOUT; }
 	};
@@ -387,7 +425,8 @@ namespace
 		Listener()
 		{
 			Handle.Value = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-			if (Handle.Value == INVALID_SOCKET) throw std::runtime_error("Cannot open training TCP listener");
+			if (Handle.Value == INVALID_SOCKET)
+			    throw std::runtime_error("Cannot open training TCP listener");
 			sockaddr_in Address{};
 			Address.sin_family = AF_INET;
 			Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -403,18 +442,21 @@ namespace
 		{
 			for (;;)
 			{
-				if (Stop.load()) throw std::runtime_error("Training cancelled");
-				if (!Process.Running()) throw std::runtime_error("Elman exited before connecting to training TCP");
-				fd_set Ready;
-				FD_ZERO(&Ready);
-				FD_SET(Handle.Value, &Ready);
-				timeval Timeout{0, 100000};
-				if (select(0, &Ready, nullptr, nullptr, &Timeout) > 0)
-				{
-					SOCKET Client = accept(Handle.Value, nullptr, nullptr);
-					if (Client == INVALID_SOCKET) throw std::runtime_error("Cannot accept Elman training TCP");
-					return Socket(Client);
-				}
+			    if (Stop.load())
+				throw std::runtime_error("Training cancelled");
+			    if (!Process.Running())
+				throw std::runtime_error("Elman exited before connecting to training TCP");
+			    fd_set Ready;
+			    FD_ZERO(&Ready);
+			    FD_SET(Handle.Value, &Ready);
+			    timeval Timeout{0, 100000};
+			    if (select(0, &Ready, nullptr, nullptr, &Timeout) > 0)
+			    {
+				SOCKET Client = accept(Handle.Value, nullptr, nullptr);
+				if (Client == INVALID_SOCKET)
+				    throw std::runtime_error("Cannot accept Elman training TCP");
+				return Socket(Client);
+			    }
 			}
 		}
 	};
@@ -431,12 +473,14 @@ namespace
 		Channel(SOCKET Handle, const std::atomic<bool>& Stop) : Handle(Handle), Stop(Stop) {}
 		void Send(char Type, const void* Data = nullptr, uint32_t Size = 0)
 		{
-			if (Size > 1024 * 1024) throw std::runtime_error("Training TCP packet too large");
-			const unsigned char Header[5] = {static_cast<unsigned char>(Type),
-				static_cast<unsigned char>(Size), static_cast<unsigned char>(Size >> 8),
-				static_cast<unsigned char>(Size >> 16), static_cast<unsigned char>(Size >> 24)};
-			Write(Header, sizeof(Header));
-			if (Size) Write(Data, Size);
+		    if (Size > 1024 * 1024)
+			throw std::runtime_error("Training TCP packet too large");
+		    const unsigned char Header[5] = {static_cast<unsigned char>(Type),
+						     static_cast<unsigned char>(Size), static_cast<unsigned char>(Size >> 8),
+						     static_cast<unsigned char>(Size >> 16), static_cast<unsigned char>(Size >> 24)};
+		    Write(Header, sizeof(Header));
+		    if (Size)
+			Write(Data, Size);
 		}
 		Packet Receive()
 		{
@@ -444,11 +488,13 @@ namespace
 			Read(Header, sizeof(Header));
 			const uint32_t Size = uint32_t(Header[1]) | (uint32_t(Header[2]) << 8) |
 				(uint32_t(Header[3]) << 16) | (uint32_t(Header[4]) << 24);
-			if (Size > 1024 * 1024) throw std::runtime_error("Training TCP packet too large");
+			if (Size > 1024 * 1024)
+			    throw std::runtime_error("Training TCP packet too large");
 			Packet Result;
 			Result.Type = static_cast<char>(Header[0]);
 			Result.Bytes.resize(Size);
-			if (Size) Read(Result.Bytes.data(), Size);
+			if (Size)
+			    Read(Result.Bytes.data(), Size);
 			return Result;
 		}
 	private:
@@ -457,11 +503,13 @@ namespace
 			const char* Bytes = static_cast<const char*>(Data);
 			while (Size)
 			{
-				if (Stop.load()) throw std::runtime_error("Training cancelled");
-				const int Count = send(Handle, Bytes, int(Size), 0);
-				if (Count <= 0) throw std::runtime_error("Elman training TCP connection closed");
-				Bytes += Count;
-				Size -= Count;
+			    if (Stop.load())
+				throw std::runtime_error("Training cancelled");
+			    const int Count = send(Handle, Bytes, int(Size), 0);
+			    if (Count <= 0)
+				throw std::runtime_error("Elman training TCP connection closed");
+			    Bytes += Count;
+			    Size -= Count;
 			}
 		}
 		void Read(void* Data, size_t Size)
@@ -469,18 +517,22 @@ namespace
 			char* Bytes = static_cast<char*>(Data);
 			while (Size)
 			{
-				if (Stop.load()) throw std::runtime_error("Training cancelled");
-				fd_set Ready;
-				FD_ZERO(&Ready);
-				FD_SET(Handle, &Ready);
-				timeval Timeout{0, 100000};
-				const int State = select(0, &Ready, nullptr, nullptr, &Timeout);
-				if (State < 0) throw std::runtime_error("Training TCP read failed");
-				if (!State) continue;
-				const int Count = recv(Handle, Bytes, int(Size), 0);
-				if (Count <= 0) throw std::runtime_error("Elman training TCP connection closed");
-				Bytes += Count;
-				Size -= Count;
+			    if (Stop.load())
+				throw std::runtime_error("Training cancelled");
+			    fd_set Ready;
+			    FD_ZERO(&Ready);
+			    FD_SET(Handle, &Ready);
+			    timeval Timeout{0, 100000};
+			    const int State = select(0, &Ready, nullptr, nullptr, &Timeout);
+			    if (State < 0)
+				throw std::runtime_error("Training TCP read failed");
+			    if (!State)
+				continue;
+			    const int Count = recv(Handle, Bytes, int(Size), 0);
+			    if (Count <= 0)
+				throw std::runtime_error("Elman training TCP connection closed");
+			    Bytes += Count;
+			    Size -= Count;
 			}
 		}
 		SOCKET Handle;
@@ -489,10 +541,11 @@ namespace
 
 	template<class T> T Decode(const Packet& Value, size_t Offset = 0)
 	{
-		if (Offset + sizeof(T) > Value.Bytes.size()) throw std::runtime_error("Incomplete training TCP packet");
-		T Result;
-		std::memcpy(&Result, Value.Bytes.data() + Offset, sizeof(T));
-		return Result;
+	    if (Offset + sizeof(T) > Value.Bytes.size())
+		throw std::runtime_error("Incomplete training TCP packet");
+	    T Result;
+	    std::memcpy(&Result, Value.Bytes.data() + Offset, sizeof(T));
+	    return Result;
 	}
 	std::vector<float> DecodeWeights(const Packet& Value, size_t Offset = 0)
 	{
@@ -508,80 +561,92 @@ namespace
 void Riemann::RunRoboticsTraining(const RoboticsTrainingOptions& Options, const std::atomic<bool>& Stop,
 	const RoboticsSnapshotCallback& OnSnapshot, const RoboticsProgressCallback& OnProgress)
 {
-	if (Options.executable_path.empty()) throw std::invalid_argument("Select an Elman executable before training");
-	if (Options.policy_path.empty()) throw std::invalid_argument("Spider policy path is required");
-	if (Options.environment_count < 1 || Options.environment_count > int(RoboticsTrainingEnvironmentCount))
-		throw std::invalid_argument("Invalid spider training world count");
-	if (Options.updates < 1 || Options.rollout_actions < 32 ||
-		Options.rollout_actions > std::numeric_limits<int>::max() - Options.environment_count)
-		throw std::invalid_argument("Invalid training duration or rollout action count");
-	if (Options.course_scale < 0 || Options.course_scale > 1)
-		throw std::invalid_argument("Invalid course scale");
-	const size_t Separator = Options.policy_path.find_last_of("/\\");
-	const std::string CoursePath = Options.course_path.empty()
-		? (Separator == std::string::npos ? std::string() : Options.policy_path.substr(0, Separator + 1)) + "course.height"
-		: Options.course_path;
-	const CourseMap Course = LoadCourseMap(CoursePath);
-	const int Updates = Options.updates;
-	const int EnvironmentCount = Options.environment_count;
-	const int RolloutActions = ((Options.rollout_actions + EnvironmentCount - 1) / EnvironmentCount) * EnvironmentCount;
-	const float CourseScale = Options.course_scale;
-	const std::string LatestPath = Options.policy_path + ".latest";
-	const std::vector<float> ResumeWeights = ImportPolicy(LatestPath);
-	const bool Resumed = !ResumeWeights.empty();
-	SocketRuntime Sockets;
-	Listener Server;
-	const std::string ModelDirectory = Separator == std::string::npos ? std::string() : Options.policy_path.substr(0, Separator + 1);
-	ElmanProcess Process(Options.executable_path, Server.Port,
-		Options.model_path.empty() ? ModelDirectory + "ActorCritic.graph" : Options.model_path,
-		Options.loss_graph_path.empty() ? ModelDirectory + "PpoLoss.graph" : Options.loss_graph_path,
-		Options.backend);
-	Socket Client = Server.Accept(Stop, Process);
-	Channel Connection(Client.Value, Stop);
-	const uint32_t Config[3] = {uint32_t(Updates), uint32_t(EnvironmentCount), uint32_t(RolloutActions)};
-	Connection.Send('C', Config, sizeof(Config));
-	Connection.Send('I', ResumeWeights.empty() ? nullptr : ResumeWeights.data(),
-		uint32_t(ResumeWeights.size() * sizeof(float)));
-	const Packet BaselinePacket = Connection.Receive();
-	const Packet CurrentPacket = Connection.Receive();
-	if (BaselinePacket.Type != 'B' || CurrentPacket.Type != 'W')
-		throw std::runtime_error("Invalid Elman training handshake");
-	const std::vector<float> BaselineWeights = DecodeWeights(BaselinePacket);
-	std::vector<float> Weights = DecodeWeights(CurrentPacket);
-	const Evaluation Baseline = Evaluate(BaselineWeights, 600);
-	const Evaluation Initial = Resumed ? Evaluate(Weights, 600) : Baseline;
-	const Evaluation InitialCourse = Resumed ? Evaluate(Weights, 600, 1.0f, &Course) : Evaluation();
-	const auto IsAligned = [](const Evaluation& Result)
-	{
-		return Result.Steps == 600 && Result.Last5 >= 2.0f &&
-			Result.FinalFacing >= 0.75f && std::abs(Result.Lateral) <= 2.0f &&
-			Result.Grounded >= 1401;
-	};
-	float BestCandidateDistance = Initial.Steps == 600 && Initial.Last5 >= 2.0f
-		? Initial.Distance : Baseline.Distance;
-	float BestAlignedDistance = IsAligned(Initial) ? Initial.Distance : Baseline.Distance;
-	float BestCourseDistance = InitialCourse.Steps == 600 ? std::max(0.0f, InitialCourse.Distance) : 0;
-	float BestNearScore = AcceptanceScore(Initial, InitialCourse);
-	float BestDistance = IsAligned(Initial) && Initial.Distance >= 24.0f &&
-		Initial.MinHeight > 0.35f && Initial.MinUp > 0.9f &&
-		InitialCourse.Steps == 600 && InitialCourse.Distance >= 22.5f && InitialCourse.Last5 >= 2.0f &&
-		InitialCourse.FinalFacing >= 0.75f && std::abs(InitialCourse.Lateral) <= 2.0f &&
-		InitialCourse.Grounded >= 1401 && InitialCourse.MinHeight > 0.35f && InitialCourse.MinUp > 0.9f
-		? Initial.Distance : Baseline.Distance;
-	float BestIntermediateDistance = 0;
-	std::cout << "standing_baseline_distance_30s=" << Baseline.Distance
-		<< " initial_policy_distance_30s=" << Initial.Distance
-		<< " initial_policy_last_5s=" << Initial.Last5
-		<< " initial_course_distance_30s=" << InitialCourse.Distance
-		<< " training_course_scale=" << CourseScale << std::endl;
-	std::array<Environment, RoboticsTrainingEnvironmentCount> Environments;
-	for (int E = 0; E < EnvironmentCount; ++E)
-	{
-		Environments[E].TrainingId = E;
-		Environments[E].TerrainScale = (EnvironmentCount == 1 ? 1.0f :
-			E % 4 == 0 ? 0.0f : E % 4 == 1 ? 0.25f : E % 4 == 2 ? 0.5f : 1.0f) * CourseScale;
-		Environments[E].Course = &Course;
-	}
+    if (Options.executable_path.empty())
+	throw std::invalid_argument("Select an Elman executable before training");
+    if (Options.policy_path.empty())
+	throw std::invalid_argument("Spider policy path is required");
+    if (Options.environment_count < 1 || Options.environment_count > int(RoboticsTrainingEnvironmentCount))
+	throw std::invalid_argument("Invalid spider training world count");
+    if (Options.updates < 1 || Options.rollout_actions < 32 ||
+	Options.rollout_actions > std::numeric_limits<int>::max() - Options.environment_count)
+	throw std::invalid_argument("Invalid training duration or rollout action count");
+    if (Options.course_scale < 0 || Options.course_scale > 1)
+	throw std::invalid_argument("Invalid course scale");
+    const size_t Separator = Options.policy_path.find_last_of("/\\");
+    const std::string CoursePath = Options.course_path.empty()
+				       ? (Separator == std::string::npos ? std::string() : Options.policy_path.substr(0, Separator + 1)) + "course.height"
+				       : Options.course_path;
+    const CourseMap Course = LoadCourseMap(CoursePath);
+    const int Updates = Options.updates;
+    const int EnvironmentCount = Options.environment_count;
+    const int RolloutActions = ((Options.rollout_actions + EnvironmentCount - 1) / EnvironmentCount) * EnvironmentCount;
+    const float CourseScale = Options.course_scale;
+    const std::string LatestPath = Options.policy_path + ".latest";
+    const std::vector<float> ResumeWeights = ImportPolicy(LatestPath);
+    const bool Resumed = !ResumeWeights.empty();
+    SocketRuntime Sockets;
+    Listener Server;
+    const std::string ModelDirectory = Separator == std::string::npos ? std::string() : Options.policy_path.substr(0, Separator + 1);
+    ElmanProcess Process(Options.executable_path, Server.Port,
+			 Options.model_path.empty() ? ModelDirectory + "ActorCritic.graph" : Options.model_path,
+			 Options.loss_graph_path.empty() ? ModelDirectory + "PpoLoss.graph" : Options.loss_graph_path,
+			 Options.backend);
+    Socket Client = Server.Accept(Stop, Process);
+    Channel Connection(Client.Value, Stop);
+    const uint32_t Config[3] = {uint32_t(Updates), uint32_t(EnvironmentCount), uint32_t(RolloutActions)};
+    Connection.Send('C', Config, sizeof(Config));
+    Connection.Send('I', ResumeWeights.empty() ? nullptr : ResumeWeights.data(),
+		    uint32_t(ResumeWeights.size() * sizeof(float)));
+    const Packet BaselinePacket = Connection.Receive();
+    const Packet CurrentPacket = Connection.Receive();
+    if (BaselinePacket.Type != 'B' || CurrentPacket.Type != 'W')
+	throw std::runtime_error("Invalid Elman training handshake");
+    const std::vector<float> BaselineWeights = DecodeWeights(BaselinePacket);
+    std::vector<float> Weights = DecodeWeights(CurrentPacket);
+    const Evaluation Baseline = Evaluate(BaselineWeights, 600);
+    const Evaluation Initial = Resumed ? Evaluate(Weights, 600) : Baseline;
+    const Evaluation InitialCourse = Resumed ? Evaluate(Weights, 600, 1.0f, &Course) : Evaluation();
+    struct IsAlignedCallable
+    {
+
+        bool operator()(const Evaluation &Result) const
+        {
+	return Result.Steps == 600 && Result.Last5 >= 2.0f &&
+	       Result.FinalFacing >= 0.75f && std::abs(Result.Lateral) <= 2.0f &&
+	       Result.Grounded >= 1401;
+        }
+    };
+    const IsAlignedCallable IsAligned{};
+    float BestCandidateDistance = Initial.Steps == 600 && Initial.Last5 >= 2.0f
+				      ? Initial.Distance
+				      : Baseline.Distance;
+    float BestAlignedDistance = IsAligned(Initial) ? Initial.Distance : Baseline.Distance;
+    float BestCourseDistance = InitialCourse.Steps == 600 ? std::max(0.0f, InitialCourse.Distance) : 0;
+    float BestNearScore = AcceptanceScore(Initial, InitialCourse);
+    float BestDistance = IsAligned(Initial) && Initial.Distance >= 24.0f &&
+				 Initial.MinHeight > 0.35f && Initial.MinUp > 0.9f &&
+				 InitialCourse.Steps == 600 && InitialCourse.Distance >= 22.5f && InitialCourse.Last5 >= 2.0f &&
+				 InitialCourse.FinalFacing >= 0.75f && std::abs(InitialCourse.Lateral) <= 2.0f &&
+				 InitialCourse.Grounded >= 1401 && InitialCourse.MinHeight > 0.35f && InitialCourse.MinUp > 0.9f
+			     ? Initial.Distance
+			     : Baseline.Distance;
+    float BestIntermediateDistance = 0;
+    std::cout << "standing_baseline_distance_30s=" << Baseline.Distance
+	      << " initial_policy_distance_30s=" << Initial.Distance
+	      << " initial_policy_last_5s=" << Initial.Last5
+	      << " initial_course_distance_30s=" << InitialCourse.Distance
+	      << " training_course_scale=" << CourseScale << std::endl;
+    std::array<Environment, RoboticsTrainingEnvironmentCount> Environments;
+    for (int E = 0; E < EnvironmentCount; ++E)
+    {
+	Environments[E].TrainingId = E;
+	Environments[E].TerrainScale = (EnvironmentCount == 1 ? 1.0f : E % 4 == 0 ? 0.0f
+								   : E % 4 == 1   ? 0.25f
+								   : E % 4 == 2   ? 0.5f
+										  : 1.0f) *
+				       CourseScale;
+	Environments[E].Course = &Course;
+    }
 	Connection.Send('A');
 	struct IterationInfo
 	{
@@ -592,27 +657,32 @@ void Riemann::RunRoboticsTraining(const RoboticsTrainingOptions& Options, const 
 	for (;;)
 	{
 		const Packet Message = Connection.Receive();
-		if (Message.Type == 'D') return;
+		if (Message.Type == 'D')
+		    return;
 		if (Message.Type == 'E')
 			throw std::runtime_error(std::string(Message.Bytes.begin(), Message.Bytes.end()));
 		if (Message.Type == 'R' || Message.Type == 'O' || Message.Type == 'S')
 		{
-			if (Message.Bytes.empty()) throw std::runtime_error("Missing PPO environment index");
-			const size_t Index = static_cast<uint8_t>(Message.Bytes[0]);
-			if (Index >= size_t(EnvironmentCount)) throw std::runtime_error("Invalid PPO environment index");
-			Environment& Env = Environments[Index];
-			if (Message.Type == 'R')
-			{
-				if (Message.Bytes.size() != 1) throw std::runtime_error("Invalid PPO reset packet");
-				Env.Reset();
-				Connection.Send('r');
-			}
+		    if (Message.Bytes.empty())
+			throw std::runtime_error("Missing PPO environment index");
+		    const size_t Index = static_cast<uint8_t>(Message.Bytes[0]);
+		    if (Index >= size_t(EnvironmentCount))
+			throw std::runtime_error("Invalid PPO environment index");
+		    Environment &Env = Environments[Index];
+		    if (Message.Type == 'R')
+		    {
+			if (Message.Bytes.size() != 1)
+			    throw std::runtime_error("Invalid PPO reset packet");
+			Env.Reset();
+			Connection.Send('r');
+		    }
 			else if (Message.Type == 'O')
 			{
 				if (Message.Bytes.size() != 1 || !Env.Robot)
 					throw std::runtime_error("Invalid PPO observation request");
 				const std::vector<float> Observation = Env.Observe();
-				if (Observation.size() != 86) throw std::runtime_error("Invalid PPO observation width");
+				if (Observation.size() != 86)
+				    throw std::runtime_error("Invalid PPO observation width");
 				Connection.Send('o', Observation.data(), uint32_t(Observation.size() * sizeof(float)));
 			}
 			else
@@ -621,7 +691,7 @@ void Riemann::RunRoboticsTraining(const RoboticsTrainingOptions& Options, const 
 					throw std::runtime_error("Invalid PPO step request");
 				std::vector<float> Action(24);
 				std::memcpy(Action.data(), Message.Bytes.data() + 1, 24 * sizeof(float));
-				const auto Outcome = Env.Step(Action);
+				const std::pair<float, bool> Outcome = Env.Step(Action);
 				if (OnSnapshot)
 				{
 					std::array<Transform, RoboticsTrainingLinkCount> Links;
@@ -647,7 +717,8 @@ void Riemann::RunRoboticsTraining(const RoboticsTrainingOptions& Options, const 
 			Iteration.gradient_norm = Decode<double>(Message, 24);
 			Iteration.episodes = int(Decode<uint32_t>(Message, 32));
 			const int Update = int(Iteration.update) - 1;
-			if (OnProgress) OnProgress(Iteration.update, Iteration.mean_reward);
+			if (OnProgress)
+			    OnProgress(Iteration.update, Iteration.mean_reward);
 			const Evaluation Result = Evaluate(Weights, 200);
 			if (Result.Steps == 200 && Result.Last5 > BestIntermediateDistance && Result.Last5 > 0.2f)
 			{
@@ -744,6 +815,7 @@ Riemann::RoboticsEvaluation Riemann::EvaluateRoboticsPolicy(const std::string& P
 		throw std::invalid_argument("Invalid spider policy evaluation settings");
 	const CourseMap Course = CourseScale > 0 ? LoadCourseMap("Contents/Robots/Spider/course.height") : CourseMap{};
 	const std::vector<float> Weights = ImportPolicy(PolicyPath);
-	if (Weights.empty()) throw std::runtime_error("Spider policy file is missing");
+	if (Weights.empty())
+	    throw std::runtime_error("Spider policy file is missing");
 	return Evaluate(Weights, Steps, CourseScale, CourseScale > 0 ? &Course : nullptr);
 }

@@ -64,7 +64,9 @@
     <ClInclude Include="..\..\Src\Deformation\SurfaceContactConstraint.h" />
     <ClInclude Include="..\..\Src\CollisionPrimitive\DistanceFieldShape.h" />
     <ClInclude Include="..\..\Src\Continuum\SandGPUBackend.h" />
+    <ClCompile Include="..\..\Src\Continuum\PhaseChangeMPM.cpp" />
     <ClCompile Include="..\..\Src\Continuum\SandSimulation.cpp" />
+    <ClInclude Include="..\..\Src\Continuum\PhaseChangeMPM.h" />
     <ClInclude Include="..\..\Src\Continuum\SandSimulation.h" />
     <ClInclude Include="..\..\Src\Continuum\MPMContact.h" />
     <ClInclude Include="..\..\Src\Continuum\MPMMath.h" />
@@ -166,6 +168,7 @@
     <ClCompile Include="..\..\Src\RigidBodyDynamics\FrictionPatch.cpp" />
     <ClCompile Include="..\..\Src\RigidBodyDynamics\CollidingContact.cpp" />
     <ClCompile Include="..\..\Src\Deformation\Cloth.cpp" />
+    <ClCompile Include="..\..\Src\Deformation\Tissue.cpp" />
 
     <ClCompile Include="..\..\Src\RigidBodyDynamics\ContinuousCollisionDetection.cpp" />
     <ClCompile Include="..\..\Src\RigidBodyDynamics\Jacobian.cpp" />
@@ -186,8 +189,11 @@
     <ClCompile Include="..\..\Src\RigidBodyDynamics\WarmStart.cpp" />
     <ClCompile Include="..\..\Src\Modules\ImageSpace\ImageProcessing.cpp" />
     <ClCompile Include="..\..\Src\RigidBodyDynamics\SequentialImpulseSolver.cpp" />
-    <ClCompile Include="..\..\Src\RigidBodyDynamics\PhysicsWorld.cpp" />
+    <ClCompile Include="..\..\Src\RigidBodyDynamics\PhysicsWorld.cpp">
+      <AdditionalOptions>/bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="..\..\Src\RigidBodyDynamics\MotionIntegration.cpp" />
+    <ClCompile Include="..\..\Src\RigidBodyDynamics\RigidBodyCompute.cpp" />
     <ClCompile Include="..\..\Src\RigidBodyDynamics\RigidBody.cpp" />
     <ClCompile Include="..\..\Src\Deformation\Rope.cpp" />
     <ClCompile Include="..\..\Src\Solver\NewtonRaphsonIteration.cpp" />
@@ -356,6 +362,7 @@
     <ClInclude Include="..\..\Src\RigidBodyDynamics\FrictionPatch.h" />
     <ClInclude Include="..\..\Src\RigidBodyDynamics\CollidingContact.h" />
     <ClInclude Include="..\..\Src\Deformation\Cloth.h" />
+    <ClInclude Include="..\..\Src\Deformation\Tissue.h" />
 
     <ClInclude Include="..\..\Src\RigidBodyDynamics\ContinuousCollisionDetection.h" />
     <ClInclude Include="..\..\Src\RigidBodyDynamics\FeatherstoneSolver.h" />
@@ -389,7 +396,10 @@
     <ClInclude Include="..\..\Src\Maths\Vector3.h" />
     <ClInclude Include="..\..\Src\Maths\Vector4.h" />
     <ClInclude Include="..\..\Src\RigidBodyDynamics\MotionIntegration.h" />
+    <ClInclude Include="..\..\Src\RigidBodyDynamics\RigidBodyCompute.h" />
+    <ClInclude Include="..\..\Src\RigidBodyDynamics\RigidContactShader.h" />
     <ClInclude Include="..\..\Src\RigidBodyDynamics\SequentialImpulseSolver.h" />
+    <ClInclude Include="..\..\Src\RigidBodyDynamics\WorldState.h" />
     <ClInclude Include="..\..\Src\RigidBodyDynamics\PhysicsWorld.h" />
     <ClInclude Include="..\..\Src\RigidBodyDynamics\RigidBody.h" />
     <ClInclude Include="..\..\Src\Deformation\Rope.h" />
@@ -563,6 +573,7 @@
     <ClInclude Include="..\..\Src\Continuum\SandMetalKernels.h" />
     <ClInclude Include="..\..\Src\Continuum\SnowDX11Kernels.h" />
     <ClInclude Include="..\..\Src\Continuum\SnowMetalKernels.h" />
+    <ClInclude Include="..\..\Src\Continuum\SnowOrderKernel.h" />
     <ClInclude Include="..\..\Src\Fluid\AerodynamicsMetalKernels.h" />
     <ClInclude Include="..\..\Src\Fluid\AerodynamicsMetalPressure.h" />
     <ClInclude Include="..\..\Src\Solver\LCPMetalKernels.h" />

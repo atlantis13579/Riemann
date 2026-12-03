@@ -96,7 +96,9 @@
     </ClInclude>
     <ClInclude Include="..\..\Src\CollisionPrimitive\DistanceFieldShape.h" />
     <ClInclude Include="..\..\Src\Continuum\SandGPUBackend.h" />
+    <ClCompile Include="..\..\Src\Continuum\PhaseChangeMPM.cpp" />
     <ClCompile Include="..\..\Src\Continuum\SandSimulation.cpp" />
+    <ClInclude Include="..\..\Src\Continuum\PhaseChangeMPM.h" />
     <ClInclude Include="..\..\Src\Continuum\SandSimulation.h" />
     <ClInclude Include="..\..\Src\Continuum\MPMContact.h" />
     <ClInclude Include="..\..\Src\Continuum\MPMMath.h" />
@@ -613,6 +615,9 @@
     <ClInclude Include="..\..\Src\Deformation\Cloth.h">
       <Filter>Deformation</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\Src\Deformation\Tissue.h">
+      <Filter>Deformation</Filter>
+    </ClInclude>
 
     <ClInclude Include="..\..\Src\RigidBodyDynamics\ContinuousCollisionDetection.h">
       <Filter>RigidBodyDynamics</Filter>
@@ -706,7 +711,16 @@
     <ClInclude Include="..\..\Src\RigidBodyDynamics\MotionIntegration.h">
       <Filter>RigidBodyDynamics</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\Src\RigidBodyDynamics\RigidBodyCompute.h">
+      <Filter>RigidBodyDynamics</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Src\RigidBodyDynamics\RigidContactShader.h">
+      <Filter>RigidBodyDynamics</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\Src\RigidBodyDynamics\SequentialImpulseSolver.h">
+      <Filter>RigidBodyDynamics</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Src\RigidBodyDynamics\WorldState.h">
       <Filter>RigidBodyDynamics</Filter>
     </ClInclude>
     <ClInclude Include="..\..\Src\RigidBodyDynamics\PhysicsWorld.h">
@@ -979,6 +993,9 @@
     <ClCompile Include="..\..\Src\Deformation\Cloth.cpp">
       <Filter>Deformation</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\Src\Deformation\Tissue.cpp">
+      <Filter>Deformation</Filter>
+    </ClCompile>
 
     <ClCompile Include="..\..\Src\RigidBodyDynamics\ContinuousCollisionDetection.cpp">
       <Filter>RigidBodyDynamics</Filter>
@@ -1034,6 +1051,9 @@
       <Filter>RigidBodyDynamics</Filter>
     </ClCompile>
     <ClCompile Include="..\..\Src\RigidBodyDynamics\MotionIntegration.cpp">
+      <Filter>RigidBodyDynamics</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\Src\RigidBodyDynamics\RigidBodyCompute.cpp">
       <Filter>RigidBodyDynamics</Filter>
     </ClCompile>
     <ClCompile Include="..\..\Src\RigidBodyDynamics\RigidBody.cpp">
@@ -1099,6 +1119,7 @@
     <ClInclude Include="..\..\Src\Continuum\SandMetalKernels.h" />
     <ClInclude Include="..\..\Src\Continuum\SnowDX11Kernels.h" />
     <ClInclude Include="..\..\Src\Continuum\SnowMetalKernels.h" />
+    <ClInclude Include="..\..\Src\Continuum\SnowOrderKernel.h" />
     <ClInclude Include="..\..\Src\Fluid\AerodynamicsMetalKernels.h" />
     <ClInclude Include="..\..\Src\Fluid\AerodynamicsMetalPressure.h" />
     <ClInclude Include="..\..\Src\Solver\LCPMetalKernels.h" />

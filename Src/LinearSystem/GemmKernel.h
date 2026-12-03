@@ -240,13 +240,25 @@ void SmallKernel(const T* Left, const T* Right, int Depth, int LeftStride, int R
 		const T* B = Right + (size_t)Inner * RightStride;
 		const V B0 = P::Load(B), B1 = Packets == 2 ? P::Load(B + W) : P::Broadcast(T(0));
 		{ const V A = P::Broadcast(Left[Inner]);
-		  C00 = P::AddProduct(A, B0, C00); if (Packets == 2) C01 = P::AddProduct(A, B1, C01); }
+		    C00 = P::AddProduct(A, B0, C00);
+		    if (Packets == 2)
+			C01 = P::AddProduct(A, B1, C01);
+		}
 		{ const V A = P::Broadcast(Left[(size_t)LeftStride + Inner]);
-		  C10 = P::AddProduct(A, B0, C10); if (Packets == 2) C11 = P::AddProduct(A, B1, C11); }
+		    C10 = P::AddProduct(A, B0, C10);
+		    if (Packets == 2)
+			C11 = P::AddProduct(A, B1, C11);
+		}
 		{ const V A = P::Broadcast(Left[(size_t)LeftStride * 2 + Inner]);
-		  C20 = P::AddProduct(A, B0, C20); if (Packets == 2) C21 = P::AddProduct(A, B1, C21); }
+		    C20 = P::AddProduct(A, B0, C20);
+		    if (Packets == 2)
+			C21 = P::AddProduct(A, B1, C21);
+		}
 		{ const V A = P::Broadcast(Left[(size_t)LeftStride * 3 + Inner]);
-		  C30 = P::AddProduct(A, B0, C30); if (Packets == 2) C31 = P::AddProduct(A, B1, C31); }
+		    C30 = P::AddProduct(A, B0, C30);
+		    if (Packets == 2)
+			C31 = P::AddProduct(A, B1, C31);
+		}
 #if defined(_MSC_VER) && defined(__AVX2__) && !defined(__clang__)
 		std::atomic_signal_fence(std::memory_order_acq_rel);
 #endif
@@ -270,13 +282,15 @@ bool TryMultiplySmall(const T* Left, const T* Right, int LeftStride, int RightSt
 {
 	using P = Packet<T>;
 	const int W = P::Width;
-	if (W == 1 || Rows < 4 || Rows > 64 || Columns > 64 || Depth > 64 || Depth <= 0 || Columns % W != 0) return false;
+	if (W == 1 || Rows < 4 || Rows > 64 || Columns > 64 || Depth > 64 || Depth <= 0 || Columns % W != 0)
+	    return false;
 #if !defined(SIMD_INSTRUCTION_SSE)
 	// Keep unmeasured architectures on the established packed path.
 	return false;
 #elif !defined(__AVX2__)
 	// Without AVX2/FMA, packing already wins beyond the tiny scalar fallback.
-	if (Rows > 16 || Columns > 16 || Depth > 32) return false;
+	if (Rows > 16 || Columns > 16 || Depth > 32)
+	    return false;
 #endif
 	int Row = 0;
 	for (; Row + 4 <= Rows; Row += 4)
@@ -360,22 +374,26 @@ void VectorKernel(const T* Left, const T* Right, int Depth, T* Result, int Strid
 		{ const V A0 = P::Broadcast(A[0]); \
 		  C00 = P::AddProduct(A0, B0, C00); \
 		  C01 = P::AddProduct(A0, B1, C01); \
-		  if (Packets == 3) C02 = P::AddProduct(A0, B2, C02); \
+		  if (Packets == 3) \
+          C02 = P::AddProduct(A0, B2, C02); \
 		} \
 		{ const V A1 = P::Broadcast(A[1]); \
 		  C10 = P::AddProduct(A1, B0, C10); \
 		  C11 = P::AddProduct(A1, B1, C11); \
-		  if (Packets == 3) C12 = P::AddProduct(A1, B2, C12); \
+		  if (Packets == 3) \
+          C12 = P::AddProduct(A1, B2, C12); \
 		} \
 		{ const V A2 = P::Broadcast(A[2]); \
 		  C20 = P::AddProduct(A2, B0, C20); \
 		  C21 = P::AddProduct(A2, B1, C21); \
-		  if (Packets == 3) C22 = P::AddProduct(A2, B2, C22); \
+		  if (Packets == 3) \
+          C22 = P::AddProduct(A2, B2, C22); \
 		} \
 		{ const V A3 = P::Broadcast(A[3]); \
 		  C30 = P::AddProduct(A3, B0, C30); \
 		  C31 = P::AddProduct(A3, B1, C31); \
-		  if (Packets == 3) C32 = P::AddProduct(A3, B2, C32); \
+		  if (Packets == 3) \
+          C32 = P::AddProduct(A3, B2, C32); \
 		} \
 	}
 #if defined(_MSC_VER) && defined(__AVX2__) && !defined(__clang__)
@@ -383,9 +401,10 @@ void VectorKernel(const T* Left, const T* Right, int Depth, T* Result, int Strid
 	// accumulator, which otherwise spills the twelve-register output tile.
 	// Each case consumes exactly one K element, including the first partial group.
 	int Chunks = Depth / 8 + (Remainder != 0);
-	if (Depth > 0) switch (Remainder)
-	{
-	case 0: do {
+	if (Depth > 0)
+	    switch (Remainder)
+	    {
+	    case 0: do {
 		RIEMANN_GEMM_STEP(0);
 	case 7: RIEMANN_GEMM_STEP(1);
 	case 6: RIEMANN_GEMM_STEP(2);
@@ -413,16 +432,20 @@ void VectorKernel(const T* Left, const T* Right, int Depth, T* Result, int Strid
 #undef RIEMANN_GEMM_RIGHT
 	P::Store(Result + (size_t)0 * Stride + 0 * W, C00);
 	P::Store(Result + (size_t)0 * Stride + 1 * W, C01);
-	if (Packets == 3) P::Store(Result + (size_t)0 * Stride + 2 * W, C02);
+	if (Packets == 3)
+	    P::Store(Result + (size_t)0 * Stride + 2 * W, C02);
 	P::Store(Result + (size_t)1 * Stride + 0 * W, C10);
 	P::Store(Result + (size_t)1 * Stride + 1 * W, C11);
-	if (Packets == 3) P::Store(Result + (size_t)1 * Stride + 2 * W, C12);
+	if (Packets == 3)
+	    P::Store(Result + (size_t)1 * Stride + 2 * W, C12);
 	P::Store(Result + (size_t)2 * Stride + 0 * W, C20);
 	P::Store(Result + (size_t)2 * Stride + 1 * W, C21);
-	if (Packets == 3) P::Store(Result + (size_t)2 * Stride + 2 * W, C22);
+	if (Packets == 3)
+	    P::Store(Result + (size_t)2 * Stride + 2 * W, C22);
 	P::Store(Result + (size_t)3 * Stride + 0 * W, C30);
 	P::Store(Result + (size_t)3 * Stride + 1 * W, C31);
-	if (Packets == 3) P::Store(Result + (size_t)3 * Stride + 2 * W, C32);
+	if (Packets == 3)
+	    P::Store(Result + (size_t)3 * Stride + 2 * W, C32);
 }
 
 template<typename T, bool Vectorize, bool Prefetch>
@@ -445,12 +468,15 @@ void MultiplyPanel(const T* Left, const T* Right, int Rows, int Columns, int Dep
 				if (Prefetch)
 				{
 					PrefetchRead(A);
-					for (int Lane = 0; Lane < MR; ++Lane) PrefetchRead(C + (size_t)Lane * Stride);
+					for (int Lane = 0; Lane < MR; ++Lane)
+					    PrefetchRead(C + (size_t)Lane * Stride);
 					if (ColumnFirst)
 					{
-						if (Row + MR < Rows) PrefetchRead(A + (size_t)MR * Depth);
+					    if (Row + MR < Rows)
+						PrefetchRead(A + (size_t)MR * Depth);
 					}
-					else if (Column + NR < Columns) PrefetchRead(B + (size_t)NR * Depth);
+					else if (Column + NR < Columns)
+					    PrefetchRead(B + (size_t)NR * Depth);
 				}
 				VectorKernel<T>(A, B, Depth, C, Stride);
 			}
@@ -465,7 +491,8 @@ void MultiplyPanel(const T* Left, const T* Right, int Rows, int Columns, int Dep
 				for (int Lane = 0; Lane < TileRows; ++Lane)
 					std::copy(Tail + Lane * NR, Tail + Lane * NR + TileColumns, C + (size_t)Lane * Stride);
 			}
-			else ScalarKernel(A, B, Depth, TileRows, TileColumns, C, Stride);
+			else
+				ScalarKernel(A, B, Depth, TileRows, TileColumns, C, Stride);
 		}
 }
 
@@ -479,14 +506,36 @@ void MultiplyBlocked(const T* Left, const T* Right, int LeftStride, int RightStr
 	Blocks.Depth = (std::max)(1, (std::min)(Depth, Blocks.Depth));
 	PackedBuffer<T> PackedLeft(((size_t)Blocks.Rows + MR - 1) / MR * MR * Blocks.Depth);
 	PackedBuffer<T> PackedRight(((size_t)Blocks.Columns + NR - 1) / NR * NR * Blocks.Depth);
-	auto PackA = [&](int Row, int Inner, int Count, int K) {
-		PackLeft(Left + (size_t)Row * LeftStride + Inner, LeftStride, Count, K, PackedLeft.Get());
-		if (Statistics) { Statistics->LeftElements += (uint64_t)Count * K; ++Statistics->LeftPacks; }
+	struct PanelPackers
+	{
+		const T*& Left;
+		const T*& Right;
+		int& LeftStride;
+		int& RightStride;
+		PackedBuffer<T>& PackedLeft;
+		PackedBuffer<T>& PackedRight;
+		PackingStatistics*& Statistics;
+
+		void PackA(int Row, int Inner, int Count, int K) const
+		{
+			PackLeft(Left + (size_t)Row * LeftStride + Inner, LeftStride, Count, K, PackedLeft.Get());
+			if (Statistics)
+			{
+				Statistics->LeftElements += (uint64_t)Count * K;
+				++Statistics->LeftPacks;
+			}
+		}
+		void PackB(int Column, int Inner, int Count, int K) const
+		{
+			PackRight(Right + (size_t)Inner * RightStride + Column, RightStride, K, Count, PackedRight.Get());
+			if (Statistics)
+			{
+				Statistics->RightElements += (uint64_t)Count * K;
+				++Statistics->RightPacks;
+			}
+		}
 	};
-	auto PackB = [&](int Column, int Inner, int Count, int K) {
-		PackRight(Right + (size_t)Inner * RightStride + Column, RightStride, K, Count, PackedRight.Get());
-		if (Statistics) { Statistics->RightElements += (uint64_t)Count * K; ++Statistics->RightPacks; }
-	};
+	const PanelPackers Packers{Left, Right, LeftStride, RightStride, PackedLeft, PackedRight, Statistics};
 	const uint64_t RowBlocks = ((uint64_t)Rows + Blocks.Rows - 1) / Blocks.Rows;
 	const uint64_t ColumnBlocks = ((uint64_t)Columns + Blocks.Columns - 1) / Blocks.Columns;
 	// Choose the panel reuse order with fewer packed input elements. This matters
@@ -501,11 +550,11 @@ void MultiplyBlocked(const T* Left, const T* Right, int LeftStride, int RightStr
 			for (int Inner = 0, K; Inner < Depth; Inner += K)
 			{
 				K = (std::min)(Blocks.Depth, Depth - Inner);
-				PackA(Row, Inner, M, K);
+				Packers.PackA(Row, Inner, M, K);
 				for (int Column = 0, N; Column < Columns; Column += N)
 				{
 					N = (std::min)(Blocks.Columns, Columns - Column);
-					PackB(Column, Inner, N, K);
+					Packers.PackB(Column, Inner, N, K);
 					MultiplyPanel<T, Vectorize, Prefetch>(PackedLeft.Get(), PackedRight.Get(), M, N, K,
 						Result + (size_t)Row * RightStride + Column, RightStride);
 				}
@@ -520,11 +569,11 @@ void MultiplyBlocked(const T* Left, const T* Right, int LeftStride, int RightStr
 			for (int Inner = 0, K; Inner < Depth; Inner += K)
 			{
 				K = (std::min)(Blocks.Depth, Depth - Inner);
-				PackB(Column, Inner, N, K);
+				Packers.PackB(Column, Inner, N, K);
 				for (int Row = 0, M; Row < Rows; Row += M)
 				{
 					M = (std::min)(Blocks.Rows, Rows - Row);
-					PackA(Row, Inner, M, K);
+					Packers.PackA(Row, Inner, M, K);
 					MultiplyPanel<T, Vectorize, Prefetch>(PackedLeft.Get(), PackedRight.Get(), M, N, K,
 						Result + (size_t)Row * RightStride + Column, RightStride);
 				}
@@ -538,15 +587,19 @@ void MultiplyPacked(const T* Left, const T* Right, int LeftStride, int RightStri
 	int Rows, int Columns, int Depth, T* Result, const Blocking* Override = nullptr,
 	bool Vectorize = true, bool Prefetch = true, PackingStatistics* Statistics = nullptr)
 {
-	if (Rows <= 0 || Columns <= 0 || Depth <= 0) return;
-	const Blocking Blocks = Override ? *Override
-		: SelectBlocking<T>(Rows, Depth, Columns, KernelShape<T>::Rows, KernelShape<T>::Columns);
-	if (Vectorize)
-	{
-		if (Prefetch) MultiplyBlocked<T, true, true>(Left, Right, LeftStride, RightStride, Rows, Columns, Depth, Result, Blocks, Statistics);
-		else MultiplyBlocked<T, true, false>(Left, Right, LeftStride, RightStride, Rows, Columns, Depth, Result, Blocks, Statistics);
-	}
-	else MultiplyBlocked<T, false, false>(Left, Right, LeftStride, RightStride, Rows, Columns, Depth, Result, Blocks, Statistics);
+    if (Rows <= 0 || Columns <= 0 || Depth <= 0)
+	return;
+    const Blocking Blocks = Override ? *Override
+				     : SelectBlocking<T>(Rows, Depth, Columns, KernelShape<T>::Rows, KernelShape<T>::Columns);
+    if (Vectorize)
+    {
+	if (Prefetch)
+	    MultiplyBlocked<T, true, true>(Left, Right, LeftStride, RightStride, Rows, Columns, Depth, Result, Blocks, Statistics);
+	else
+	    MultiplyBlocked<T, true, false>(Left, Right, LeftStride, RightStride, Rows, Columns, Depth, Result, Blocks, Statistics);
+    }
+	else
+		MultiplyBlocked<T, false, false>(Left, Right, LeftStride, RightStride, Rows, Columns, Depth, Result, Blocks, Statistics);
 }
 
 }

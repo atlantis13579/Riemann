@@ -24,20 +24,23 @@ namespace Riemann
 
 			bool AddMesh(const RenderMeshDesc& mesh) override
 			{
-				if (mesh.Id.empty() || mesh.Vertices.empty() != mesh.Indices.empty()) return false;
-				if ((mesh.Topology == RenderPrimitiveTopology::Triangles && mesh.Indices.size() % 3 != 0)
-					|| (mesh.Topology == RenderPrimitiveTopology::Lines && mesh.Indices.size() % 2 != 0))
-				{
-					return false;
-				}
+			    if (mesh.Id.empty() || mesh.Vertices.empty() != mesh.Indices.empty())
+				return false;
+			    if ((mesh.Topology == RenderPrimitiveTopology::Triangles && mesh.Indices.size() % 3 != 0) || (mesh.Topology == RenderPrimitiveTopology::Lines && mesh.Indices.size() % 2 != 0))
+			    {
+				return false;
+			    }
 				for (uint32_t index : mesh.Indices)
 				{
-					if (index >= mesh.Vertices.size()) return false;
+				    if (index >= mesh.Vertices.size())
+					return false;
 				}
-				if (mesh.WireframeIndices.size() % 2 != 0) return false;
+				if (mesh.WireframeIndices.size() % 2 != 0)
+				    return false;
 				for (uint32_t index : mesh.WireframeIndices)
 				{
-					if (index >= mesh.Vertices.size()) return false;
+				    if (index >= mesh.Vertices.size())
+					return false;
 				}
 				m_Meshes[mesh.Id] = mesh;
 				return true;
@@ -68,7 +71,8 @@ namespace Riemann
 					return false;
 				}
 
-				if ((size_t)vertexCount != it->second.Vertices.size()) return false;
+				if ((size_t)vertexCount != it->second.Vertices.size())
+				    return false;
 				it->second.Vertices.assign(vertices, vertices + vertexCount);
 				return true;
 			}
@@ -83,7 +87,8 @@ namespace Riemann
 					return false;
 				}
 				auto it = m_Meshes.find(id);
-				if (it == m_Meshes.end()) return false;
+				if (it == m_Meshes.end())
+				    return false;
 				if ((it->second.Topology == RenderPrimitiveTopology::Triangles && indexCount % 3 != 0)
 					|| (it->second.Topology == RenderPrimitiveTopology::Lines && indexCount % 2 != 0))
 				{
@@ -91,7 +96,8 @@ namespace Riemann
 				}
 				for (int index = 0; index < indexCount; ++index)
 				{
-					if (indices[index] >= (uint32_t)vertexCount) return false;
+				    if (indices[index] >= (uint32_t)vertexCount)
+					return false;
 				}
 				it->second.WireframeIndices.clear();
 				if (vertexCount == 0)

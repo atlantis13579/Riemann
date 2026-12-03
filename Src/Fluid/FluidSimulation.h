@@ -11,6 +11,8 @@
 namespace Riemann
 {
 
+	class PhysicsStateRecorder;
+
 	struct FluidSimulationSettings
 	{
 		FluidSimulationSettings();
@@ -57,6 +59,7 @@ namespace Riemann
 		explicit FluidSimulation(const FluidSimulationSettings& Settings);
 
 		bool Initialize(const FluidSimulationSettings& Settings);
+		void CaptureState(PhysicsStateRecorder& state);
 		void Reset();
 		bool SetMethod(FluidSimulationMethod Method, bool PreserveState = true);
 		void Step(float DeltaTime);

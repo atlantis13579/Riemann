@@ -36,12 +36,14 @@ inline void CacheCPUID(unsigned int Leaf, unsigned int Subleaf, unsigned int* Va
 #if defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))
 	int Registers[4];
 	__cpuidex(Registers, (int)Leaf, (int)Subleaf);
-	for (int Index = 0; Index < 4; ++Index) Values[Index] = (unsigned int)Registers[Index];
+	for (int Index = 0; Index < 4; ++Index)
+	    Values[Index] = (unsigned int)Registers[Index];
 #elif defined(__i386__) || defined(__x86_64__)
 	__cpuid_count(Leaf, Subleaf, Values[0], Values[1], Values[2], Values[3]);
 #else
 	(void)Leaf; (void)Subleaf;
-	for (int Index = 0; Index < 4; ++Index) Values[Index] = 0;
+	for (int Index = 0; Index < 4; ++Index)
+	    Values[Index] = 0;
 #endif
 }
 
@@ -56,34 +58,47 @@ inline CacheSizes QueryCacheSizes()
 	if (Registers[0] >= 0x8000001du)
 	{
 		CacheCPUID(0x8000001du, 0, Registers);
-		if ((Registers[0] & 31) != 0) Leaf = 0x8000001du;
+		if ((Registers[0] & 31) != 0)
+		    Leaf = 0x8000001du;
 	}
 	for (unsigned int Index = 0; Leaf && Index < 32; ++Index)
 	{
 		CacheCPUID(Leaf, Index, Registers);
 		const unsigned int Type = Registers[0] & 31;
-		if (!Type) break;
-		if (Type != 1 && Type != 3) continue;
+		if (!Type)
+		    break;
+		if (Type != 1 && Type != 3)
+		    continue;
 		const unsigned int Level = (Registers[0] >> 5) & 7;
 		const size_t Line = (Registers[1] & 4095) + 1;
 		const uint64_t Bytes = uint64_t(Line) * (((Registers[1] >> 12) & 1023) + 1)
 			* ((Registers[1] >> 22) + 1) * (uint64_t(Registers[2]) + 1);
 		const size_t Capacity = (size_t)(std::min)(Bytes, uint64_t(64 * 1024 * 1024));
-		if (Level == 1) { Result.L1 = Capacity; Result.Line = Line; }
-		else if (Level == 2) Result.L2 = Capacity;
-		else if (Level == 3) Result.LastLevelShare = Capacity / (((Registers[0] >> 14) & 4095) + 1);
+		if (Level == 1)
+		{
+		    Result.L1 = Capacity;
+		    Result.Line = Line;
+		}
+		else if (Level == 2)
+		    Result.L2 = Capacity;
+		else if (Level == 3)
+		    Result.LastLevelShare = Capacity / (((Registers[0] >> 14) & 4095) + 1);
 	}
 #elif defined(__APPLE__)
 	size_t Bytes = sizeof(size_t), Value = 0;
-	if (sysctlbyname("hw.l1dcachesize", &Value, &Bytes, nullptr, 0) == 0 && Value) Result.L1 = Value;
+	if (sysctlbyname("hw.l1dcachesize", &Value, &Bytes, nullptr, 0) == 0 && Value)
+	    Result.L1 = Value;
 	Bytes = sizeof(size_t);
-	if (sysctlbyname("hw.l2cachesize", &Value, &Bytes, nullptr, 0) == 0 && Value) Result.L2 = Value;
+	if (sysctlbyname("hw.l2cachesize", &Value, &Bytes, nullptr, 0) == 0 && Value)
+	    Result.L2 = Value;
 #elif defined(__linux__) && defined(_SC_LEVEL1_DCACHE_SIZE)
 	const long L1 = sysconf(_SC_LEVEL1_DCACHE_SIZE);
-	if (L1 > 0) Result.L1 = (size_t)L1;
+	if (L1 > 0)
+	    Result.L1 = (size_t)L1;
 #if defined(_SC_LEVEL2_CACHE_SIZE)
 	const long L2 = sysconf(_SC_LEVEL2_CACHE_SIZE);
-	if (L2 > 0) Result.L2 = (size_t)L2;
+	if (L2 > 0)
+	    Result.L2 = (size_t)L2;
 #endif
 #endif
 	return Result;
@@ -104,7 +119,8 @@ struct Blocking
 inline int BalancedBlock(int Size, size_t Capacity, int Alignment)
 {
 	Capacity = (std::max)(Capacity / Alignment * Alignment, (size_t)Alignment);
-	if ((size_t)Size <= Capacity) return Size;
+	if ((size_t)Size <= Capacity)
+	    return Size;
 	const size_t Blocks = ((size_t)Size + Capacity - 1) / Capacity;
 	return (int)((((size_t)Size + Blocks - 1) / Blocks + Alignment - 1) / Alignment * Alignment);
 }

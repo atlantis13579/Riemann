@@ -737,7 +737,8 @@ static void TestRecursiveFractureGeometry()
 				rotation.FromRotationAxis(Vector3(0.35f, 1.0f, 0.2f).Unit(), 0.4f);
 				for (int vertexID = 0; vertexID < source.GetVertexCount(); ++vertexID)
 				{
-					if (source.IsVertexFast(vertexID)) source.SetVertex(vertexID, rotation * source.GetVertex(vertexID));
+				    if (source.IsVertexFast(vertexID))
+					source.SetVertex(vertexID, rotation * source.GetVertex(vertexID));
 				}
 				source.BuildBounds();
 			}
@@ -1608,7 +1609,16 @@ namespace
 {
 	template<class F> void Reject(F Function)
 	{
-		bool Rejected = false; try { Function(); } catch (const std::exception&) { Rejected = true; } EXPECT(Rejected);
+	    bool Rejected = false;
+	    try
+	    {
+		Function();
+	    }
+	    catch (const std::exception &)
+	    {
+		Rejected = true;
+	    }
+	    EXPECT(Rejected);
 	}
 	void Author(DestructionSet& Set, bool Reverse = false)
 	{
@@ -1619,16 +1629,26 @@ namespace
 		{
 			const Vector3 Center(I * 1.1f,0,0); Set.AddChunk(Box3(Center-Vector3(0.5f),Center+Vector3(0.5f)),(float)(I+2),false,"chunk_"+std::to_string(I));
 		}
-		if (Reverse) { Set.AddBond(1,2,DestructionBondType::Connect,3,12); Set.AddBond(0,1,DestructionBondType::Connect,2,11); }
-		else { Set.AddBond(0,1,DestructionBondType::Connect,2,11); Set.AddBond(1,2,DestructionBondType::Connect,3,12); }
+		if (Reverse)
+		{
+		    Set.AddBond(1, 2, DestructionBondType::Connect, 3, 12);
+		    Set.AddBond(0, 1, DestructionBondType::Connect, 2, 11);
+		}
+		else
+		{
+		    Set.AddBond(0, 1, DestructionBondType::Connect, 2, 11);
+		    Set.AddBond(1, 2, DestructionBondType::Connect, 3, 12);
+		}
 		Set.GetGraph()[0].IsSupport = true; Set.GetGraph()[0].SupportGroupID = 7; Set.RebuildClustersFromGraph();
 	}
 	void BoxMesh(DynamicMesh& Mesh)
 	{
-		for (const auto& P : {Vector3(-1,-1,-1),Vector3(1,-1,-1),Vector3(1,1,-1),Vector3(-1,1,-1),
-			Vector3(-1,-1,1),Vector3(1,-1,1),Vector3(1,1,1),Vector3(-1,1,1)}) Mesh.AppendVertex(P);
-		for (const auto& T : {Index3(0,2,1),Index3(0,3,2),Index3(4,5,6),Index3(4,6,7),Index3(0,4,7),Index3(0,7,3),
-			Index3(1,2,6),Index3(1,6,5),Index3(0,1,5),Index3(0,5,4),Index3(3,7,6),Index3(3,6,2)}) EXPECT(Mesh.AppendTriangle(T.a,T.b,T.c) >= 0);
+		for (const Vector3& P : {Vector3(-1,-1,-1),Vector3(1,-1,-1),Vector3(1,1,-1),Vector3(-1,1,-1),
+			Vector3(-1,-1,1),Vector3(1,-1,1),Vector3(1,1,1),Vector3(-1,1,1)})
+			Mesh.AppendVertex(P);
+		for (const Index3& T : {Index3(0,2,1),Index3(0,3,2),Index3(4,5,6),Index3(4,6,7),Index3(0,4,7),Index3(0,7,3),
+			Index3(1,2,6),Index3(1,6,5),Index3(0,1,5),Index3(0,5,4),Index3(3,7,6),Index3(3,6,2)})
+			EXPECT(Mesh.AppendTriangle(T.a,T.b,T.c) >= 0);
 		Mesh.BuildBounds();
 	}
 	void HullVisibility()
@@ -1636,30 +1656,36 @@ namespace
 		for (float Scale : {0.001f,1.0f,1000.0f})
 		{
 			const Vector3 Offset = Vector3(17,-9,4) * Scale; Vector3 Corners[8]; Box3::GetVertices(Vector3(-Scale),Vector3(Scale),Corners);
-			std::vector<Vector3> Points; for (const auto& P : Corners) Points.push_back(P+Offset);
+			std::vector<Vector3> Points;
+			for (const Vector3 &P : Corners)
+			    Points.push_back(P + Offset);
 			ConvexHull3Options Options; Options.DistanceTolerance = Scale * 1e-4f;
 			// The point is strongly outside Y but only shallowly outside X. Both
 			// visible patches must leave the hull, even below the acceptance band.
 			Points.push_back(Offset+Vector3(Scale+Options.DistanceTolerance/2,Scale+Options.DistanceTolerance*2,Scale/2));
 			ConvexHull3d Hull; EXPECT(BuildConvexHull3(Points,Hull,Options));
 			std::map<std::pair<int,int>,std::pair<int,int>> Edges;
-			for (const auto& F : Hull.faces)
+			for (const Riemann::HullFace3d& F : Hull.faces)
 			{
-				for (const auto& P : Points) EXPECT(F.norm.Dot(P)+F.w <= Options.DistanceTolerance*5);
-				for (size_t I = 0; I < F.verts.size(); ++I)
-				{
-					const int A = F.verts[I], B = F.verts[(I+1)%F.verts.size()]; auto& E = Edges[{std::min(A,B),std::max(A,B)}];
-					++E.first; E.second += A < B ? 1 : -1;
-				}
+			    for (const Vector3 &P : Points)
+				EXPECT(F.norm.Dot(P) + F.w <= Options.DistanceTolerance * 5);
+			    for (size_t I = 0; I < F.verts.size(); ++I)
+			    {
+				const int A = F.verts[I], B = F.verts[(I + 1) % F.verts.size()];
+				std::pair<int, int> &E = Edges[{std::min(A, B), std::max(A, B)}];
+				++E.first;
+				E.second += A < B ? 1 : -1;
+			    }
 			}
-			for (const auto& E : Edges) EXPECT(E.second.first == 2 && E.second.second == 0);
+			for (const std::pair<const std::pair<int, int>, std::pair<int, int>> &E : Edges)
+			    EXPECT(E.second.first == 2 && E.second.second == 0);
 			EXPECT((int)Hull.verts.size()-(int)Edges.size()+(int)Hull.faces.size() == 2);
 		}
 	}
 	void SnapshotsAndInstances()
 	{
 		DestructionSet Source, Reordered; Author(Source); Author(Reordered,true);
-		const auto Asset = DestructionAsset::Capture(Source), Copy = Asset;
+		const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Source), Copy = Asset;
 		EXPECT(&Copy.GetChunks() == &Asset.GetChunks()); EXPECT(Asset.GetChunks().size() == 3 && Asset.GetStats().BondCount == 2);
 		EXPECT_NEAR(Asset.GetStats().TotalMass,9,1e-12); EXPECT_NEAR(Asset.GetStats().TotalVolume,3,1e-12);
 		EXPECT(Asset.GetStats().Fingerprint == DestructionAsset::Capture(Reordered).GetStats().Fingerprint);
@@ -1672,32 +1698,33 @@ namespace
 		EXPECT(A.GetGraph()[0].IsSupport && B.GetGraph()[0].SupportGroupID == 7);
 		for (int I = 0; I < 3; ++I)
 		{
-			const auto* CA = A.FindClusterContaining(I); const auto* CB = B.FindClusterContaining(I); EXPECT(CA && CB);
+			const Riemann::DestructionCluster* CA = A.FindClusterContaining(I); const Riemann::DestructionCluster* CB = B.FindClusterContaining(I); EXPECT(CA && CB);
 			Transform Actual; EXPECT(CB->GetWorldTransform(I,Actual));
 			EXPECT_NEAR((Actual.pos-Pose.LocalToWorld(Asset.GetChunks()[I].Centroid)).Length(),0,2e-5);
-			const auto& HA = *A.GetChunks()[I].CollisionConvex; const auto& HB = *B.GetChunks()[I].CollisionConvex;
+			const Riemann::ConvexMesh& HA = *A.GetChunks()[I].CollisionConvex; const Riemann::ConvexMesh& HB = *B.GetChunks()[I].CollisionConvex;
 			EXPECT(&HA != &HB && HA.Vertices != HB.Vertices);
 			for (uint16_t J = 0; J < HA.NumVertices; ++J)
 				EXPECT_NEAR((Actual.LocalToWorld(HB.Vertices[J])-Pose.LocalToWorld(HA.Vertices[J]+Asset.GetChunks()[I].Centroid)).Length(),0,2e-5);
-			auto* Geometry = CB->GetGeometryByChunkIndex(I); EXPECT(Geometry && Geometry->GetFilterData().v0 == 3);
+			Riemann::Geometry* Geometry = CB->GetGeometryByChunkIndex(I); EXPECT(Geometry && Geometry->GetFilterData().v0 == 3);
 			EXPECT_NEAR(Geometry->GetContactOffset(),0.02f,0); EXPECT_NEAR(Geometry->GetRestOffset(),-0.005f,0);
 		}
-		const auto Original = A.GetChunks()[0].CollisionConvex->Vertices[0]; A.GetChunks()[0].CollisionConvex->Vertices[0].x += 0.1f;
+		const Vector3 Original = A.GetChunks()[0].CollisionConvex->Vertices[0]; A.GetChunks()[0].CollisionConvex->Vertices[0].x += 0.1f;
 		DestructionSet C; C.InitializeAsset(Asset); EXPECT(C.GetChunks()[0].CollisionConvex->Vertices[0] == Original);
 		Reject([&] { A.AddChunk(Box3::Unit()); }); Reject([&] { A.InitializeAsset(Asset); });
 		A.DoFractures({{11}}); EXPECT(!A.GetGraph().HasBond(0,1) && B.GetGraph().HasBond(0,1)); EXPECT(A.GetClusters().size() == 2 && B.GetClusters().size() == 1);
-		for (int Frame = 0; Frame < 10; ++Frame) World.Simulate(1.0f/60);
+		for (int Frame = 0; Frame < 10; ++Frame)
+		    World.Simulate(1.0f / 60);
 		World.Reset(); EXPECT(!A.GetPhysicsWorld() && !B.GetPhysicsWorld()); EXPECT(A.GetAuthoredAsset() && B.GetAuthoredAsset());
 		World.AddDestructionSet(&B); EXPECT(B.GetClusters().size() == 1); EXPECT(B.GetClusters()[0]->GetRigidBody());
 	}
 	void StressAuthoring()
 	{
 		DestructionSet Source; Author(Source); StrainSolverSettings Settings; Settings.Hardness = 1e8f; Source.EnableStressSolver(Settings);
-		auto* Original = Source.GetStressSolver(); EXPECT(Original->SetNodeInertia(1,Matrix3(1,2,3)));
+		Riemann::StrainSolver* Original = Source.GetStressSolver(); EXPECT(Original->SetNodeInertia(1,Matrix3(1,2,3)));
 		EXPECT(Original->SetBondGeometry(11,Vector3(0.6f,0.1f,0),Vector3::UnitX(),0.25f)); EXPECT(Original->SetBondHealth(11,0.7f)); EXPECT(Original->RemoveBond(12));
-		const auto Asset = DestructionAsset::Capture(Source); Quaternion Q; Q.FromRotationAxis(Vector3::UnitY(),0.6f); const Transform Pose(Vector3(3,2,1),Q);
-		DestructionSet Placed; Placed.InitializeAsset(Asset,Pose); auto* Solver = Placed.GetStressSolver(); EXPECT(Solver && Solver->GetSettings().Hardness == Settings.Hardness);
-		EXPECT(Solver->GetBondInfo(12) == nullptr && Placed.GetGraph().HasBond(1,2)); const auto* Bond = Solver->GetBondInfo(11); EXPECT(Bond);
+		const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Source); Quaternion Q; Q.FromRotationAxis(Vector3::UnitY(),0.6f); const Transform Pose(Vector3(3,2,1),Q);
+		DestructionSet Placed; Placed.InitializeAsset(Asset,Pose); Riemann::StrainSolver* Solver = Placed.GetStressSolver(); EXPECT(Solver && Solver->GetSettings().Hardness == Settings.Hardness);
+		EXPECT(Solver->GetBondInfo(12) == nullptr && Placed.GetGraph().HasBond(1,2)); const Riemann::StrainBondInfo* Bond = Solver->GetBondInfo(11); EXPECT(Bond);
 		EXPECT_NEAR(Bond->Health,0.7f,0); EXPECT_NEAR(Bond->Area,0.25f,0);
 		EXPECT_NEAR((Bond->Centroid-Pose.LocalToWorld(Vector3(0.6f,0.1f,0))).Length(),0,1e-6);
 		EXPECT_NEAR((Bond->Normal-Q*Vector3::UnitX()).Length(),0,1e-6);
@@ -1711,17 +1738,22 @@ namespace
 		Settings.MaxChunkCount = 8; Settings.CutRetryCount = 8; Settings.MinChunkVolume = 0.001f;
 		DestructionFractureLevel Level; Level.MinPieceCount = Level.MaxPieceCount = 2; Settings.Levels = {Level,Level};
 		EXPECT(Source.BuildHierarchicalFracture(Mesh,Settings,12));
-		const auto Asset = DestructionAsset::Capture(Source); EXPECT(Asset.GetStats().HierarchyNodes == Source.GetHierarchy().size());
+		const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Source); EXPECT(Asset.GetStats().HierarchyNodes == Source.GetHierarchy().size());
 		DestructionSet Instance; Instance.InitializeAsset(Asset); EXPECT(Instance.GetHierarchyRoot() == Source.GetHierarchyRoot());
 		EXPECT(Instance.GetHierarchy().size() == Source.GetHierarchy().size());
-		for (const auto& Node : Instance.GetGraph().GetBondLists()) if (!Node.Bonds.empty()) { Instance.DoFractures({{Node.Bonds[0].bond_index}}); break; }
+		for (const Riemann::DestructionBondList &Node : Instance.GetGraph().GetBondLists())
+		    if (!Node.Bonds.empty())
+		    {
+			Instance.DoFractures({{Node.Bonds[0].bond_index}});
+			break;
+		    }
 		EXPECT(Source.GetGraph().GetBrokenBonds().empty());
 		EXPECT(Asset.GetStats().Fingerprint == DestructionAsset::Capture(Source).GetStats().Fingerprint);
 	}
 	void Validation()
 	{
 		DestructionAsset Empty; Reject([&] { Empty.GetChunks(); }); DestructionSet Source; Reject([&] { DestructionAsset::Capture(Source); }); Author(Source);
-		const auto Asset = DestructionAsset::Capture(Source); DestructionSet Target;
+		const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Source); DestructionSet Target;
 		Transform Bad(Vector3(1e20f)); Reject([&] { Target.InitializeAsset(Asset,Bad); }); EXPECT(Target.GetChunks().empty() && Target.GetGraph().Empty());
 		Bad = Transform::Identity(); Bad.quat.x = 2; Reject([&] { Target.InitializeAsset(Asset,Bad); });
 		Source.GetChunks()[0].Mass = std::numeric_limits<float>::quiet_NaN(); Reject([&] { DestructionAsset::Capture(Source); }); Source.GetChunks()[0].Mass = 2;
@@ -1734,7 +1766,11 @@ namespace
 void TestDestructionAsset()
 {
 	try { HullVisibility(); SnapshotsAndInstances(); StressAuthoring(); HierarchicalAuthoring(); Validation();  }
-	catch (const std::exception& Error) { printf("Destruction asset test exception: %s\n",Error.what()); EXPECT(false); }
+	catch (const std::exception &Error)
+	{
+	    printf("Destruction asset test exception: %s\n", Error.what());
+	    EXPECT(false);
+	}
 }
 }
 
@@ -1746,33 +1782,50 @@ using namespace Riemann;
 namespace
 {
 	template<class F> void Reject(F Function)
-	{ bool Caught = false; try { Function(); } catch (const std::exception&) { Caught = true; } EXPECT(Caught); }
+	{
+	    bool Caught = false;
+	    try
+	    {
+		Function();
+	    }
+	    catch (const std::exception &)
+	    {
+		Caught = true;
+	    }
+	    EXPECT(Caught);
+	}
 	void Author(DestructionSet& Set, int Count = 3, bool Support = false, float Strength = 1)
 	{
 		Set.GetDestructionConstants().MinClusterVolume = 0;
 		for (int I = 0; I < Count; ++I)
 		{
 			const Vector3 Center((float)I,0,0); Set.AddChunk(Box3(Center-Vector3(0.5f),Center+Vector3(0.5f)),(float)(I+1),Support && I == 0);
-			if (I) EXPECT(Set.AddBond(I-1,I,DestructionBondType::Connect,Strength,10+I));
+			if (I)
+			    EXPECT(Set.AddBond(I - 1, I, DestructionBondType::Connect, Strength, 10 + I));
 		}
 		Set.RebuildClustersFromGraph();
 	}
 	void Enable(DestructionSet& Set)
 	{ DestructionEventSettings S; S.Enabled = true; Set.ConfigureEvents(S); }
 	const DestructionEvent* Find(const std::vector<DestructionEvent>& Events, DestructionEventKind Kind)
-	{ for (const auto& E : Events) if (E.Kind == Kind) return &E; return nullptr; }
+	{
+	    for (const Riemann::DestructionEvent &E : Events)
+		if (E.Kind == Kind)
+		    return &E;
+	    return nullptr;
+	}
 	void IdentityAndKinematics()
 	{
-		DestructionSet Source; Author(Source); const auto Asset = DestructionAsset::Capture(Source);
+		DestructionSet Source; Author(Source); const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Source);
 		PhysicsWorld World{PhysicsWorldParam()}; DestructionSet Set(World); Set.InitializeAsset(Asset); Enable(Set);
-		const auto Id = Set.GetInstanceId(), Generation = Set.GetGeneration();
-		auto* Cluster = Set.FindClusterContaining(0); const auto ClusterId = Cluster->GetID(); auto* Body = Cluster->GetRigidBody();
+		const uint64_t Id = Set.GetInstanceId(), Generation = Set.GetGeneration();
+		Riemann::DestructionCluster* Cluster = Set.FindClusterContaining(0); const uint32_t ClusterId = Cluster->GetID(); Riemann::RigidBodyDynamic* Body = Cluster->GetRigidBody();
 		Body->X = Vector3(5,3,-2); Body->Q.FromRotationAxis(Vector3(1,2,3).Unit(),0.7f);
 		Body->SetLinearVelocity(Vector3(1,2,3)); Body->SetAngularVelocity(Vector3(0.1f,0.2f,0.3f));
 		Transform Pose; EXPECT(Cluster->GetWorldTransform(0,Pose)); const Vector3 ExpectedV = Body->V + Body->W.Cross(Pose.pos-Body->X);
 		const Vector3 ExpectedPoint = Pose.LocalToWorld(Set.GetGraph().FindBond(0,1)->frame.Origin-Set.GetChunks()[0].Centroid);
-		Set.DoFractures({{11,11,-1,999}}); auto Events = Set.TakeEvents(); EXPECT(Events.size() == 2);
-		const auto* Broken = Find(Events,DestructionEventKind::BondBroken); const auto* Changed = Find(Events,DestructionEventKind::ClusterChanged);
+		Set.DoFractures({{11,11,-1,999}}); std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents(); EXPECT(Events.size() == 2);
+		const Riemann::DestructionEvent* Broken = Find(Events,DestructionEventKind::BondBroken); const Riemann::DestructionEvent* Changed = Find(Events,DestructionEventKind::ClusterChanged);
 		EXPECT(Broken && Changed);
 		if (Broken)
 		{
@@ -1782,7 +1835,7 @@ namespace
 			EXPECT_NEAR((Broken->Position-ExpectedPoint).Length(),0,1e-5);
 			if (!Broken->Chunks.empty())
 			{
-				const auto& C = Broken->Chunks[0]; EXPECT(C.ChunkIndex == 0 && C.ClusterId == ClusterId && C.HasRigidBody);
+				const Riemann::DestructionEventChunk& C = Broken->Chunks[0]; EXPECT(C.ChunkIndex == 0 && C.ClusterId == ClusterId && C.HasRigidBody);
 				EXPECT_NEAR((C.Pose.pos-Pose.pos).Length(),0,1e-5); EXPECT_NEAR((C.LinearVelocity-ExpectedV).Length(),0,1e-5);
 				EXPECT_NEAR(C.Mass,1,0);
 			}
@@ -1790,11 +1843,14 @@ namespace
 		if (Changed)
 		{
 			EXPECT(Changed->PreviousClusterId == ClusterId && Changed->Chunks.size() == 3 && Changed->Fragments.size() == 2);
-			std::set<int> Members; for (const auto& F : Changed->Fragments) for (int I : F.ChunkIndices) Members.insert(I);
+			std::set<int> Members;
+			for (const Riemann::DestructionEventFragment &F : Changed->Fragments)
+			    for (int I : F.ChunkIndices)
+				Members.insert(I);
 			EXPECT(Members == std::set<int>({0,1,2}));
 		}
 		uint64_t Sequence = 0;
-		for (const auto& E : Events)
+		for (const Riemann::DestructionEvent& E : Events)
 		{
 			EXPECT(E.InstanceId == Id && E.Generation == Generation && E.Sequence > Sequence);
 			EXPECT(E.AssetFingerprint == Asset.GetStats().Fingerprint); Sequence = E.Sequence;
@@ -1808,12 +1864,12 @@ namespace
 	{
 		DestructionSet Set; Author(Set); DestructionEventSettings S; S.Enabled = true;
 		S.KindMask = 1u << (uint32_t)DestructionEventKind::BondBroken; S.MaximumQueuedEvents = 1; Set.ConfigureEvents(S);
-		Set.DoFractures({{11,12}}); const auto Stats = Set.GetEventStats();
+		Set.DoFractures({{11,12}}); const Riemann::DestructionEventStats Stats = Set.GetEventStats();
 		EXPECT(Stats.Generated == 3 && Stats.Filtered == 1 && Stats.Dropped == 1 && Stats.Invalid == 0 && Stats.Pending == 1);
-		auto Bad = S; Bad.MaximumQueuedEvents = 0; Reject([&] { Set.ConfigureEvents(Bad); });
+		Riemann::DestructionEventSettings Bad = S; Bad.MaximumQueuedEvents = 0; Reject([&] { Set.ConfigureEvents(Bad); });
 		Bad = S; Bad.KindMask = ~DestructionEventSettings::AllKinds; Reject([&] { Set.ConfigureEvents(Bad); });
 		Bad = S; Bad.MinimumContactImpulse = std::numeric_limits<float>::quiet_NaN(); Reject([&] { Set.ConfigureEvents(Bad); });
-		auto Events = Set.TakeEvents(); EXPECT(Events.size() == 1 && Events[0].BondIndex == 11);
+		std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents(); EXPECT(Events.size() == 1 && Events[0].BondIndex == 11);
 		EXPECT(Set.GetEventStats().Pending == 0); Set.RebuildClustersFromGraph(); EXPECT(Set.TakeEvents().empty());
 		Set.Clear(); Author(Set); EXPECT(Set.GetEventStats().Generated == 0);
 		Set.DoFractures({{11}}); Events = Set.TakeEvents(); EXPECT(Events.size() == 1 && Events[0].Sequence > 3);
@@ -1824,7 +1880,7 @@ namespace
 		DestructionSet Set; Set.AddChunk(Box3(Vector3(-0.5f),Vector3(0.5f)),1,true);
 		Set.AddChunk(Box3(Vector3(0.5f,-0.5f,-0.5f),Vector3(1.5f,0.5f,0.5f)),2);
 		EXPECT(Set.GetGraph().AddDirectedBond(1,0,DestructionBondType::Support,3,77)); Set.RebuildClustersFromGraph(); Enable(Set);
-		Set.DoFractures({{77}}); const auto Events = Set.TakeEvents(); const auto* B = Find(Events,DestructionEventKind::BondBroken); EXPECT(B);
+		Set.DoFractures({{77}}); const std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents(); const Riemann::DestructionEvent* B = Find(Events,DestructionEventKind::BondBroken); EXPECT(B);
 		if (B)
 		{
 			EXPECT(B->NodeA == 1 && B->NodeB == 0 && B->BondType == DestructionBondType::Support && B->Chunks.size() == 2);
@@ -1834,12 +1890,12 @@ namespace
 	void ReleaseAndExternalGraphEdits()
 	{
 		PhysicsWorld World{PhysicsWorldParam()}; DestructionSet Set(World); Author(Set); Enable(Set);
-		Set.GetGraph().BreakBond(0,1); Set.RebuildClustersFromGraph(); auto Events = Set.TakeEvents();
-		const auto* Bond = Find(Events,DestructionEventKind::BondBroken); EXPECT(Bond && Bond->Cause == DestructionEventCause::GraphEdit);
-		auto* Cluster = Set.FindClusterContaining(1); auto* Body = Cluster->GetRigidBody(); Body->X += Vector3(3,4,5);
+		Set.GetGraph().BreakBond(0,1); Set.RebuildClustersFromGraph(); std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents();
+		const Riemann::DestructionEvent* Bond = Find(Events,DestructionEventKind::BondBroken); EXPECT(Bond && Bond->Cause == DestructionEventCause::GraphEdit);
+		Riemann::DestructionCluster* Cluster = Set.FindClusterContaining(1); Riemann::RigidBodyDynamic* Body = Cluster->GetRigidBody(); Body->X += Vector3(3,4,5);
 		Transform Pose; EXPECT(Cluster->GetWorldTransform(1,Pose));
 		Set.AddDestructionInfo(DestructionEventType::Destruct,{1}); Set.ProcessDestructionInfo(); Events = Set.TakeEvents();
-		const auto* Released = Find(Events,DestructionEventKind::ChunkReleased); const auto* Smashed = Find(Events,DestructionEventKind::ChunkSmashed);
+		const Riemann::DestructionEvent* Released = Find(Events,DestructionEventKind::ChunkReleased); const Riemann::DestructionEvent* Smashed = Find(Events,DestructionEventKind::ChunkSmashed);
 		EXPECT(Released && Smashed);
 		if (Released)
 		{
@@ -1856,39 +1912,52 @@ namespace
 	{
 		DestructionSet Set; Author(Set,2,true,0.01f); StrainSolverSettings Stress; Stress.Hardness = 1; Set.EnableStressSolver(Stress); Enable(Set);
 		EXPECT(Set.AddStressImpulse(1,Set.GetChunks()[1].Centroid,Vector3(100,0,0))); Set.Update(1.0f/60);
-		auto Events = Set.TakeEvents(); const auto* Broken = Find(Events,DestructionEventKind::BondBroken);
+		std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents(); const Riemann::DestructionEvent* Broken = Find(Events,DestructionEventKind::BondBroken);
 		EXPECT(Broken && Broken->Cause == DestructionEventCause::Stress && Broken->UpdateIndex == 1);
-		if (Broken) EXPECT_NEAR(Broken->DeltaTime,1.0f/60,0);
-		DestructionSet Partition; Author(Partition,8); auto& C = Partition.GetDestructionConstants();
-		for (auto& L : C.Levels) { L.BreakThreshold = 0; L.PartitionSize = 2; }
+		if (Broken)
+		    EXPECT_NEAR(Broken->DeltaTime, 1.0f / 60, 0);
+		DestructionSet Partition; Author(Partition,8); Riemann::DestructionConstants& C = Partition.GetDestructionConstants();
+		for (Riemann::DestructionClusterLevelConstants &L : C.Levels)
+		{
+		    L.BreakThreshold = 0;
+		    L.PartitionSize = 2;
+		}
 		Enable(Partition); EXPECT(Partition.ApplyMomentum(3,Vector3(100,0,0),Vector3(3,0,0),Vector3::UnitX()));
 		Events = Partition.TakeEvents(); Broken = Find(Events,DestructionEventKind::BondBroken);
 		EXPECT(Broken && Broken->Cause == DestructionEventCause::Momentum);
 		bool Queued = false;
 		for (int Frame = 0; Frame < 8; ++Frame)
 		{
-			Partition.Update(1.0f/60); for (const auto& E : Partition.TakeEvents()) Queued |= E.Cause == DestructionEventCause::Partition;
+		    Partition.Update(1.0f / 60);
+		    for (const Riemann::DestructionEvent &E : Partition.TakeEvents())
+			Queued |= E.Cause == DestructionEventCause::Partition;
 		}
 		EXPECT(Queued);
 	}
 	void HierarchyNotifications()
 	{
 		DynamicMesh Mesh;
-		for (const auto& P : {Vector3(-1,-1,-1),Vector3(1,-1,-1),Vector3(1,1,-1),Vector3(-1,1,-1),
-			Vector3(-1,-1,1),Vector3(1,-1,1),Vector3(1,1,1),Vector3(-1,1,1)}) Mesh.AppendVertex(P);
-		for (const auto& T : {Index3(0,2,1),Index3(0,3,2),Index3(4,5,6),Index3(4,6,7),Index3(0,4,7),Index3(0,7,3),
-			Index3(1,2,6),Index3(1,6,5),Index3(0,1,5),Index3(0,5,4),Index3(3,7,6),Index3(3,6,2)}) Mesh.AppendTriangle(T.a,T.b,T.c);
+		for (const Vector3& P : {Vector3(-1,-1,-1),Vector3(1,-1,-1),Vector3(1,1,-1),Vector3(-1,1,-1),
+			Vector3(-1,-1,1),Vector3(1,-1,1),Vector3(1,1,1),Vector3(-1,1,1)})
+			Mesh.AppendVertex(P);
+		for (const Index3& T : {Index3(0,2,1),Index3(0,3,2),Index3(4,5,6),Index3(4,6,7),Index3(0,4,7),Index3(0,7,3),
+			Index3(1,2,6),Index3(1,6,5),Index3(0,1,5),Index3(0,5,4),Index3(3,7,6),Index3(3,6,2)})
+			Mesh.AppendTriangle(T.a,T.b,T.c);
 		Mesh.BuildBounds(); DestructionSet Set; DestructionFractureSettings S; S.MaxChunkCount = 8; S.CutRetryCount = 8; S.MinChunkVolume = 0.001f;
 		DestructionFractureLevel Level; Level.MinPieceCount = Level.MaxPieceCount = 2; S.Levels = {Level,Level};
-		EXPECT(Set.BuildHierarchicalFracture(Mesh,S)); Enable(Set); const auto* B = Set.GetGraph().GetBondLists()[0].Bonds.data();
-		EXPECT(!Set.GetGraph()[0].Bonds.empty()); if (Set.GetGraph()[0].Bonds.empty()) return;
-		Set.DoFractures({{B->bond_index}}); auto Events = Set.TakeEvents();
+		EXPECT(Set.BuildHierarchicalFracture(Mesh,S)); Enable(Set); const Riemann::Bond* B = Set.GetGraph().GetBondLists()[0].Bonds.data();
+		EXPECT(!Set.GetGraph()[0].Bonds.empty());
+		if (Set.GetGraph()[0].Bonds.empty())
+		    return;
+		Set.DoFractures({{B->bond_index}}); std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents();
 		EXPECT(Find(Events,DestructionEventKind::HierarchyBroken));
 		std::set<int> Hierarchy; std::set<std::pair<int,int>> Bonds;
-		for (const auto& E : Events)
+		for (const Riemann::DestructionEvent& E : Events)
 		{
-			if (E.Kind == DestructionEventKind::HierarchyBroken) EXPECT(Hierarchy.insert(E.HierarchyNode).second);
-			if (E.Kind == DestructionEventKind::BondBroken) EXPECT(Bonds.insert({E.NodeA,E.NodeB}).second);
+		    if (E.Kind == DestructionEventKind::HierarchyBroken)
+			EXPECT(Hierarchy.insert(E.HierarchyNode).second);
+		    if (E.Kind == DestructionEventKind::BondBroken)
+			EXPECT(Bonds.insert({E.NodeA, E.NodeB}).second);
 		}
 		Set.RebuildClustersFromGraph(); EXPECT(Set.TakeEvents().empty());
 	}
@@ -1896,12 +1965,12 @@ namespace
 	{
 		PhysicsWorld World{PhysicsWorldParam()}; DestructionSet Set(World); Author(Set); DestructionEventSettings S; S.Enabled = true;
 		S.KindMask = 1u << (uint32_t)DestructionEventKind::Contact; S.MinimumContactImpulse = 1; Set.ConfigureEvents(S);
-		auto* C = Set.FindClusterContaining(1); PhysicsContactPoint Point{}; Point.Position = Vector3(1,0.5f,0); Point.Normal = Vector3::UnitY(); Point.Impulse = Vector3(0,2,0);
+		Riemann::DestructionCluster* C = Set.FindClusterContaining(1); PhysicsContactPoint Point{}; Point.Position = Vector3(1,0.5f,0); Point.Normal = Vector3::UnitY(); Point.Impulse = Vector3(0,2,0);
 		PhysicsContactInfo Info{}; Info.BodyB = C->GetRigidBody(); Info.GeomB = C->GetGeometryByChunkIndex(1); Info.ContactPoints = &Point; Info.NumContactPoints = 1;
-		Set.OnContact(Info); Point.Position = Vector3(100); auto Events = Set.TakeEvents(); EXPECT(Events.size() == 1);
+		Set.OnContact(Info); Point.Position = Vector3(100); std::vector<Riemann::DestructionEvent> Events = Set.TakeEvents(); EXPECT(Events.size() == 1);
 		if (!Events.empty())
 		{
-			const auto& E = Events[0]; EXPECT(E.Cause == DestructionEventCause::Contact && E.Chunks[0].ChunkIndex == 1);
+			const Riemann::DestructionEvent& E = Events[0]; EXPECT(E.Cause == DestructionEventCause::Contact && E.Chunks[0].ChunkIndex == 1);
 			EXPECT_NEAR((E.Position-Vector3(1,0.5f,0)).Length(),0,0); EXPECT_NEAR((E.Impulse-Vector3(0,2,0)).Length(),0,0); EXPECT(!E.ImpulseEstimated);
 		}
 		Point.Impulse = Vector3(0,0.5f,0); Set.OnContact(Info); EXPECT(Set.TakeEvents().empty() && Set.GetEventStats().Filtered == 1);
@@ -1920,14 +1989,28 @@ namespace
 	void RealContactsAndNoninterference()
 	{
 		DestructionSet Source; Author(Source); Source.GetDestructionConstants().PartitionAlgorithm = DestructionPartitionAlgorithm::None;
-		Source.GetDestructionConstants().DamagePropagationStrength = 0; const auto Asset = DestructionAsset::Capture(Source);
+		Source.GetDestructionConstants().DamagePropagationStrength = 0; const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Source);
 		DestructionSet* Active = nullptr; bool CallbackRan = false, PollRejected = false, ConfigureRejected = false;
 		PhysicsWorldParam P; P.gravityAcc = Vector3(0,-9.8f,0); P.narrowphase = NarrowPhaseSolver::PCM;
 		PhysicsWorld Reference(P); P.onContact = [&](const PhysicsContactInfo& Info)
 		{
 			DefaultOnContact(Info); CallbackRan = true;
-			try { Active->TakeEvents(); } catch (const std::logic_error&) { PollRejected = true; }
-			try { Active->ConfigureEvents(Active->GetEventSettings()); } catch (const std::logic_error&) { ConfigureRejected = true; }
+			try
+			{
+			    Active->TakeEvents();
+			}
+			catch (const std::logic_error &)
+			{
+			    PollRejected = true;
+			}
+			try
+			{
+			    Active->ConfigureEvents(Active->GetEventSettings());
+			}
+			catch (const std::logic_error &)
+			{
+			    ConfigureRejected = true;
+			}
 		};
 		PhysicsWorld Observed(P); DestructionSet A(Reference), B(Observed); Active = &B;
 		AddFloor(Reference); AddFloor(Observed); A.InitializeAsset(Asset); B.InitializeAsset(Asset); Enable(B);
@@ -1935,9 +2018,13 @@ namespace
 		for (int Frame = 0; Frame < 70; ++Frame)
 		{
 			Reference.Simulate(1.0f/60); Observed.Simulate(1.0f/60);
-			for (const auto& E : B.TakeEvents())
+			for (const Riemann::DestructionEvent& E : B.TakeEvents())
 			{
-				if (E.Kind == DestructionEventKind::Contact) { SawContact = true; EXPECT(E.WorldTick == Observed.GetTick() && E.DeltaTime > 0); }
+			    if (E.Kind == DestructionEventKind::Contact)
+			    {
+				SawContact = true;
+				EXPECT(E.WorldTick == Observed.GetTick() && E.DeltaTime > 0);
+			    }
 			}
 			for (int I = 0; I < 3; ++I)
 			{
@@ -1951,11 +2038,24 @@ namespace
 }
 void TestDestructionEventStream()
 {
-	auto Run = [](const char* Name, void (*Test)())
+	struct RunCallable
 	{
-		printf("Destruction events: %s\n",Name);
-		try { Test(); } catch (const std::exception& E) { printf("Destruction event test exception: %s\n",E.what()); EXPECT(false); }
+
+		void operator()(const char* Name, void (*Test)()) const
+		{
+			printf("Destruction events: %s\n",Name);
+			try
+			{
+			    Test();
+			}
+			catch (const std::exception &E)
+			{
+			    printf("Destruction event test exception: %s\n", E.what());
+			    EXPECT(false);
+			}
+		}
 	};
+	RunCallable Run{};
 	Run("IdentityAndKinematics",IdentityAndKinematics); Run("CapacityAndFiltering",CapacityAndFiltering);
 	Run("DirectedSupportBond",DirectedSupportBond);
 	Run("ReleaseAndExternalGraphEdits",ReleaseAndExternalGraphEdits); Run("StressAndPartitionCauses",StressAndPartitionCauses);
@@ -1972,16 +2072,29 @@ using namespace Riemann;
 namespace
 {
 	template<class F> void Reject(F Function)
-	{ bool Caught = false; try { Function(); } catch (const std::exception&) { Caught = true; } EXPECT(Caught); }
+	{
+	    bool Caught = false;
+	    try
+	    {
+		Function();
+	    }
+	    catch (const std::exception &)
+	    {
+		Caught = true;
+	    }
+	    EXPECT(Caught);
+	}
 	DestructionAsset Asset()
 	{
 		DestructionSet S; S.GetDestructionConstants().MinClusterVolume = 0;
 		for (int I = 0; I < 3; ++I)
 		{
 			const Vector3 P((float)I,2,0); S.AddChunk(Box3(P-Vector3(0.5f),P+Vector3(0.5f)),(float)(I+1));
-			if (I) EXPECT(S.AddBond(I-1,I,DestructionBondType::Connect,2,10+I));
+			if (I)
+			    EXPECT(S.AddBond(I - 1, I, DestructionBondType::Connect, 2, 10 + I));
 		}
-		for (size_t I = 0; I < S.GetGraph().Size(); ++I) for (auto& B : S.GetGraph()[I].Bonds)
+		for (size_t I = 0; I < S.GetGraph().Size(); ++I)
+		    for (Riemann::Bond &B : S.GetGraph()[I].Bonds)
 			B.frame.Origin = (S.GetChunks()[B.v0].Centroid+S.GetChunks()[B.v1].Centroid)*0.5f;
 		S.GetGraph().RefreshBondCache(); S.RebuildClustersFromGraph(); return DestructionAsset::Capture(S);
 	}
@@ -1993,15 +2106,15 @@ namespace
 	}
 	void SamplingAndRelocation()
 	{
-		const auto A = Asset(); PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); const auto P = Placement(); S.InitializeAsset(A,P); Enable(S);
-		DestructionCacheRecorder Recorder(S); auto* Cluster = S.FindClusterContaining(0); auto* Body = Cluster->GetRigidBody();
+		const Riemann::DestructionAsset A = Asset(); PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); const Maths::Transform P = Placement(); S.InitializeAsset(A,P); Enable(S);
+		DestructionCacheRecorder Recorder(S); Riemann::DestructionCluster* Cluster = S.FindClusterContaining(0); Riemann::RigidBodyDynamic* Body = Cluster->GetRigidBody();
 		Quaternion Delta; Delta.FromRotationAxis(Vector3(1,-1,2).Unit(),1.3f); Body->Q = Delta; Body->X += Vector3(2,3,-1);
 		Body->V = Vector3(1,2,3); Body->W = Vector3(0.2f,-0.3f,0.5f); Recorder.Record(1,S);
-		const auto Cache = Recorder.Finish(); const auto Copy = Cache;
+		const Riemann::DestructionCache Cache = Recorder.Finish(); const Riemann::DestructionCache Copy = Cache;
 		EXPECT(Cache.GetStats().FrameCount == 2 && Cache.GetStats().TopologyCount == 1 && Cache.GetStats().EventCount == 0);
 		EXPECT(Cache.GetFrame(0).Topology == Cache.GetFrame(1).Topology); EXPECT(&Cache.GetFrame(0) == &Copy.GetFrame(0));
 		EXPECT(Cache.GetSourceInstanceId() == S.GetInstanceId() && Cache.GetSourceGeneration() == S.GetGeneration());
-		const auto End = Cache.Sample(1,P), Middle = Cache.Sample(0.5), Start = Cache.Sample(0);
+		const Riemann::DestructionCacheSample End = Cache.Sample(1,P), Middle = Cache.Sample(0.5), Start = Cache.Sample(0);
 		EXPECT(End.LowerFrame == 1 && End.Interpolation == 0 && Middle.LowerFrame == 0 && Middle.UpperFrame == 1);
 		EXPECT_NEAR(Middle.Interpolation,0.5f,0);
 		for (int I = 0; I < 3; ++I)
@@ -2013,10 +2126,10 @@ namespace
 			EXPECT_NEAR((Middle.Chunks[I].Pose.pos-Middle.Chunks[0].Pose.pos).Length(),(Start.Chunks[I].Pose.pos-Start.Chunks[0].Pose.pos).Length(),2e-5);
 		}
 		Quaternion Q; Q.FromRotationAxis(Vector3(-1,0.4f,0.7f).Unit(),-0.9f); const Transform Destination(Vector3(-3,6,2),Q);
-		DestructionSet Relocated; Relocated.InitializeAsset(A,Destination); const auto Sample = Cache.Sample(1,Destination);
+		DestructionSet Relocated; Relocated.InitializeAsset(A,Destination); const Riemann::DestructionCacheSample Sample = Cache.Sample(1,Destination);
 		for (int I = 0; I < 3; ++I)
 		{
-			Transform Original; Cluster->GetWorldTransform(I,Original); const auto& Hull = *S.GetChunks()[I].CollisionConvex; const auto& Target = *Relocated.GetChunks()[I].CollisionConvex;
+			Transform Original; Cluster->GetWorldTransform(I,Original); const Riemann::ConvexMesh& Hull = *S.GetChunks()[I].CollisionConvex; const Riemann::ConvexMesh& Target = *Relocated.GetChunks()[I].CollisionConvex;
 			for (size_t J = 0; J < Hull.NumVertices; ++J)
 			{
 				const Vector3 Expected = Destination.LocalToWorld(P.WorldToLocal(Original.LocalToWorld(Hull.Vertices[J])));
@@ -2032,11 +2145,11 @@ namespace
 	void FractureRemovalAndEventIntervals()
 	{
 		PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); S.InitializeAsset(Asset(),Placement()); Enable(S); DestructionCacheRecorder Recorder(S);
-		S.DoFractures({{11}}); auto Events = S.TakeEvents(); EXPECT(Events.size() == 2);
+		S.DoFractures({{11}}); std::vector<Riemann::DestructionEvent> Events = S.TakeEvents(); EXPECT(Events.size() == 2);
 		S.FindClusterContaining(0)->GetRigidBody()->X += Vector3(2,0,0); S.FindClusterContaining(1)->GetRigidBody()->X -= Vector3(1,0,0);
 		Recorder.Record(1,S,Events); S.AddDestructionInfo(DestructionEventType::Destruct,{0}); S.ProcessDestructionInfo();
-		auto Removed = S.TakeEvents(); EXPECT(!Removed.empty()); Recorder.Record(2,S,Removed); const auto Cache = Recorder.Finish();
-		const auto Before = Cache.Sample(0.999), Broken = Cache.Sample(1), BeforeRemoval = Cache.Sample(1.999), AfterRemoval = Cache.Sample(2);
+		std::vector<Riemann::DestructionEvent> Removed = S.TakeEvents(); EXPECT(!Removed.empty()); Recorder.Record(2,S,Removed); const Riemann::DestructionCache Cache = Recorder.Finish();
+		const Riemann::DestructionCacheSample Before = Cache.Sample(0.999), Broken = Cache.Sample(1), BeforeRemoval = Cache.Sample(1.999), AfterRemoval = Cache.Sample(2);
 		EXPECT(Before.Topology->Clusters.size() == 1 && Before.Topology->Graph.HasBond(0,1));
 		EXPECT(Broken.Topology->Clusters.size() == 2 && !Broken.Topology->Graph.HasBond(0,1));
 		EXPECT_NEAR((Before.Chunks[2].Pose.pos-Before.Chunks[0].Pose.pos).Length(),2,2e-5);
@@ -2046,81 +2159,108 @@ namespace
 		EXPECT(Cache.GetStats().TopologyCount == 3 && Cache.GetStats().EventCount == Events.size()+Removed.size());
 		EXPECT(Cache.GetEvents(0,0.999).empty()); EXPECT(Cache.GetEvents(0.999,1).size() == Events.size());
 		EXPECT(Cache.GetEvents(1,2).size() == Removed.size()); EXPECT(Cache.GetEvents(1,1).empty());
-		const auto WorldEvents = Cache.GetEvents(0,1,S.GetAssetPlacement()); EXPECT(WorldEvents.size() == Events.size());
+		const std::vector<Riemann::DestructionCacheEvent> WorldEvents = Cache.GetEvents(0,1,S.GetAssetPlacement()); EXPECT(WorldEvents.size() == Events.size());
 		for (size_t I = 0; I < Events.size(); ++I)
 		{
 			EXPECT(WorldEvents[I].Time == 1 && WorldEvents[I].Event.Sequence == Events[I].Sequence && WorldEvents[I].Event.InstanceId == S.GetInstanceId());
 			EXPECT_NEAR((WorldEvents[I].Event.Position-Events[I].Position).Length(),0,2e-5);
-			for (size_t J = 0; J < Events[I].Chunks.size(); ++J) EXPECT_NEAR((WorldEvents[I].Event.Chunks[J].Pose.pos-Events[I].Chunks[J].Pose.pos).Length(),0,2e-5);
+			for (size_t J = 0; J < Events[I].Chunks.size(); ++J)
+			    EXPECT_NEAR((WorldEvents[I].Event.Chunks[J].Pose.pos - Events[I].Chunks[J].Pose.pos).Length(), 0, 2e-5);
 		}
 		Reject([&] { Cache.GetEvents(2,1); });
 	}
 	void MissingDuplicateAndReconfiguredEvents()
 	{
 		PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); S.InitializeAsset(Asset()); Enable(S); DestructionCacheRecorder R(S);
-		S.DoFractures({{11}}); Reject([&] { R.Record(1,S); }); auto Events = S.TakeEvents();
-		Reject([&] { R.Record(1,S); }); auto Bad = Events; Bad[1] = Bad[0]; Reject([&] { R.Record(1,S,Bad); });
+		S.DoFractures({{11}}); Reject([&] { R.Record(1,S); }); std::vector<Riemann::DestructionEvent> Events = S.TakeEvents();
+		Reject([&] { R.Record(1,S); }); std::vector<Riemann::DestructionEvent> Bad = Events; Bad[1] = Bad[0]; Reject([&] { R.Record(1,S,Bad); });
 		Bad = Events; ++Bad[0].InstanceId; Reject([&] { R.Record(1,S,Bad); });
 		Bad = Events; Bad[0].Position.x = std::numeric_limits<float>::quiet_NaN(); Reject([&] { R.Record(1,S,Bad); });
 		EXPECT(R.GetStats().FrameCount == 1); R.Record(1,S,Events); EXPECT(R.GetStats().FrameCount == 2);
-		Reject([&] { R.Record(2,S,Events); }); const auto Revision = S.GetEventRevision(); S.ConfigureEvents(S.GetEventSettings());
+		Reject([&] { R.Record(2,S,Events); }); const uint64_t Revision = S.GetEventRevision(); S.ConfigureEvents(S.GetEventSettings());
 		EXPECT(S.GetEventRevision() > Revision); Reject([&] { R.Record(2,S); }); EXPECT(R.GetStats().FrameCount == 2);
 		DestructionSet Overflow(W); Overflow.InitializeAsset(Asset()); Enable(Overflow,1); DestructionCacheRecorder Lost(Overflow);
-		Overflow.DoFractures({{11}}); auto Batch = Overflow.TakeEvents(); EXPECT(Overflow.GetEventStats().Dropped > 0);
+		Overflow.DoFractures({{11}}); std::vector<Riemann::DestructionEvent> Batch = Overflow.TakeEvents(); EXPECT(Overflow.GetEventStats().Dropped > 0);
 		Reject([&] { Lost.Record(1,Overflow,Batch); }); EXPECT(Lost.GetStats().FrameCount == 1);
 	}
 	void LimitsAndAuthoringValidation()
 	{
-		PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); const auto A = Asset(); S.InitializeAsset(A);
+		PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); const Riemann::DestructionAsset A = Asset(); S.InitializeAsset(A);
 		Reject([&] { DestructionCacheRecorder MissingStream(S); }); DestructionCacheSettings C; C.RecordEvents = false;
 		S.GetDestructionConstants().ContactOffset = -1; EXPECT(!S.GetDestructionConstants().IsValid());
 		Reject([&] { DestructionCacheRecorder BadPolicy(S,C); }); S.GetDestructionConstants().ContactOffset = 0;
-		DestructionCacheRecorder Measure(S,C); const auto InitialBytes = Measure.GetStats().PayloadBytes;
+		DestructionCacheRecorder Measure(S,C); const size_t InitialBytes = Measure.GetStats().PayloadBytes;
 		C.MaximumPayloadBytes = InitialBytes; DestructionCacheRecorder Budget(S,C); Reject([&] { Budget.Record(1,S); });
 		EXPECT(Budget.GetStats().PayloadBytes == InitialBytes && Budget.GetStats().FrameCount == 1);
 		C.MaximumPayloadBytes = 1; Reject([&] { DestructionCacheRecorder TooSmall(S,C); });
 		C = DestructionCacheSettings(); C.RecordEvents = false; C.MaximumFrames = 2; DestructionCacheRecorder Frames(S,C);
 		Frames.Record(1,S); Reject([&] { Frames.Record(2,S); }); EXPECT(Frames.GetStats().FrameCount == 2);
 		Reject([&] { Measure.Record(0,S); }); Reject([&] { Measure.Record(-1,S); });
-		auto& Chunk = S.GetChunks()[0]; const Vector3 V = Chunk.CollisionConvex->Vertices[0]; Chunk.CollisionConvex->Vertices[0].x += 0.1f;
+		Riemann::DestructionChunk& Chunk = S.GetChunks()[0]; const Vector3 V = Chunk.CollisionConvex->Vertices[0]; Chunk.CollisionConvex->Vertices[0].x += 0.1f;
 		Reject([&] { Measure.Record(1,S); }); Chunk.CollisionConvex->Vertices[0] = V;
 		const float D = Chunk.CollisionConvex->Faces[0].plane.D; Chunk.CollisionConvex->Faces[0].plane.D = std::numeric_limits<float>::quiet_NaN();
 		Reject([&] { Measure.Record(1,S); }); Chunk.CollisionConvex->Faces[0].plane.D = D;
 		Chunk.Mass *= 2; Reject([&] { Measure.Record(1,S); }); Chunk.Mass /= 2;
-		auto* Bond = S.GetGraph().FindBond(0,1); const auto Origin = Bond->frame.Origin; Bond->frame.Origin.x += 0.1f;
+		Riemann::Bond* Bond = S.GetGraph().FindBond(0,1); const Vector3 Origin = Bond->frame.Origin; Bond->frame.Origin.x += 0.1f;
 		Reject([&] { Measure.Record(1,S); }); Bond->frame.Origin = Origin;
-		const auto Constants = S.GetDestructionConstants(); S.GetDestructionConstants().ContactOffset += 0.1f;
+		const Riemann::DestructionConstants Constants = S.GetDestructionConstants(); S.GetDestructionConstants().ContactOffset += 0.1f;
 		Reject([&] { Measure.Record(1,S); }); S.GetDestructionConstants() = Constants;
-		auto* Body = S.FindClusterContaining(0)->GetRigidBody(); const auto Q = Body->Q; Body->Q = Quaternion(0,0,0,0);
+		Riemann::RigidBodyDynamic* Body = S.FindClusterContaining(0)->GetRigidBody(); const Maths::Quaternion Q = Body->Q; Body->Q = Quaternion(0,0,0,0);
 		Reject([&] { Measure.Record(1,S); }); Body->Q = Q;
 		Measure.Record(1,S); EXPECT(Measure.GetStats().FrameCount == 2);
 		DestructionSet Other(W); Other.InitializeAsset(A); Reject([&] { Measure.Record(2,Other); });
-		W.Reset(); Reject([&] { Measure.Record(2,S); }); const auto Cache = Measure.Finish(); EXPECT(Cache.GetStats().FrameCount == 2);
+		W.Reset(); Reject([&] { Measure.Record(2,S); }); const Riemann::DestructionCache Cache = Measure.Finish(); EXPECT(Cache.GetStats().FrameCount == 2);
 		DestructionSet Detached; Detached.InitializeAsset(A); Reject([&] { DestructionCacheRecorder NoWorld(Detached,C); });
 		DestructionCache Empty; Reject([&] { Empty.Sample(0); }); Reject([&] { Empty.GetStats(); });
 	}
 	void WorldBoundaryAndRetiredSource()
 	{
 		DestructionSet* Active = nullptr; DestructionCacheRecorder* Recording = nullptr; bool Rejected = false;
-		PhysicsWorldParam P; P.gravityAcc = Vector3(0,-9.8f,0); P.onContact = [&](const PhysicsContactInfo& Info)
+		PhysicsWorldParam P; P.gravityAcc = Vector3(0,-9.8f,0);
+		P.onContact = [&](const PhysicsContactInfo &Info)
 		{
-			DefaultOnContact(Info); try { Recording->Record(1,*Active); } catch (const std::logic_error&) { Rejected = true; }
+		    DefaultOnContact(Info);
+		    try
+		    {
+			Recording->Record(1, *Active);
+		    }
+		    catch (const std::logic_error &)
+		    {
+			Rejected = true;
+		    }
 		};
 		PhysicsWorld W(P); RigidBodyParam Floor; Floor.rigidType = RigidType::Static;
 		W.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0,-0.5f,0),Vector3(8,0.5f,8)),Floor);
 		DestructionSet S(W); S.InitializeAsset(Asset()); Active = &S; DestructionCacheSettings C; C.RecordEvents = false;
 		DestructionCacheRecorder R(S,C); Recording = &R;
-		for (int I = 0; I < 60; ++I) { W.Simulate(1.0f/60); R.Record((I+1)/60.0,S); }
-		EXPECT(Rejected); const auto Cache = R.Finish(); S.Clear(); EXPECT(Cache.GetStats().FrameCount == 61 && Cache.Sample(1).Chunks.size() == 3);
+		for (int I = 0; I < 60; ++I)
+		{
+		    W.Simulate(1.0f / 60);
+		    R.Record((I + 1) / 60.0, S);
+		}
+		EXPECT(Rejected); const Riemann::DestructionCache Cache = R.Finish(); S.Clear(); EXPECT(Cache.GetStats().FrameCount == 61 && Cache.Sample(1).Chunks.size() == 3);
 	}
 }
 void TestDestructionCache()
 {
-	auto Run = [](const char* Name, void (*Test)())
+	struct RunCallable2
 	{
-		printf("Destruction cache: %s\n",Name);
-		try { Test(); } catch (const std::exception& E) { printf("Destruction cache exception: %s\n",E.what()); EXPECT(false); }
+
+		void operator()(const char* Name, void (*Test)()) const
+		{
+			printf("Destruction cache: %s\n",Name);
+			try
+			{
+			    Test();
+			}
+			catch (const std::exception &E)
+			{
+			    printf("Destruction cache exception: %s\n", E.what());
+			    EXPECT(false);
+			}
+		}
 	};
+	RunCallable2 Run{};
 	Run("SamplingAndRelocation",SamplingAndRelocation); Run("FractureRemovalAndEventIntervals",FractureRemovalAndEventIntervals);
 	Run("MissingDuplicateAndReconfiguredEvents",MissingDuplicateAndReconfiguredEvents); Run("LimitsAndAuthoringValidation",LimitsAndAuthoringValidation);
 	Run("WorldBoundaryAndRetiredSource",WorldBoundaryAndRetiredSource);
@@ -2135,7 +2275,18 @@ using namespace Riemann;
 namespace
 {
 	template<class F> void Reject(F Function)
-	{ bool Caught = false; try { Function(); } catch (const std::exception&) { Caught = true; } EXPECT(Caught); }
+	{
+	    bool Caught = false;
+	    try
+	    {
+		Function();
+	    }
+	    catch (const std::exception &)
+	    {
+		Caught = true;
+	    }
+	    EXPECT(Caught);
+	}
 	Transform Placement()
 	{
 		Quaternion Q; Q.FromRotationAxis(Vector3(1,2,-1).Unit(),0.8f); return Transform(Vector3(6,3,-4),Q);
@@ -2146,12 +2297,13 @@ namespace
 		for (int I = 0; I < 3; ++I)
 		{
 			const Vector3 P((float)I,2,0); Author.AddChunk(Box3(P-Vector3(0.5f),P+Vector3(0.5f)),(float)(I+1));
-			if (I) EXPECT(Author.AddBond(I-1,I,DestructionBondType::Connect,2,10+I));
+			if (I)
+			    EXPECT(Author.AddBond(I - 1, I, DestructionBondType::Connect, 2, 10 + I));
 		}
-		Author.RebuildClustersFromGraph(); const auto Asset = DestructionAsset::Capture(Author);
+		Author.RebuildClustersFromGraph(); const Riemann::DestructionAsset Asset = DestructionAsset::Capture(Author);
 		PhysicsWorld W{PhysicsWorldParam()}; DestructionSet S(W); S.InitializeAsset(Asset,Placement());
 		DestructionEventSettings E; E.Enabled = true; S.ConfigureEvents(E); DestructionCacheRecorder R(S);
-		auto* Body = S.FindClusterContaining(0)->GetRigidBody(); Body->X += Vector3(1,2,-1);
+		Riemann::RigidBodyDynamic* Body = S.FindClusterContaining(0)->GetRigidBody(); Body->X += Vector3(1,2,-1);
 		Body->Q.FromRotationAxis(Vector3(1,-1,2).Unit(),0.7f); Body->V = Vector3(1,0,0); Body->W = Vector3(0,0.2f,0);
 		R.Record(1,S); S.DoFractures({{11}}); R.Record(2,S,S.TakeEvents());
 		S.AddDestructionInfo(DestructionEventType::Destruct,{0}); S.ProcessDestructionInfo(); R.Record(3,S,S.TakeEvents());
@@ -2159,13 +2311,13 @@ namespace
 	}
 	void RegisteredKinematics()
 	{
-		for (auto Solver : {ResolutionPhaseSolver::SequentialImpulse,ResolutionPhaseSolver::LCPGlobal,ResolutionPhaseSolver::PBD,ResolutionPhaseSolver::XPBD})
+		for (Riemann::ResolutionPhaseSolver Solver : {ResolutionPhaseSolver::SequentialImpulse,ResolutionPhaseSolver::LCPGlobal,ResolutionPhaseSolver::PBD,ResolutionPhaseSolver::XPBD})
 		{
 			PhysicsWorldParam P; P.resolutionSolver = Solver; PhysicsWorld W(P);
 			RigidBodyParam K; K.rigidType = RigidType::Kinematic; K.linearVelocity = Vector3(1,0,0);
-			auto* A = W.CreateRigidBody(GeometryFactory::CreateOBB(Vector3::Zero(),Vector3(0.5f)),K);
+			Riemann::RigidBody* A = W.CreateRigidBody(GeometryFactory::CreateOBB(Vector3::Zero(),Vector3(0.5f)),K);
 			RigidBodyParam D; D.rigidType = RigidType::Dynamic; D.linearVelocity = Vector3(-1,0,0);
-			auto* B = W.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0.9f,0,0),Vector3(0.5f)),D);
+			Riemann::RigidBody* B = W.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0.9f,0,0),Vector3(0.5f)),D);
 			EXPECT(A->CastKinematic() && W.GetKinematicBodyCount() == 1 && A->InvMass == 0 && A->CM == Vector3::Zero());
 			W.Simulate(1.0f/60); EXPECT_NEAR(A->X.Length(),0,1e-6); EXPECT_NEAR(A->V.x,1,1e-6); EXPECT(B->V.x > -0.5f);
 			std::vector<Geometry*> Shapes; W.GetAllGeometries(&Shapes); EXPECT(Shapes.size() == 2);
@@ -2177,27 +2329,29 @@ namespace
 	}
 	void SamplesQueriesAndTopology()
 	{
-		const auto Cache = Clip(); PhysicsWorld W{PhysicsWorldParam()}; const auto P = Placement(); DestructionPlayback Player(W,Cache,P);
+		const Riemann::DestructionCache Cache = Clip(); PhysicsWorld W{PhysicsWorldParam()}; const Maths::Transform P = Placement(); DestructionPlayback Player(W,Cache,P);
 		EXPECT(Player.IsAttached() && !Player.IsPlaying() && Player.GetBodyCount() == 1 && W.GetKinematicBodyCount() == 1);
-		Geometry* Initial = Player.GetChunkGeometry(0); const auto Revision = Player.GetRevision();
+		Geometry* Initial = Player.GetChunkGeometry(0); const uint64_t Revision = Player.GetRevision();
 		for (double Time : {0.5,1.0,1.99,2.0,2.5,3.0,0.0})
 		{
-			Player.Seek(Time); const auto Sample = Cache.Sample(Time,P);
+			Player.Seek(Time); const Riemann::DestructionCacheSample Sample = Cache.Sample(Time,P);
 			EXPECT(Player.GetBodyCount() == Sample.Topology->Clusters.size());
-			for (const auto& C : Sample.Chunks)
+			for (const Riemann::DestructionEventChunk& C : Sample.Chunks)
 			{
-				auto* Shape = Player.GetChunkGeometry(C.ChunkIndex);
+				Riemann::Geometry* Shape = Player.GetChunkGeometry(C.ChunkIndex);
 				EXPECT((Shape != nullptr) == C.HasRigidBody);
-				if (!Shape) continue;
-				auto* Body = Shape->GetParent<RigidBody>(); const auto Pose = Body->GetGeometryTransform(Shape);
+				if (!Shape)
+				    continue;
+				Riemann::RigidBody* Body = Shape->GetParent<RigidBody>(); const Maths::Transform Pose = Body->GetGeometryTransform(Shape);
 				EXPECT(Body->InvMass == 0 && Body->CM == Vector3::Zero() && Body->V == Vector3::Zero());
 				EXPECT_NEAR((Pose.pos-C.Pose.pos).Length(),0,3e-5);
-				const auto* Hull = Shape->GetShapeObj<ConvexMesh>(); const auto Bounds = Body->GetGeometryBounds(Shape);
+				const Riemann::ConvexMesh* Hull = Shape->GetShapeObj<ConvexMesh>(); const Maths::TAABB3<float> Bounds = Body->GetGeometryBounds(Shape);
 				for (size_t I = 0; I < Hull->NumVertices; ++I)
 					EXPECT_NEAR((Pose.LocalToWorld(Hull->Vertices[I])-C.Pose.LocalToWorld(Hull->Vertices[I])).Length(),0,3e-5);
 				EXPECT((Bounds.GetCenter()-C.Pose.pos).Length() < 1e-4f);
 			}
-			if (Time < 2 && Player.GetRevision() == Revision) EXPECT(Player.GetChunkGeometry(0) == Initial);
+			if (Time < 2 && Player.GetRevision() == Revision)
+			    EXPECT(Player.GetChunkGeometry(0) == Initial);
 			if (Time < 3)
 			{
 				RayCastOption O; O.MaxDist = 20; RayCastResult R;
@@ -2210,13 +2364,13 @@ namespace
 	}
 	void TimeEventsAndEpochs()
 	{
-		const auto Cache = Clip(); PhysicsWorldParam P; P.temporalSubsteps.Enabled = true; P.temporalSubsteps.Substeps = 4;
-		PhysicsWorld W(P); DestructionPlayback Player(W,Cache); const auto Epoch = Player.GetEpoch();
+		const Riemann::DestructionCache Cache = Clip(); PhysicsWorldParam P; P.temporalSubsteps.Enabled = true; P.temporalSubsteps.Substeps = 4;
+		PhysicsWorld W(P); DestructionPlayback Player(W,Cache); const uint64_t Epoch = Player.GetEpoch();
 		W.Simulate(0.5f); EXPECT(Player.GetTime() == 0); Player.SetPlaying(true); W.Simulate(0.5f);
 		EXPECT_NEAR(Player.GetTime(),0.5,1e-8); EXPECT(Player.TakeEvents().empty());
-		const auto Sample = Cache.Sample(0.5); EXPECT_NEAR((Player.GetBody(0)->V-Sample.Clusters[0].LinearVelocity).Length(),0,1e-6);
+		const Riemann::DestructionCacheSample Sample = Cache.Sample(0.5); EXPECT_NEAR((Player.GetBody(0)->V-Sample.Clusters[0].LinearVelocity).Length(),0,1e-6);
 		Player.SetPlaying(false); W.Simulate(1); EXPECT(Player.GetTime() == 0.5 && Player.GetBody(0)->V == Vector3::Zero());
-		Player.SetPlaying(true); W.Simulate(1.5f); const auto Events = Player.TakeEvents(); const auto Source = Cache.GetEvents(0,2);
+		Player.SetPlaying(true); W.Simulate(1.5f); const std::vector<Riemann::DestructionPlaybackEvent> Events = Player.TakeEvents(); const std::vector<Riemann::DestructionCacheEvent> Source = Cache.GetEvents(0,2);
 		EXPECT(Events.size() == Source.size() && !Events.empty());
 		for (size_t I = 0; I < Events.size(); ++I)
 		{
@@ -2235,14 +2389,14 @@ namespace
 	void DistantConvexRays()
 	{
 		PhysicsWorld W{PhysicsWorldParam()}; DestructionPlayback Player(W,Clip());
-		const auto* Shape = Player.GetChunkGeometry(0); const auto* Hull = Shape->GetShapeObj<ConvexMesh>();
+		const Riemann::Geometry* Shape = Player.GetChunkGeometry(0); const Riemann::ConvexMesh* Hull = Shape->GetShapeObj<ConvexMesh>();
 		const Vector3 Center = Shape->GetShapeBounds().GetCenter(); float Near = -1, Scaled = -1, Inside = -1;
 		EXPECT(Hull->IntersectRay(Center+Vector3(0,0,10),Vector3(0,0,-1),&Near)); EXPECT(Near > 1);
 		EXPECT(Hull->IntersectRay(Center+Vector3(0,0,10),Vector3(0,0,-0.5f),&Scaled)); EXPECT_NEAR(Scaled,Near*2,1e-5);
 		EXPECT(Hull->IntersectRay(Center,Vector3::UnitX(),&Inside)); EXPECT(Inside == 0);
 		EXPECT(!Hull->IntersectRay(Center,Vector3::Zero(),&Inside));
 		EXPECT(!Hull->IntersectRay(Shape->GetShapeBounds().Max+Vector3(1),Vector3::UnitY(),&Inside));
-		RayCastOption O; O.MaxDist = 1; RayCastResult R; const auto WorldCenter = Player.GetSample().Chunks[0].Pose.pos;
+		RayCastOption O; O.MaxDist = 1; RayCastResult R; const Vector3 WorldCenter = Player.GetSample().Chunks[0].Pose.pos;
 		EXPECT(!W.GetGeometryQuery()->RayCastQuery(WorldCenter+Vector3(0,0,10),Vector3(0,0,-1),O,&R));
 	}
 	void CoupledWorldAndCallbackBoundary()
@@ -2255,17 +2409,53 @@ namespace
 			P.onContact = [&](const PhysicsContactInfo& Info)
 			{
 				DefaultOnContact(Info);
-				try { Active->Seek(0); } catch (const std::logic_error&) { ++Rejected; }
-				try { Active->SetPlaying(false); } catch (const std::logic_error&) { ++Rejected; }
-				try { Active->TakeEvents(); } catch (const std::logic_error&) { ++Rejected; }
-				try { Active->Detach(); } catch (const std::logic_error&) { ++Rejected; }
-				try { World->RemoveRigidBody(Active->GetBody(0)); } catch (const std::logic_error&) { ++Rejected; }
+				try
+				{
+				    Active->Seek(0);
+				}
+				catch (const std::logic_error &)
+				{
+				    ++Rejected;
+				}
+				try
+				{
+				    Active->SetPlaying(false);
+				}
+				catch (const std::logic_error &)
+				{
+				    ++Rejected;
+				}
+				try
+				{
+				    Active->TakeEvents();
+				}
+				catch (const std::logic_error &)
+				{
+				    ++Rejected;
+				}
+				try
+				{
+				    Active->Detach();
+				}
+				catch (const std::logic_error &)
+				{
+				    ++Rejected;
+				}
+				try
+				{
+				    World->RemoveRigidBody(Active->GetBody(0));
+				}
+				catch (const std::logic_error &)
+				{
+				    ++Rejected;
+				}
 			};
 			PhysicsWorld W(P); World = &W; DestructionPlayback Player(W,Clip()); Active = &Player;
 			TetrahedralAssetInput Input; Input.Positions = {Vector3(50,0,0),Vector3(51,0,0),Vector3(50,1,0),Vector3(50,0,1)};
 			Input.Elements.push_back({{0,1,2,3},0}); DeformableBodySettings Settings;
 			Settings.Collision.RigidCollision = true; Settings.Gravity = Vector3::Zero(); Settings.GroundEnabled = false;
-			if (Coupled) W.CreateDeformableBody(TetrahedralAsset::Prepare(Input),Settings);
+			if (Coupled)
+			    W.CreateDeformableBody(TetrahedralAsset::Prepare(Input), Settings);
 			RigidBodyParam Floor; W.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0,-0.5f,0),Vector3(6,0.5f,6)),Floor);
 			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic;
 			W.CreateRigidBody(GeometryFactory::CreateSphere(Vector3(0,0.4f,0),0.5f),Dynamic);
@@ -2281,7 +2471,7 @@ namespace
 		{
 			PhysicsWorldParam P; P.ccdContinuation.Enabled = Continue; PhysicsWorld W(P); DestructionPlayback Player(W,Clip());
 			RigidBodyParam D; D.rigidType = RigidType::Dynamic; D.motionType = MorionType::Continuous; D.linearVelocity = Vector3(60,0,0);
-			auto* Bullet = W.CreateRigidBody(GeometryFactory::CreateSphere(Vector3(-3,2,0),0.25f),D);
+			Riemann::RigidBody* Bullet = W.CreateRigidBody(GeometryFactory::CreateSphere(Vector3(-3,2,0),0.25f),D);
 			W.Simulate(0.1f); EXPECT(Bullet->X.x < -0.6f); EXPECT(W.GetLastCCDHitCount() > 0); EXPECT(Player.GetTime() == 0);
 		}
 		PhysicsWorld W{PhysicsWorldParam()}; DestructionPlaybackSettings S; S.QueryEnabled = false; S.CollisionEnabled = false;
@@ -2292,14 +2482,14 @@ namespace
 	}
 	void WorldLifetimeAndEdits()
 	{
-		const auto Cache = Clip(); auto W = std::make_unique<PhysicsWorld>(PhysicsWorldParam()); auto Player = std::make_unique<DestructionPlayback>(*W,Cache);
-		auto* Body = Player->GetBody(0); EXPECT(W->RemoveRigidBody(Body)); Body->ReleaseGeometries(); delete Body;
+		const Riemann::DestructionCache Cache = Clip(); std::unique_ptr<Riemann::PhysicsWorld> W = std::make_unique<PhysicsWorld>(PhysicsWorldParam()); std::unique_ptr<Riemann::DestructionPlayback> Player = std::make_unique<DestructionPlayback>(*W,Cache);
+		Riemann::RigidBody* Body = Player->GetBody(0); EXPECT(W->RemoveRigidBody(Body)); Body->ReleaseGeometries(); delete Body;
 		EXPECT(!Player->IsPlaying() && Player->GetChunkGeometry(0) == nullptr && Player->GetBody(0) == nullptr);
 		Player->Seek(1); EXPECT(Player->GetChunkGeometry(0) != nullptr && W->GetKinematicBodyCount() == 1);
 		W->Reset(); EXPECT(!Player->IsAttached() && Player->GetBodyCount() == 0 && Player->GetChunkGeometry(0) == nullptr);
 		Reject([&] { Player->Seek(0); }); Reject([&] { Player->SetPlaying(true); });
 		Player.reset(new DestructionPlayback(*W,Cache)); W.reset(); EXPECT(!Player->IsAttached()); Player.reset();
-		PhysicsWorld World{PhysicsWorldParam()}; DestructionPlayback Live(World,Cache); const auto Time = Live.GetTime();
+		PhysicsWorld World{PhysicsWorldParam()}; DestructionPlayback Live(World,Cache); const double Time = Live.GetTime();
 		Reject([&] { Live.Seek(std::numeric_limits<double>::quiet_NaN()); }); EXPECT(Live.GetTime() == Time);
 		DestructionPlaybackSettings Bad; Bad.Rate = 0; Reject([&] { DestructionPlayback Invalid(World,Cache,Transform::Identity(),Bad); });
 		DestructionCache Empty; Reject([&] { DestructionPlayback Invalid(World,Empty); });
@@ -2308,11 +2498,24 @@ namespace
 }
 void TestDestructionPlayback()
 {
-	auto Run = [](const char* Name, void (*Test)())
+	struct RunCallable3
 	{
-		printf("Destruction playback: %s\n",Name);
-		try { Test(); } catch (const std::exception& E) { printf("Destruction playback exception: %s\n",E.what()); EXPECT(false); }
+
+		void operator()(const char* Name, void (*Test)()) const
+		{
+			printf("Destruction playback: %s\n",Name);
+			try
+			{
+			    Test();
+			}
+			catch (const std::exception &E)
+			{
+			    printf("Destruction playback exception: %s\n", E.what());
+			    EXPECT(false);
+			}
+		}
 	};
+	RunCallable3 Run{};
 	Run("RegisteredKinematics",RegisteredKinematics); Run("SamplesQueriesAndTopology",SamplesQueriesAndTopology);
 	Run("TimeEventsAndEpochs",TimeEventsAndEpochs); Run("WorldLifetimeAndEdits",WorldLifetimeAndEdits);
 	Run("DistantConvexRays",DistantConvexRays); Run("CoupledWorldAndCallbackBoundary",CoupledWorldAndCallbackBoundary);

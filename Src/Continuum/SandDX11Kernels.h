@@ -68,8 +68,8 @@ int SandZ(int k)
         return;
 
     int x = i % n, z = i / n;
-    float h = ReadFloat(b0, i), sum = 0;
-    float flow[8];
+    float h = ReadFloat(b0, i), sum = 0, water = ReadFloat(b4, i), waterSum = 0;
+    float flow[8], seep[8];
 
     for (int k = 0; k < 8; ++k)
 
@@ -78,21 +78,36 @@ int SandZ(int k)
         int nx = x + SandX(k), nz = z + SandZ(k), j = nz * n + nx;
         float f = 0;
 
+        float w = 0;
         if (nx >= 0 && nx < n && nz >= 0 && nz < n)
-
-            if (ReadFloat(b0, j) < ReadFloat(b2, j) - 1.e-6)
-
-                f = max(0.0, h - ReadFloat(b0, j) - PF(constants, 1) * (k < 4 ? 1.0 : 1.41421356237)) *
-                    PF(constants, 2);
+        {
+            float neighborHeight = ReadFloat(b0, j), neighborWater = ReadFloat(b4, j);
+            float head = water - neighborWater + 0.08 * (h - neighborHeight);
+            w = min(max(0.0, head) * PF(constants, 3), (1.0 - neighborWater) * 0.125);
+            if (neighborHeight < ReadFloat(b2, j) - 1.e-6)
+            {
+                float wet = max(water, neighborWater);
+                float yield = max(0.25, 1.0 + 0.45 * wet - 1.2 * wet * wet);
+                float mobility = 1.0 - 0.7 * wet + 1.5 * wet * wet * wet * wet;
+                f = max(0.0, h - neighborHeight - PF(constants, 1) * yield *
+                    (k < 4 ? 1.0 : 1.41421356237)) * PF(constants, 2) * mobility;
+            }
+        }
 
         flow[k] = f;
         sum += f;
+        seep[k] = w;
+        waterSum += w;
     }
 
     float scale = sum > h ? h / sum : 1.0;
 
+    float waterScale = waterSum > water ? water / waterSum : 1.0;
     for (int k = 0; k < 8; ++k)
+    {
         WriteFloat(b1, i * 8 + k, flow[k] * scale);
+        WriteFloat(b5, i * 8 + k, seep[k] * waterScale);
+    }
 }
 
     [numthreads(256, 1, 1)] void SandGather(uint3 tid : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID,
@@ -105,19 +120,24 @@ int SandZ(int k)
         return;
 
     int x = i % n, z = i / n;
-    float h = ReadFloat(b0, i);
+    float h = ReadFloat(b0, i), water = ReadFloat(b4, i);
 
     for (int k = 0; k < 8; ++k)
 
     {
 
         h -= ReadFloat(b1, i * 8 + k);
+        water -= ReadFloat(b5, i * 8 + k);
         int nx = x + SandX(k), nz = z + SandZ(k);
 
         if (nx >= 0 && nx < n && nz >= 0 && nz < n)
+        {
             h += ReadFloat(b1, (nz * n + nx) * 8 + (k ^ 1));
+            water += ReadFloat(b5, (nz * n + nx) * 8 + (k ^ 1));
+        }
     }
 
     WriteFloat(b3, i, max(0.0, h));
+    WriteFloat(b6, i, water);
 }
 )SHADER"

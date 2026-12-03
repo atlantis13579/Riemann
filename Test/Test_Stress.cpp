@@ -25,7 +25,8 @@ namespace
 	{
 		ConnectionGraph Graph;
 		Graph.Resize((size_t)Count);
-		for (int i = 1; i < Count; ++i) Graph.AddBond(i - 1, i, DestructionBondType::Connect, 100000.0f, 10 + i);
+		for (int i = 1; i < Count; ++i)
+		    Graph.AddBond(i - 1, i, DestructionBondType::Connect, 100000.0f, 10 + i);
 		return Graph;
 	}
 
@@ -59,7 +60,8 @@ namespace
 			ExpectStressEquilibrium(Solver);
 			const StrainBondInfo* Bond = Solver.GetBondInfo(11);
 			EXPECT(Bond != nullptr);
-			if (!Bond) return;
+			if (!Bond)
+			    return;
 			EXPECT_NEAR(Bond->ImpulseLinear.x, 12.0f * Dt, 1.0e-5f);
 			EXPECT_NEAR(Bond->ForceLinear.x, 12.0f, 1.0e-5f);
 			EXPECT_NEAR(Bond->Tension, 6.0f, 1.0e-5f);
@@ -78,6 +80,11 @@ namespace
 		Solver.Update(0.5f);
 		EXPECT_NEAR(Solver.GetBondInfo(11)->ImpulseLinear.x, 4.0f, 1.0e-5f);
 		EXPECT_NEAR(Solver.GetBondInfo(11)->ForceLinear.x, 8.0f, 1.0e-5f);
+		const float LargeLoad = std::ldexp(1.0f, 76);
+		Solver.AddForce(1, Vector3(LargeLoad, 0, 0), StrainForceMode::Force);
+		Solver.Update(0.25f);
+		EXPECT(Solver.HasConverged());
+		EXPECT_NEAR(Solver.GetBondStress(11) / LargeLoad, 0.5f, 1e-6f);
 	}
 
 	void TestStressEccentricLoadsAndTorque()
@@ -169,7 +176,8 @@ namespace
 			}
 		}
 		Warm.Update();
-		for (const StrainBondInfo& Bond : Warm.GetBonds()) EXPECT_NEAR(Bond.Stress, 0.0f, 1.0e-5f);
+		for (const StrainBondInfo &Bond : Warm.GetBonds())
+		    EXPECT_NEAR(Bond.Stress, 0.0f, 1.0e-5f);
 	}
 
 	void TestStressTopologyAndReset()
@@ -299,8 +307,9 @@ namespace
 		{
 			set.AddChunk(Box3(Vector3((float)index, 0.0f, 0.0f),
 				Vector3((float)index + 1.0f, 1.0f, 1.0f)), 1.0f, index == 0);
-			if (index > 0) EXPECT(set.AddBond(index - 1, index, DestructionBondType::Connect,
-				strength, explicitIndices ? 100 + index : -1));
+			if (index > 0)
+			    EXPECT(set.AddBond(index - 1, index, DestructionBondType::Connect,
+					       strength, explicitIndices ? 100 + index : -1));
 		}
 		set.RebuildClustersFromGraph();
 	}
@@ -411,7 +420,8 @@ namespace
 		DestructionCluster* cluster = rotated.FindClusterContaining(1);
 		RigidBodyDynamic* body = cluster ? cluster->GetRigidBody() : nullptr;
 		EXPECT(body != nullptr);
-		if (!body) return;
+		if (!body)
+		    return;
 		body->X = Vector3(8.0f, -3.0f, 5.0f);
 		body->Q.FromRotationAxis(Vector3(1.0f, 2.0f, -1.0f).SafeUnit(), 1.1f);
 		const Vector3 offset(0.2f, 0.3f, -0.15f);
@@ -451,7 +461,8 @@ namespace
 		set.EnableStressSolver(IntegrationStressSettings());
 		DestructionCluster* cluster = set.FindClusterContaining(1);
 		EXPECT(cluster != nullptr);
-		if (!cluster) return;
+		if (!cluster)
+		    return;
 		PhysicsContactPoint point = {};
 		point.Position = set.GetChunks()[1].Centroid;
 		point.Normal = Vector3::UnitX();

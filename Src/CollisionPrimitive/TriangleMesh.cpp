@@ -60,18 +60,29 @@ namespace Riemann
 	void TriangleMesh::QueryTriangles(const Box3& Bounds, std::vector<uint32_t>& Triangles) const
 	{
 		Triangles.clear();
-		auto AddTriangle = [&](uint32_t Index)
+		struct AddTriangleCallable
 		{
-			const Box3 TriangleBounds(GetVertex(Index, 0), GetVertex(Index, 1), GetVertex(Index, 2));
-			if (Bounds.Intersect(TriangleBounds)) Triangles.push_back(Index);
+			const TriangleMesh* capturedOwner;
+			const Box3& Bounds;
+			std::vector<uint32_t>& Triangles;
+
+			void operator()(uint32_t Index) const
+			{
+				const Box3 TriangleBounds(capturedOwner->GetVertex(Index, 0), capturedOwner->GetVertex(Index, 1), capturedOwner->GetVertex(Index, 2));
+				if (Bounds.Intersect(TriangleBounds))
+				    Triangles.push_back(Index);
+			}
 		};
+		AddTriangleCallable AddTriangle{this, Bounds, Triangles};
 		if (!m_BVH || !m_BVH->BatchPtr || !m_BVH->NumRoots)
 		{
-			for (uint32_t Index = 0; Index < NumTriangles; ++Index) AddTriangle(Index);
-			return;
+		    for (uint32_t Index = 0; Index < NumTriangles; ++Index)
+			AddTriangle(Index);
+		    return;
 		}
 		std::vector<uint32_t> Stack;
-		for (uint32_t Root = 0; Root < m_BVH->NumRoots; ++Root) Stack.push_back(Root * sizeof(BVHNodeBatch));
+		for (uint32_t Root = 0; Root < m_BVH->NumRoots; ++Root)
+		    Stack.push_back(Root * sizeof(BVHNodeBatch));
 		const uint8_t* Memory = reinterpret_cast<const uint8_t*>(m_BVH->BatchPtr);
 		while (!Stack.empty())
 		{
@@ -79,16 +90,19 @@ namespace Riemann
 			if (Data & 1u)
 			{
 				const LeafNode Leaf(Data);
-				for (uint32_t Offset = 0; Offset < Leaf.GetNumTriangles(); ++Offset) AddTriangle(Leaf.GetTriangleIndex() + Offset);
+				for (uint32_t Offset = 0; Offset < Leaf.GetNumTriangles(); ++Offset)
+				    AddTriangle(Leaf.GetTriangleIndex() + Offset);
 				continue;
 			}
 			const BVHNodeBatch* Node = reinterpret_cast<const BVHNodeBatch*>(Memory + Data);
 			for (uint32_t Child = 0; Child < SIMD_WIDTH; ++Child)
 			{
-				if (Node->IsEmpty(Child)) continue;
-				const Box3 ChildBounds(Vector3(Node->minx[Child], Node->miny[Child], Node->minz[Child]),
-					Vector3(Node->maxx[Child], Node->maxy[Child], Node->maxz[Child]));
-				if (Bounds.Intersect(ChildBounds)) Stack.push_back(Node->Data[Child]);
+			    if (Node->IsEmpty(Child))
+				continue;
+			    const Box3 ChildBounds(Vector3(Node->minx[Child], Node->miny[Child], Node->minz[Child]),
+						   Vector3(Node->maxx[Child], Node->maxy[Child], Node->maxz[Child]));
+			    if (Bounds.Intersect(ChildBounds))
+				Stack.push_back(Node->Data[Child]);
 			}
 		}
 		std::sort(Triangles.begin(), Triangles.end());
@@ -300,7 +314,7 @@ namespace Riemann
 		{
 			for (uint32_t TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 			{
-				Callback(Context, GetVertex(TriangleIndex, 0), GetVertex(TriangleIndex, 1), GetVertex(TriangleIndex, 2), BestDistance);
+				Callback(Context, TriangleIndex, GetVertex(TriangleIndex, 0), GetVertex(TriangleIndex, 1), GetVertex(TriangleIndex, 2), BestDistance);
 			}
 			return;
 		}
@@ -342,7 +356,7 @@ namespace Riemann
 				{
 					for (uint32_t TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 					{
-						Callback(Context, GetVertex(TriangleIndex, 0), GetVertex(TriangleIndex, 1), GetVertex(TriangleIndex, 2), BestDistance);
+						Callback(Context, TriangleIndex, GetVertex(TriangleIndex, 0), GetVertex(TriangleIndex, 1), GetVertex(TriangleIndex, 2), BestDistance);
 					}
 					return;
 				}
@@ -354,7 +368,7 @@ namespace Riemann
 		Candidates.erase(std::unique(Candidates.begin(), Candidates.end()), Candidates.end());
 		for (uint32_t TriangleIndex : Candidates)
 		{
-			Callback(Context, GetVertex(TriangleIndex, 0), GetVertex(TriangleIndex, 1), GetVertex(TriangleIndex, 2), BestDistance);
+			Callback(Context, TriangleIndex, GetVertex(TriangleIndex, 0), GetVertex(TriangleIndex, 1), GetVertex(TriangleIndex, 2), BestDistance);
 		}
 	}
 
@@ -390,6 +404,7 @@ namespace Riemann
 			{
 				Result->hitTime = t;
 				Result->hitIndex = triangleIndex;
+				Result->hitNormal = (v1 - v0).Cross(v2 - v0).SafeUnit();
 				return true;
 			}
 
@@ -397,6 +412,7 @@ namespace Riemann
 			{
 				Result->hitTime = t;
 				Result->hitIndex = triangleIndex;
+				Result->hitNormal = (v1 - v0).Cross(v2 - v0).SafeUnit();
 			}
 		}
 

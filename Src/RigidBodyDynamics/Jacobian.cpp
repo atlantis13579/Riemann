@@ -30,10 +30,13 @@ namespace Riemann
 
 		m_ReducedRagdoll = Context && (bodyA->ReducedRagdoll || bodyB->ReducedRagdoll);
 		m_Response.Changes.clear();
-		if (m_ReducedRagdoll) k = (float)Context->Response(bodyA, m_jva, m_jwa, bodyB, m_jvb, m_jwb, m_Response);
+		if (m_ReducedRagdoll)
+		    k = (float)Context->Response(bodyA, m_jva, m_jwa, bodyB, m_jvb, m_jwb, m_Response);
 		m_effectiveMass = k > 0 ? 1.0f / k : 0.0f;
 		m_totalLambda = 0.0f;
 
+		m_WriteA = bodyA->CastDynamic() && !bodyA->CastDynamic()->Freezing;
+		m_WriteB = bodyB->CastDynamic() && !bodyB->CastDynamic()->Freezing;
 		m_ga = ga;
 		m_gb = gb;
 		return;
@@ -55,22 +58,33 @@ namespace Riemann
 		m_totalLambda = Maths::Clamp(m_totalLambda + lambda, lambdamin, lambdamax);
 		lambda = m_totalLambda - oldTotalLambda;
 
-		if (m_ReducedRagdoll) { m_Response.Apply(lambda); return; }
-		m_ga->v += m_invmjva * lambda;
-		m_ga->w += m_invmjwa * lambda;
-		m_gb->v += m_invmjvb * lambda;
-		m_gb->w += m_invmjwb * lambda;
-		return;
+		AddVelocityImpulse(lambda);
 	}
 
 	void Jacobian::ApplyImpulse(float Impulse)
 	{
 		m_totalLambda += Impulse;
-		if (m_ReducedRagdoll) { m_Response.Apply(Impulse); return; }
-		m_ga->v += m_invmjva * Impulse;
-		m_ga->w += m_invmjwa * Impulse;
-		m_gb->v += m_invmjvb * Impulse;
-		m_gb->w += m_invmjwb * Impulse;
+		AddVelocityImpulse(Impulse);
+	}
+
+	void Jacobian::AddVelocityImpulse(float Impulse)
+	{
+		if (m_ReducedRagdoll)
+		{
+		    m_Response.Apply(Impulse);
+		    return;
+		}
+		// Independent islands may share an immovable boundary velocity.
+		if (m_WriteA)
+		{
+			m_ga->v += m_invmjva * Impulse;
+			m_ga->w += m_invmjwa * Impulse;
+		}
+		if (m_WriteB)
+		{
+			m_gb->v += m_invmjvb * Impulse;
+			m_gb->w += m_invmjwb * Impulse;
+		}
 	}
 
 	// With restitution slop, we take away just a little bit of energy every time a collision
@@ -105,7 +119,7 @@ namespace Riemann
 	{
 		m_contact = contact;
 
-		const float restitution = CombineRestitution(bodyA, bodyB);
+		const float restitution = contact->Surface.ResolveRestitution(CombineRestitution(bodyA, bodyB));
 		Vector3 va = phase[indexA].v;
 		Vector3 wa = phase[indexA].w;
 		Vector3 vb = phase[indexB].v;
@@ -115,15 +129,16 @@ namespace Riemann
 		closingSpeed = std::min(closingSpeed + kRestitutionSlop, 0.0f);
 		closingSpeed = closingSpeed < -kRestitutionSlop ? closingSpeed : 0.0f;
 		float bias = BaumgarteStabilizationTerm(dt, contact->PenetrationDepth, contact->SolverSlop >= 0.0f ? contact->SolverSlop : kPenetrationSlop) + restitution * closingSpeed;
-		if (contact->SolverSlop >= 0.0f && contact->PenetrationDepth < 0.0f) bias = -contact->PenetrationDepth / dt;
+		if (contact->SolverSlop >= 0.0f && contact->PenetrationDepth < 0.0f)
+		    bias = -contact->PenetrationDepth / dt;
 		m_jN.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Normal, bias, ReducedRagdolls);
-		m_jT.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Tangent, 0.0f, ReducedRagdolls);
-		m_jB.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Binormal, 0.0f, ReducedRagdolls);
+		m_jT.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Tangent, -contact->Surface.TargetVelocity.Dot(contact->Tangent), ReducedRagdolls);
+		m_jB.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Binormal, -contact->Surface.TargetVelocity.Dot(contact->Binormal), ReducedRagdolls);
 	}
 
 	void ContactJacobianSolver::SetupVelocityPass(Contact* contact, float dt, int n)
 	{
-		const float restitution = CombineRestitution(bodyA, bodyB);
+		const float restitution = contact->Surface.ResolveRestitution(CombineRestitution(bodyA, bodyB));
 		Vector3 va = phase[n + indexA].v;
 		Vector3 wa = phase[n + indexA].w;
 		Vector3 vb = phase[n + indexB].v;
@@ -135,16 +150,17 @@ namespace Riemann
 		float bias = contact->SolverSlop >= 0.0f && contact->PenetrationDepth < 0.0f
 			? -contact->PenetrationDepth / dt : restitution * closingSpeed;
 		m_jN.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Normal, bias, ReducedRagdolls);
-		m_jT.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Tangent, 0.0f, ReducedRagdolls);
-		m_jB.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Binormal, 0.0f, ReducedRagdolls);
+		m_jT.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Tangent, -contact->Surface.TargetVelocity.Dot(contact->Tangent), ReducedRagdolls);
+		m_jB.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Binormal, -contact->Surface.TargetVelocity.Dot(contact->Binormal), ReducedRagdolls);
 	}
 
 	void ContactJacobianSolver::Solve()
 	{
 		m_jN.Solve(0.0f, FLT_MAX);
-		if (UsePatchFriction) return;
+		if (UsePatchFriction)
+		    return;
 
-		float friction = bodyA->GetFrictionDynamic() * bodyB->GetFrictionDynamic();
+		const float friction = m_contact->Surface.ResolveDynamicFriction(bodyA->GetFrictionDynamic() * bodyB->GetFrictionDynamic());
 		float maxFriction = m_contact->SolverSlop >= 0.0f && m_contact->PenetrationDepth < 0.0f ? 0.0f : friction * m_jN.m_totalLambda;
 		m_jT.Solve(-maxFriction, maxFriction);
 		m_jB.Solve(-maxFriction, maxFriction);

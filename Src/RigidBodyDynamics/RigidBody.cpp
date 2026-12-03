@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <algorithm>
 #include <stdexcept>
+#include "WorldState.h"
 #include "RigidBody.h"
 #include "Ragdoll.h"
 #include "PhysicsMaterial.h"
@@ -12,6 +13,7 @@ namespace Riemann
 {
 	RigidBody::RigidBody()
 	{
+		mGuid = 0;
 		mMaterialId = 0;
 		mRestitutionOverride = -1.0f;
 		Parent = nullptr;
@@ -20,7 +22,18 @@ namespace Riemann
 		CM = Vector3::Zero();
 	}
 
+	void RigidBody::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(X, Q, V, W, CM, InvMass, InvInertia, mGuid, CollisionGroup, EnableCollisionWithinGroup,
+			mMaterialId, mRestitutionOverride, mFrictionDynamicOverride, mFrictionStaticOverride, mIgnoredCollisionBodies);
+	}
+
 	RigidBody::~RigidBody()
+	{
+		ClearCollisionIgnores();
+	}
+
+	void RigidBody::ClearCollisionIgnores()
 	{
 		// Collision ignores are reciprocal, so every remaining pointer is still alive.
 		for (RigidBody* other : mIgnoredCollisionBodies)
@@ -48,10 +61,12 @@ namespace Riemann
 			mIgnoredCollisionBodies.erase(Other);
 			Other->mIgnoredCollisionBodies.erase(this);
 		}
-		if (Changed) for (RigidBody* Body : { this, Other })
-		{
-			auto* Dynamic = Body->CastDynamic();
-			if (Dynamic && Dynamic->IslandSleepManaged) Dynamic->Wakeup();
+		if (Changed)
+		    for (RigidBody *Body : {this, Other})
+		    {
+			Riemann::RigidBodyDynamic* Dynamic = Body->CastDynamic();
+			if (Dynamic && Dynamic->IslandSleepManaged)
+			    Dynamic->Wakeup();
 		}
 	}
 
@@ -143,10 +158,11 @@ namespace Riemann
 
 	Matrix3		RigidBody::GetInverseInertia_WorldSpace() const
 	{
-		if (mRigidType == RigidType::Dynamic && static_cast<const RigidBodyDynamic*>(this)->Freezing) return Matrix3::Zero();
-		Matrix3 R = Q.ToRotationMatrix3();
-		Matrix3 invInertiaWorld = R * InvInertia * R.Transpose();
-		return invInertiaWorld;
+	    if (mRigidType == RigidType::Dynamic && static_cast<const RigidBodyDynamic *>(this)->Freezing)
+		return Matrix3::Zero();
+	    Matrix3 R = Q.ToRotationMatrix3();
+	    Matrix3 invInertiaWorld = R * InvInertia * R.Transpose();
+	    return invInertiaWorld;
 	}
 
 	Vector3		RigidBody::BodyLocalToWorld(const Vector3& Position) const
@@ -276,7 +292,8 @@ namespace Riemann
 			throw std::invalid_argument("Friction requires finite coefficients with static >= dynamic >= 0");
 		mFrictionDynamicOverride = Dynamic;
 		mFrictionStaticOverride = Static;
-		if (CastDynamic()) CastDynamic()->Wakeup();
+		if (CastDynamic())
+		    CastDynamic()->Wakeup();
 	}
 
 	// static
@@ -294,7 +311,7 @@ namespace Riemann
 		}
 		else if (param.rigidType == RigidType::Kinematic)
 		{
-			auto* Rigid = new RigidBodyKinematics;
+			Riemann::RigidBodyKinematics* Rigid = new RigidBodyKinematics;
 			Rigid->SetTransform(init_pose.pos, init_pose.quat);
 			Rigid->V = param.linearVelocity;
 			Rigid->W = param.angularVelocity;
@@ -341,6 +358,8 @@ namespace Riemann
 		this->Freezing = false;
 		this->SolverV = Vector3(INFINITY, INFINITY, INFINITY);
 		this->SolverW = Vector3(INFINITY, INFINITY, INFINITY);
+		this->CCDTargetPosition = init_pose.pos;
+		this->CCDTargetRotation = init_pose.quat;
 		this->CCDMotionFraction = 1.0f;
 		this->HadCCDContact = false;
 		this->CCDPreSolveVelocity = Vector3::Zero();
@@ -404,7 +423,11 @@ namespace Riemann
 
 	void		RigidBodyDynamic::Sleep()
 	{
-		if (ReducedRagdoll) { ReducedRagdoll->Sleep(); return; }
+	    if (ReducedRagdoll)
+	    {
+		ReducedRagdoll->Sleep();
+		return;
+	    }
 		if (!Sleeping)
 		{
 			Sleeping = true;
@@ -415,20 +438,32 @@ namespace Riemann
 
 	void RigidBodyDynamic::Freeze()
 	{
-		if (ReducedRagdoll) { ReducedRagdoll->SetFrozen(true); return; }
+	    if (ReducedRagdoll)
+	    {
+		ReducedRagdoll->SetFrozen(true);
+		return;
+	    }
 		Freezing = true;
 		Sleeping = true;
 	}
 
 	void RigidBodyDynamic::Defreeze()
 	{
-		if (ReducedRagdoll) { ReducedRagdoll->SetFrozen(false); return; }
+	    if (ReducedRagdoll)
+	    {
+		ReducedRagdoll->SetFrozen(false);
+		return;
+	    }
 		Freezing = false;
 	}
 
 	void		RigidBodyDynamic::Wakeup()
 	{
-		if (ReducedRagdoll) { ReducedRagdoll->Wakeup(); return; }
+	    if (ReducedRagdoll)
+	    {
+		ReducedRagdoll->Wakeup();
+		return;
+	    }
 		++m_WakeRevision;
 		if (!Freezing)
 		{

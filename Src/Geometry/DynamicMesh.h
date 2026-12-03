@@ -47,10 +47,13 @@ namespace Riemann
 	template<typename T, typename Vec>
 	static int FindTriIndex(T VertexID, const Vec& TriangleVerts)
 	{
-		if (TriangleVerts[0] == VertexID) return 0;
-		if (TriangleVerts[1] == VertexID) return 1;
-		if (TriangleVerts[2] == VertexID) return 2;
-		return -1;
+	    if (TriangleVerts[0] == VertexID)
+		return 0;
+	    if (TriangleVerts[1] == VertexID)
+		return 1;
+	    if (TriangleVerts[2] == VertexID)
+		return 2;
+	    return -1;
 	}
 
 	template<typename T, typename Vec>

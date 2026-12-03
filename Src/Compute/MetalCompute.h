@@ -65,7 +65,8 @@ namespace Riemann
                     Result.API = "Metal";
                     id<MTLDevice> Device = MTLCreateSystemDefaultDevice();
                     Result.Available = Device != nil;
-                    if (Device) Result.DeviceName = Device.name.UTF8String;
+                    if (Device)
+                        Result.DeviceName = Device.name.UTF8String;
                     Result.Message = Device ? "Metal built; device detected" : "No Metal device detected";
                     return Result;
                 }
@@ -125,7 +126,7 @@ namespace Riemann
                 {
                     if (!bytes || bytes > 128u * 1024u * 1024u || bytes % 4)
                         throw std::runtime_error("Compute buffer exceeds supported capacity");
-                    auto buffer = std::make_shared<Buffer>();
+                    std::shared_ptr<Buffer> buffer = std::make_shared<Buffer>();
                     buffer->Size = bytes;
                     buffer->Resource = [Handle newBufferWithLength:bytes options:MTLResourceStorageModeShared];
                     if (!buffer->Resource)
@@ -137,7 +138,7 @@ namespace Riemann
             {
                 @autoreleasepool
                 {
-                    auto &library = Libraries[source];
+                    id<MTLLibrary> &library = Libraries[source];
                     if (!library)
                     {
                         MTLCompileOptions *options = [[MTLCompileOptions alloc] init];
@@ -153,13 +154,11 @@ namespace Riemann
                     id<MTLFunction> function = [library newFunctionWithName:[NSString stringWithUTF8String:entry]];
                     if (!function)
                         throw std::runtime_error(std::string("Metal kernel missing: ") + entry);
-                    auto program = std::make_shared<Program>();
+                    std::shared_ptr<Program> program = std::make_shared<Program>();
                     NSError *error = nil;
                     program->Pipeline = [Handle newComputePipelineStateWithFunction:function error:&error];
                     if (!program->Pipeline)
                         throw std::runtime_error(ErrorText(error));
-                    if (program->Pipeline.maxTotalThreadsPerThreadgroup < 256)
-                        throw std::runtime_error("Metal device cannot run 256-thread compute groups");
                     return program;
                 }
             }
@@ -174,12 +173,15 @@ namespace Riemann
                 }
             }
             void Dispatch(const SharedProgram &program, const Bindings &buffers, const Constants &constants,
-                          int threads)
+                          int threads, int groupSize = 256)
             {
                 @autoreleasepool
                 {
-                    if (threads <= 0 || threads > 65535 * 256)
+                    if (threads <= 0 || groupSize <= 0 || threads > 65535LL * groupSize ||
+                        static_cast<std::size_t>(groupSize) > program->Pipeline.maxTotalThreadsPerThreadgroup)
+                    {
                         throw std::runtime_error("Compute dispatch exceeds capacity");
+                    }
                     if (!Commands)
                     {
                         Commands = [Queue commandBuffer];
@@ -196,8 +198,8 @@ namespace Riemann
                                    atIndex:i];
                     [Encoder setBytes:&constants length:sizeof(constants) atIndex:8];
                     [Encoder setThreadgroupMemoryLength:256 * sizeof(float) atIndex:0];
-                    [Encoder dispatchThreadgroups:MTLSizeMake((threads + 255) / 256, 1, 1)
-                            threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                    [Encoder dispatchThreadgroups:MTLSizeMake((threads + groupSize - 1) / groupSize, 1, 1)
+                            threadsPerThreadgroup:MTLSizeMake(groupSize, 1, 1)];
                 }
             }
             void Download(const std::vector<Readback> &requests)
@@ -205,7 +207,7 @@ namespace Riemann
                 @autoreleasepool
                 {
                     Submit(true);
-                    for (const auto &request : requests)
+                    for (const Readback &request : requests)
                     {
                         if (!request.Source || request.Bytes > request.Source->Size)
                             throw std::runtime_error("Compute download exceeds buffer size");

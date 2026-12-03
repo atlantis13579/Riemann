@@ -1,3 +1,4 @@
+#include "../RigidBodyDynamics/WorldState.h"
 #include "AerodynamicsRigidCoupling.h"
 
 #include <algorithm>
@@ -183,6 +184,12 @@ namespace Riemann
 	{
 	}
 
+	void AerodynamicsRigidCoupling::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(m_Settings, m_SettingsValid, m_Handles, m_Centers, m_Loads, m_FilterSamples, m_SampleShapes);
+		state.RequireUnchanged(m_Simulation);
+	}
+
 	AerodynamicsRigidCoupling::AerodynamicsRigidCoupling(AerodynamicsSimulation* Simulation,
 		const AerodynamicsRigidCouplingSettings& Settings)
 		: m_Simulation(Simulation)
@@ -219,14 +226,17 @@ namespace Riemann
 
 		if (m_Simulation->SupportsMovingObstacles())
 		{
-			if (m_Loads.size() != m_Handles.size()) return false;
-			for (size_t I = 0; I < m_Loads.size(); ++I)
-			{
-				if (!m_Handles[I].IsValid() || std::find(Rigid->mGeometryHandles.begin(), Rigid->mGeometryHandles.end(), m_Handles[I]) == Rigid->mGeometryHandles.end()) continue;
-				Result->Force += m_Loads[I].Force;
-				Result->Torque += m_Loads[I].Torque + (m_Centers[I] - Rigid->X).Cross(m_Loads[I].Force);
-			}
-			if (!IsFiniteVector(Result->Force) || !IsFiniteVector(Result->Torque)) return false;
+		    if (m_Loads.size() != m_Handles.size())
+			return false;
+		    for (size_t I = 0; I < m_Loads.size(); ++I)
+		    {
+			if (!m_Handles[I].IsValid() || std::find(Rigid->mGeometryHandles.begin(), Rigid->mGeometryHandles.end(), m_Handles[I]) == Rigid->mGeometryHandles.end())
+			    continue;
+			Result->Force += m_Loads[I].Force;
+			Result->Torque += m_Loads[I].Torque + (m_Centers[I] - Rigid->X).Cross(m_Loads[I].Force);
+		    }
+		    if (!IsFiniteVector(Result->Force) || !IsFiniteVector(Result->Torque))
+			return false;
 		}
 		else
 		{
@@ -306,23 +316,25 @@ namespace Riemann
 
 	bool AerodynamicsRigidCoupling::BuildObstacle(const Geometry* GeometryObject, AerodynamicsObstacle& Obstacle)
 	{
-		if (!GeometryObject) return false;
-		const RigidBody* Body = GeometryObject->GetParent<RigidBody>();
-		const Transform T = Body ? Body->GetGeometryTransform(GeometryObject) : *GeometryObject->GetTransform();
-		Obstacle = AerodynamicsObstacle();
-		Obstacle.Rotation = T.quat;
-		if (const Sphere3* Sphere = GeometryObject->GetShapeObj<Sphere3>())
-		{
-			Obstacle.Center = T * Sphere->Center;
-			Obstacle.Radius = Sphere->Radius;
-		}
+	    if (!GeometryObject)
+		return false;
+	    const RigidBody *Body = GeometryObject->GetParent<RigidBody>();
+	    const Transform T = Body ? Body->GetGeometryTransform(GeometryObject) : *GeometryObject->GetTransform();
+	    Obstacle = AerodynamicsObstacle();
+	    Obstacle.Rotation = T.quat;
+	    if (const Sphere3 *Sphere = GeometryObject->GetShapeObj<Sphere3>())
+	    {
+		Obstacle.Center = T * Sphere->Center;
+		Obstacle.Radius = Sphere->Radius;
+	    }
 		else if (const AxisAlignedBox3* Box = GeometryObject->GetShapeObj<AxisAlignedBox3>())
 		{
 			Obstacle.Type = AerodynamicsObstacle::Shape::Box;
 			Obstacle.Center = T * ((Box->Min + Box->Max) * 0.5f);
 			Obstacle.HalfExtent = (Box->Max - Box->Min) * 0.5f;
 		}
-		else return false;
+		else
+			return false;
 		if (Body && Body->mRigidType != RigidType::Static)
 		{
 			Obstacle.LinearVelocity = Body->V + Body->W.Cross(Obstacle.Center - Body->X);
@@ -333,32 +345,40 @@ namespace Riemann
 
 	bool AerodynamicsRigidCoupling::Synchronize(const std::vector<Geometry*>& Geometries, const std::vector<AerodynamicsSurfaceMesh>& Surfaces)
 	{
-		if (!IsValid()) return false;
-		if (!m_Simulation->SupportsMovingObstacles())
-		{
-			m_Loads.clear(); m_Handles.clear(); m_Centers.clear();
-			m_FilterSamples = true; m_SampleShapes.clear();
-			m_SampleShapes.insert(Geometries.begin(), Geometries.end()); return true;
-		}
+	    if (!IsValid())
+		return false;
+	    if (!m_Simulation->SupportsMovingObstacles())
+	    {
+		m_Loads.clear();
+		m_Handles.clear();
+		m_Centers.clear();
+		m_FilterSamples = true;
+		m_SampleShapes.clear();
+		m_SampleShapes.insert(Geometries.begin(), Geometries.end());
+		return true;
+	    }
 		std::vector<AerodynamicsObstacle> Obstacles;
 		std::vector<GeometryHandle> Ids;
 		std::vector<Vector3> Centers;
 		for (const Geometry* G : Geometries)
 		{
 			AerodynamicsObstacle O;
-			if (!BuildObstacle(G, O)) continue;
+			if (!BuildObstacle(G, O))
+			    continue;
 			Obstacles.push_back(O);
 			const RigidBody* Body = G->GetParent<RigidBody>();
 			Ids.push_back(Body ? Body->FindGeometryHandle(G) : GeometryHandle());
 			Centers.push_back(O.Center);
 		}
-		if (!m_Simulation->SetMovingBoundaries(Obstacles, Surfaces)) return false;
+		if (!m_Simulation->SetMovingBoundaries(Obstacles, Surfaces))
+		    return false;
 		m_Handles.swap(Ids); m_Centers.swap(Centers); m_Loads.clear();
 		return true;
 	}
 
 	void AerodynamicsRigidCoupling::Update(float)
 	{
-		if (!IsValid() || !m_Simulation->ComputeRigidLoads(m_Simulation->GetSettings().AmbientDensity, m_Loads)) m_Loads.clear();
+	    if (!IsValid() || !m_Simulation->ComputeRigidLoads(m_Simulation->GetSettings().AmbientDensity, m_Loads))
+		m_Loads.clear();
 	}
 }

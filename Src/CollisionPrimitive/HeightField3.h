@@ -22,6 +22,7 @@ namespace Riemann
 		float		hitTime;
 		Vector3		hitNormal;
 		uint32_t	cellIndex;
+		uint32_t faceIndex;
 		int		    hitTestCount;
 
 		void AddTestCount(int Count)
@@ -80,6 +81,10 @@ namespace Riemann
 		int		SmoothHeightCircle(float centerX, float centerZ, float radius, float strength = 1.0f, int iterations = 1, bool linearFalloff = true);
 		int		DigCrater(float centerX, float centerZ, float radius, float depth, bool linearFalloff = true);
 		bool	SetTriangleHole(int cellX, int cellZ, int triangleIndex, bool hole);
+		uint32_t GetTriangleFaceIndex(int x, int z, int packedTriangle) const
+		{
+			return 2 * (z * nX + x) + (IsTriangleHole(x, z, 0) ? 1 : packedTriangle);
+		}
 		bool	IsTriangleHole(int cellX, int cellZ, int triangleIndex) const;
 		void	RecalculateBounds();
 		uint64_t GetRevision() const { return Revision; }
@@ -138,7 +143,7 @@ namespace Riemann
 
 	private:
 		bool IsValid() const;
-		bool QuantizeHeight(double height, int16_t& sample) const;
+		bool QuantizeHeight(float height, int16_t& sample) const;
 		bool GetBrushRange(float centerX, float centerZ, float radius, int& minX, int& minZ, int& maxX, int& maxZ) const;
 		void CompleteEdit(int minX, int minZ, int maxX, int maxZ, const Box3& previousBounds, bool rebuildBounds = true);
 		Box3 mLastEditBounds;

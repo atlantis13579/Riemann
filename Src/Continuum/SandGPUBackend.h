@@ -9,7 +9,8 @@ namespace Riemann
 	public:
 		virtual ~SandGPUBackend() = default;
 		virtual bool Relax(std::vector<float>& Heights, const std::vector<float>& Limits,
-			int Resolution, float Slope, float Rate, int Iterations, std::string& Error) = 0;
+			std::vector<float>& Moisture, int Resolution, float Slope, float Rate, float Seepage,
+			int Iterations, std::string& Error) = 0;
 	};
 	std::unique_ptr<SandGPUBackend> CreateSandCUDA();
 	std::unique_ptr<SandGPUBackend> CreateSandDX11();

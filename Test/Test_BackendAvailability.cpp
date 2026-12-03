@@ -8,8 +8,8 @@
 void TestBackendAvailability()
 {
     using namespace Riemann;
-    const auto Start = std::chrono::steady_clock::now();
-    const auto &C = GetBackendCapabilities();
+    const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+    const Riemann::BackendCapabilities &C = GetBackendCapabilities();
     std::printf("Build/device checks completed: %.3f ms\n", std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - Start).count());
     EXPECT(&C == &GetBackendCapabilities());

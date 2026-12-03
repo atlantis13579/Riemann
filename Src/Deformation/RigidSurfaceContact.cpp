@@ -34,35 +34,65 @@ namespace Riemann
 		double Length(const DVector& P) { return std::hypot(std::hypot(P.x, P.y), P.z); }
 		DVector SlidingImpulse(const ConstraintMassMatrix& Mass, const DVector& Right, const DVector& Normal, double Radius, double RankTolerance)
 		{
-			if (!(Radius > 0)) return DVector(0);
-			int AxisIndex = 0; for (int I = 1; I < 3; ++I) if (std::abs(Normal[I]) < std::abs(Normal[AxisIndex])) AxisIndex = I;
-			DVector Axis(0); Axis[AxisIndex] = 1; DVector U = Normal.Cross(Axis); U = U / Length(U); const DVector V = Normal.Cross(U);
-			const double KU = U.Dot(Mass * U), KV = V.Dot(Mass * V), KUV = U.Dot(Mass * V), Scale = std::max(KU, KV);
-			if (!(Scale > 0)) return DVector(0);
-			const double A = KU / Scale, B = KUV / Scale, C = KV / Scale;
-			const double Angle = std::atan2(2 * B, A - C) / 2, Cos = std::cos(Angle), Sin = std::sin(Angle);
-			const double Large = (A + C + std::hypot(A - C, 2 * B)) / 2;
-			const double Small = Large > 0 ? std::max(0.0, (A * C - B * B) / Large) : 0;
-			const double X = U.Dot(Right) / Scale, Y = V.Dot(Right) / Scale;
-			const double Plus = Large > 0 ? X * Cos + Y * Sin : 0;
-			const double Minus = Small > Large * RankTolerance ? -X * Sin + Y * Cos : 0;
-			// K t - r + eta t = 0 on the sliding circle. Diagonalizing its two
-			// tangent modes gives t_i=r_i/(k_i+eta). The norm decreases monotonically
-			// with eta; ||r||/radius is an upper bound for positive semidefinite K.
-			// This mass-metric projection also handles locked tangent modes and is
-			// different from radially clipping the unconstrained impulse.
-			auto Evaluate = [&](double Shift)
+		    if (!(Radius > 0))
+			return DVector(0);
+		    int AxisIndex = 0;
+		    for (int I = 1; I < 3; ++I)
+			if (std::abs(Normal[I]) < std::abs(Normal[AxisIndex]))
+			    AxisIndex = I;
+		    DVector Axis(0);
+		    Axis[AxisIndex] = 1;
+		    DVector U = Normal.Cross(Axis);
+		    U = U / Length(U);
+		    const DVector V = Normal.Cross(U);
+		    const double KU = U.Dot(Mass * U), KV = V.Dot(Mass * V), KUV = U.Dot(Mass * V), Scale = std::max(KU, KV);
+		    if (!(Scale > 0))
+			return DVector(0);
+		    const double A = KU / Scale, B = KUV / Scale, C = KV / Scale;
+		    const double Angle = std::atan2(2 * B, A - C) / 2, Cos = std::cos(Angle), Sin = std::sin(Angle);
+		    const double Large = (A + C + std::hypot(A - C, 2 * B)) / 2;
+		    const double Small = Large > 0 ? std::max(0.0, (A * C - B * B) / Large) : 0;
+		    const double X = U.Dot(Right) / Scale, Y = V.Dot(Right) / Scale;
+		    const double Plus = Large > 0 ? X * Cos + Y * Sin : 0;
+		    const double Minus = Small > Large * RankTolerance ? -X * Sin + Y * Cos : 0;
+		    // K t - r + eta t = 0 on the sliding circle. Diagonalizing its two
+		    // tangent modes gives t_i=r_i/(k_i+eta). The norm decreases monotonically
+		    // with eta; ||r||/radius is an upper bound for positive semidefinite K.
+		    // This mass-metric projection also handles locked tangent modes and is
+		    // different from radially clipping the unconstrained impulse.
+		    struct EvaluateCallable
+		    {
+			const double& Plus;
+			const double& Large;
+			const double& Minus;
+			const double& Small;
+			DVector& U;
+			const double& Cos;
+			const double& Sin;
+			const DVector& V;
+
+			Maths::TVector3<double> operator()(double Shift) const
 			{
 				const double P = Plus == 0 ? 0 : Plus / (Large + Shift), M = Minus == 0 ? 0 : Minus / (Small + Shift);
 				return U * (Cos * P - Sin * M) + V * (Sin * P + Cos * M);
-			};
-			double Low = 0, High = std::hypot(Plus, Minus) / Radius;
-			if (!std::isfinite(High)) throw std::overflow_error("Rigid surface sliding solve overflow");
-			for (int I = 0; I < MaximumFrictionIterations; ++I)
+			    }
+		    };
+		    EvaluateCallable Evaluate{Plus, Large, Minus, Small, U, Cos, Sin, V};
+		    double Low = 0, High = std::hypot(Plus, Minus) / Radius;
+		    if (!std::isfinite(High))
+			throw std::overflow_error("Rigid surface sliding solve overflow");
+		    for (int I = 0; I < MaximumFrictionIterations; ++I)
+		    {
+			const double Middle = Low + (High - Low) / 2;
+			const double Size = Length(Evaluate(Middle));
+			if (Size > Radius)
+			    Low = Middle;
+			else
 			{
-				const double Middle = Low + (High - Low) / 2; const double Size = Length(Evaluate(Middle));
-				if (Size > Radius) Low = Middle;
-				else { High = Middle; if (Radius - Size <= Radius * FrictionRelativeTolerance) break; }
+			    High = Middle;
+			    if (Radius - Size <= Radius * FrictionRelativeTolerance)
+				break;
+			}
 			}
 			return Evaluate(High);
 		}
@@ -74,27 +104,42 @@ namespace Riemann
 		const double NormalLength = Length(Double(Contact.Normal));
 		if (!Particles || Count < 1 || Count > 3 || !Material.IsValid() || !std::isfinite(Thickness) || Thickness < 0
 			|| !Finite(Double(Contact.Normal)) || !(NormalLength > 0) || !Finite(Double(Contact.PointA))
-			|| !Finite(Double(Contact.PointB)) || Contact.Conservative) throw std::invalid_argument("Invalid rigid surface contact");
+			|| !Finite(Double(Contact.PointB)) || Contact.Conservative)
+			throw std::invalid_argument("Invalid rigid surface contact");
 		m_Normal = Double(Contact.Normal) / NormalLength; m_Reference = Double(Contact.PointA) - Double(Contact.PointB);
 		double Weight = 0;
 		for (int I = 0; I < 3; ++I)
 		{
 			const double W = Contact.WeightsA[I];
-			if (!std::isfinite(W) || W < 0 || (I >= Count && W != 0)) throw std::invalid_argument("Invalid rigid surface weights");
+			if (!std::isfinite(W) || W < 0 || (I >= Count && W != 0))
+			    throw std::invalid_argument("Invalid rigid surface weights");
 			Weight += W;
 		}
-		if (std::abs(Weight - 1) > WeightTolerance) throw std::invalid_argument("Rigid surface weights must sum to one");
+		if (std::abs(Weight - 1) > WeightTolerance)
+		    throw std::invalid_argument("Rigid surface weights must sum to one");
 		for (int I = 0; I < Count; ++I)
 		{
-			const auto& P = Particles[I];
+			const Riemann::SurfaceContactParticle& P = Particles[I];
 			if (!P.Position || P.Position == Rigid.Center || !Finite(Double(*P.Position)) || !std::isfinite(P.InverseMass) || P.InverseMass < 0)
 				throw std::invalid_argument("Invalid rigid surface particle");
-			int J = 0; while (J < m_Count && m_Particles[J].Position != P.Position) ++J;
-			if (J == m_Count) { ++m_Count; m_Particles[J].Position = P.Position; m_Particles[J].InverseMass = P.InverseMass; }
-			else if (m_Particles[J].InverseMass != P.InverseMass) throw std::invalid_argument("Conflicting rigid surface particle mass");
+			int J = 0;
+			while (J < m_Count && m_Particles[J].Position != P.Position)
+			    ++J;
+			if (J == m_Count)
+			{
+			    ++m_Count;
+			    m_Particles[J].Position = P.Position;
+			    m_Particles[J].InverseMass = P.InverseMass;
+			}
+			else if (m_Particles[J].InverseMass != P.InverseMass)
+			    throw std::invalid_argument("Conflicting rigid surface particle mass");
 			m_Particles[J].Weight += Contact.WeightsA[I] / Weight;
 		}
-		for (int I = 0; I < m_Count; ++I) { const auto& P = m_Particles[I]; m_SoftMass += P.Weight * P.Weight * P.InverseMass; }
+		for (int I = 0; I < m_Count; ++I)
+		{
+		    const Riemann::RigidSurfaceContact::Particle &P = m_Particles[I];
+		    m_SoftMass += P.Weight * P.Weight * P.InverseMass;
+		}
 	}
 	void RigidSurfaceContact::Refresh(const SurfaceContactParticle* Particles, int Count, const RigidConstraintBody& Rigid,
 		const Vector3& LocalArm, const SurfaceContact& Contact, double Thickness)
@@ -115,8 +160,9 @@ namespace Riemann
 		DVector Point(0);
 		for (int I = 0; I < m_Count; ++I)
 		{
-			const auto P = Double(*m_Particles[I].Position);
-			if (!Finite(P)) throw std::invalid_argument("Non-finite rigid surface position");
+			const Maths::TVector3<double> P = Double(*m_Particles[I].Position);
+			if (!Finite(P))
+			    throw std::invalid_argument("Non-finite rigid surface position");
 			Point += P * m_Particles[I].Weight;
 		}
 		return Point;
@@ -124,45 +170,70 @@ namespace Riemann
 	double RigidSurfaceContact::GetNormalGap() const { return m_Normal.Dot(SoftPoint() - m_Rigid.Evaluate().Point) - m_Thickness; }
 	bool RigidSurfaceContact::Solve(float Dt)
 	{
-		if (!std::isfinite(Dt) || Dt <= 0) throw std::invalid_argument("Invalid rigid surface timestep");
-		const auto State = m_Rigid.Evaluate(); const DVector Separation = SoftPoint() - State.Point;
-		auto Mass = State.InversePointMass; for (int I = 0; I < 3; ++I) Mass[I][I] += m_SoftMass;
-		const DVector NormalResponse = Mass * m_Normal; const double NormalMass = m_Normal.Dot(NormalResponse);
-		if (!std::isfinite(NormalMass)) throw std::overflow_error("Rigid surface effective mass overflow");
-		if (!(NormalMass > 0)) return false;
-		const double Error = m_Normal.Dot(Separation) - m_Thickness, DtSquared = (double)Dt * Dt;
-		const double Weight = NormalMass * DtSquared, Scale = std::max(Weight, m_Material.Compliance);
-		if (!std::isfinite(Weight)) throw std::overflow_error("Rigid surface scaled response overflow");
-		const double Compliance = m_Material.Compliance / Scale;
-		const double Normal = std::max(0.0, m_NormalMultiplier - (Error * DtSquared / Scale + Compliance * m_NormalMultiplier) / (Weight / Scale + Compliance));
-		const double NormalDelta = Normal - m_NormalMultiplier;
-		const auto Project = [&](const DVector& V) { return V - m_Normal * m_Normal.Dot(V); };
-		ConstraintMassMatrix TangentMass;
-		for (int J = 0; J < 3; ++J)
+	    if (!std::isfinite(Dt) || Dt <= 0)
+		throw std::invalid_argument("Invalid rigid surface timestep");
+	    const Riemann::RigidPointResponse::Evaluation State = m_Rigid.Evaluate();
+	    const DVector Separation = SoftPoint() - State.Point;
+	    Riemann::ConstraintMassMatrix Mass = State.InversePointMass;
+	    for (int I = 0; I < 3; ++I)
+		Mass[I][I] += m_SoftMass;
+	    const DVector NormalResponse = Mass * m_Normal;
+	    const double NormalMass = m_Normal.Dot(NormalResponse);
+	    if (!std::isfinite(NormalMass))
+		throw std::overflow_error("Rigid surface effective mass overflow");
+	    if (!(NormalMass > 0))
+		return false;
+	    const double Error = m_Normal.Dot(Separation) - m_Thickness, DtSquared = (double)Dt * Dt;
+	    const double Weight = NormalMass * DtSquared, Scale = std::max(Weight, m_Material.Compliance);
+	    if (!std::isfinite(Weight))
+		throw std::overflow_error("Rigid surface scaled response overflow");
+	    const double Compliance = m_Material.Compliance / Scale;
+	    const double Normal = std::max(0.0, m_NormalMultiplier - (Error * DtSquared / Scale + Compliance * m_NormalMultiplier) / (Weight / Scale + Compliance));
+	    const double NormalDelta = Normal - m_NormalMultiplier;
+	    struct ProjectCallable
+	    {
+		RigidSurfaceContact* capturedOwner;
+
+		Maths::TVector3<double> operator()(const DVector &V) const
 		{
-			DVector Axis(0); Axis[J] = 1; const DVector Column = Project(Mass * Project(Axis));
-			for (int I = 0; I < 3; ++I) TangentMass[I][J] = Column[I];
-		}
+			return V - capturedOwner->m_Normal * capturedOwner->m_Normal.Dot(V);
+		    }
+	    };
+	    const ProjectCallable Project{this};
+	    ConstraintMassMatrix TangentMass;
+	    for (int J = 0; J < 3; ++J)
+	    {
+		DVector Axis(0);
+		Axis[J] = 1;
+		const DVector Column = Project(Mass * Project(Axis));
+		for (int I = 0; I < 3; ++I)
+		    TangentMass[I][J] = Column[I];
+	    }
 		const DVector Slip = Project(Separation - m_Reference + NormalResponse * NormalDelta);
 		DVector Tangent = m_TangentMultiplier - m_Rigid.SolveMass(TangentMass, Slip);
 		Tangent = Project(Tangent);
 		const double TangentLength = Length(Tangent); const bool Sliding = TangentLength > m_Material.StaticFriction * Normal;
-		if (Sliding) Tangent = SlidingImpulse(TangentMass, TangentMass * m_TangentMultiplier - Slip, m_Normal,
-			m_Material.DynamicFriction * Normal, m_Settings.RelativeTolerance);
+		if (Sliding)
+		    Tangent = SlidingImpulse(TangentMass, TangentMass * m_TangentMultiplier - Slip, m_Normal,
+					     m_Material.DynamicFriction * Normal, m_Settings.RelativeTolerance);
 		DVector Delta = m_Normal * NormalDelta + Tangent - m_TangentMultiplier;
-		if (!std::isfinite(Normal) || !Finite(Tangent) || !Finite(Delta)) throw std::overflow_error("Rigid surface multiplier overflow");
+		if (!std::isfinite(Normal) || !Finite(Tangent) || !Finite(Delta))
+		    throw std::overflow_error("Rigid surface multiplier overflow");
 		const double Step = m_Rigid.StepScale(State, -Delta); Delta *= Step;
-		const auto RigidNext = m_Rigid.Prepare(State, -Delta);
+		const Riemann::RigidPointResponse::Correction RigidNext = m_Rigid.Prepare(State, -Delta);
 		std::array<Vector3, 3> Next;
 		for (int I = 0; I < m_Count; ++I)
 		{
-			const auto& P = m_Particles[I]; const DVector Position = Double(*P.Position) + Delta * (P.InverseMass * P.Weight);
+			const Riemann::RigidSurfaceContact::Particle& P = m_Particles[I]; const DVector Position = Double(*P.Position) + Delta * (P.InverseMass * P.Weight);
 			Next[I] = Vector3((float)Position.x, (float)Position.y, (float)Position.z);
-			if (!Finite(Double(Next[I]))) throw std::overflow_error("Rigid surface position overflow");
+			if (!Finite(Double(Next[I])))
+			    throw std::overflow_error("Rigid surface position overflow");
 		}
 		const DVector Angular = m_AngularMultiplier + RigidNext.AngularMultiplier;
-		if (!Finite(Angular)) throw std::overflow_error("Rigid surface angular multiplier overflow");
-		for (int I = 0; I < m_Count; ++I) *m_Particles[I].Position = Next[I];
+		if (!Finite(Angular))
+		    throw std::overflow_error("Rigid surface angular multiplier overflow");
+		for (int I = 0; I < m_Count; ++I)
+		    *m_Particles[I].Position = Next[I];
 		m_Rigid.Commit(RigidNext); m_AngularMultiplier = Angular;
 		m_NormalMultiplier += NormalDelta * Step; m_TangentMultiplier += (Tangent - m_TangentMultiplier) * Step; m_Sliding = Sliding;
 		return Delta.SquareLength() > 0;

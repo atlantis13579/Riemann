@@ -295,17 +295,29 @@ namespace Riemann
 		static bool WalkMeshPlanar(const DynamicMesh* Mesh, int StartTri, int StartVID, Vector3 StartPt, int EndTri, int EndVertID, Vector3 EndPt, Vector3 WalkPlaneNormal, std::function<Vector3(const DynamicMesh*, int)> VertexToPosnFn,
 			bool AllowBackwardsSearch, float AcceptEndPtOutsideDist, float PtOnPlaneThresholdSq, std::vector<std::pair<MeshSurfacePoint, int>>& WalkedPath, float BackwardsTolerance)
 		{
-			auto SetTriVertPositions = [&VertexToPosnFn, &Mesh](Index3 TriVertIDs, Triangle3& Tri)
+			struct SetTriVertPositionsCallable
 			{
-				Tri.v0 = VertexToPosnFn(Mesh, TriVertIDs.a);
-				Tri.v1 = VertexToPosnFn(Mesh, TriVertIDs.b);
-				Tri.v2 = VertexToPosnFn(Mesh, TriVertIDs.c);
-			};
+				std::function<Vector3 (const DynamicMesh *, int)>& VertexToPosnFn;
+				const DynamicMesh *& Mesh;
 
-			auto PtInsideTri = [](const Vector3& BaryCoord, float BaryThreshold = 1e-6f)
-			{
-				return BaryCoord[0] >= -BaryThreshold && BaryCoord[1] >= -BaryThreshold && BaryCoord[2] >= -BaryThreshold;
+				void operator()(Index3 TriVertIDs, Triangle3& Tri) const
+				{
+					Tri.v0 = VertexToPosnFn(Mesh, TriVertIDs.a);
+					Tri.v1 = VertexToPosnFn(Mesh, TriVertIDs.b);
+					Tri.v2 = VertexToPosnFn(Mesh, TriVertIDs.c);
+				}
 			};
+			SetTriVertPositionsCallable SetTriVertPositions{VertexToPosnFn, Mesh};
+
+			struct PtInsideTriCallable
+			{
+
+				bool operator()(const Vector3& BaryCoord, float BaryThreshold = 1e-6f) const
+				{
+					return BaryCoord[0] >= -BaryThreshold && BaryCoord[1] >= -BaryThreshold && BaryCoord[2] >= -BaryThreshold;
+				}
+			};
+			PtInsideTriCallable PtInsideTri{};
             (void)PtInsideTri;
 
 			struct WalkIndices
@@ -1515,9 +1527,12 @@ namespace Riemann
 
 		static int FindEdgeOtherVertex(const Index2& EdgeVerts, int VertexID)
 		{
-			if (EdgeVerts.a == VertexID)		return EdgeVerts.b;
-			else if (EdgeVerts.b == VertexID)	return EdgeVerts.a;
-			else								return -1;
+		    if (EdgeVerts.a == VertexID)
+			return EdgeVerts.b;
+		    else if (EdgeVerts.b == VertexID)
+			return EdgeVerts.a;
+		    else
+			return -1;
 		}
 
 		static bool CollapseWouldChangeShapeOrUVs(
@@ -1625,45 +1640,57 @@ namespace Riemann
 							Index2 SourceEdgeTris = Mesh.GetEdgeT(SourceEID);
 							Index2 OppEdgeTris = e.Tri;
 
-							auto CanCollapseOverlayUVs = [&Mesh, KeepV, RemoveV, OtherV, NumLayers, LerpT, UVEqualThresholdSq](int SourceEdgeTID, int OppEdgeTID) -> bool
+							struct CanCollapseOverlayUVsCallable
 							{
-								Index3 SourceBaseTri = Mesh.GetTriangle(SourceEdgeTID);
-								Index3 OppBaseTri = Mesh.GetTriangle(OppEdgeTID);
-								int KeepSourceIdx = FindTriIndex(KeepV, SourceBaseTri);
-								int RemoveSourceIdx = FindTriIndex(RemoveV, SourceBaseTri);
-								int OtherOppIdx = FindTriIndex(OtherV, OppBaseTri);
-								if (!(KeepSourceIdx != -1 && RemoveSourceIdx != -1 && OtherOppIdx != -1))
-								{
-									return false;
-								}
+								const DynamicMesh& Mesh;
+								int KeepV;
+								int RemoveV;
+								int OtherV;
+								int NumLayers;
+								float LerpT;
+								float UVEqualThresholdSq;
 
-								for (int UVLayerIdx = 0; UVLayerIdx < NumLayers; UVLayerIdx++)
+								bool operator()(int SourceEdgeTID, int OppEdgeTID) const
 								{
-									const DynamicMeshUVOverlay* UVs = Mesh.Attributes()->GetUVLayer(UVLayerIdx);
-									if (UVs->ElementCount() < 3)
-									{
-										continue;
-									}
-									Index3 SourceT = UVs->GetTriangle(SourceEdgeTID);
-									Index3 OppT = UVs->GetTriangle(OppEdgeTID);
-									int KeepE = SourceT[KeepSourceIdx];
-									int RemoveE = SourceT[RemoveSourceIdx];
-									int OtherE = OppT[OtherOppIdx];
-									if (KeepE == -1 || RemoveE == -1 || OtherE == -1)
-									{
-										continue;
-									}
-									Vector2 OtherUV = UVs->GetElement(OtherE);
-									Vector2 RemoveUV = UVs->GetElement(RemoveE);
-									Vector2 KeepUV = UVs->GetElement(KeepE);
-									if ((Maths::LinearInterp(OtherUV, KeepUV, LerpT) -  RemoveUV).SquareLength() > UVEqualThresholdSq)
+									Index3 SourceBaseTri = Mesh.GetTriangle(SourceEdgeTID);
+									Index3 OppBaseTri = Mesh.GetTriangle(OppEdgeTID);
+									int KeepSourceIdx = FindTriIndex(KeepV, SourceBaseTri);
+									int RemoveSourceIdx = FindTriIndex(RemoveV, SourceBaseTri);
+									int OtherOppIdx = FindTriIndex(OtherV, OppBaseTri);
+									if (!(KeepSourceIdx != -1 && RemoveSourceIdx != -1 && OtherOppIdx != -1))
 									{
 										return false;
 									}
-								}
 
-								return true;
+									for (int UVLayerIdx = 0; UVLayerIdx < NumLayers; UVLayerIdx++)
+									{
+										const DynamicMeshUVOverlay* UVs = Mesh.Attributes()->GetUVLayer(UVLayerIdx);
+										if (UVs->ElementCount() < 3)
+										{
+											continue;
+										}
+										Index3 SourceT = UVs->GetTriangle(SourceEdgeTID);
+										Index3 OppT = UVs->GetTriangle(OppEdgeTID);
+										int KeepE = SourceT[KeepSourceIdx];
+										int RemoveE = SourceT[RemoveSourceIdx];
+										int OtherE = OppT[OtherOppIdx];
+										if (KeepE == -1 || RemoveE == -1 || OtherE == -1)
+										{
+											continue;
+										}
+										Vector2 OtherUV = UVs->GetElement(OtherE);
+										Vector2 RemoveUV = UVs->GetElement(RemoveE);
+										Vector2 KeepUV = UVs->GetElement(KeepE);
+										if ((Maths::LinearInterp(OtherUV, KeepUV, LerpT) -  RemoveUV).SquareLength() > UVEqualThresholdSq)
+										{
+											return false;
+										}
+									}
+
+									return true;
+								}
 							};
+							CanCollapseOverlayUVsCallable CanCollapseOverlayUVs{Mesh, KeepV, RemoveV, OtherV, NumLayers, LerpT, UVEqualThresholdSq};
 
 							// Non-boundary seam collapses must preserve both UV sides.
 							if (SourceEdgeTris.b != -1 || OppEdgeTris.b != -1)
@@ -2041,13 +2068,18 @@ namespace Riemann
 					int RemoveV = e.Vert[RemoveVIdx];
 					int KeepV = e.Vert[KeepVIdx];
 					// Preserve the boundary when a collapse removes a triangle with two boundary edges.
-					auto WouldRemoveTwoBoundaryEdges = [](const DynamicMesh& Mesh, int EID, int RemoveV)
+					struct WouldRemoveTwoBoundaryEdgesCallable
 					{
-						assert(Mesh.IsEdge(EID));
-						int OppV = Mesh.GetEdgeOpposingV(EID).a;
-						int NextOnTri = Mesh.FindEdge(RemoveV, OppV);
-						return Mesh.IsBoundaryEdge(NextOnTri);
+
+						bool operator()(const DynamicMesh& Mesh, int EID, int RemoveV) const
+						{
+							assert(Mesh.IsEdge(EID));
+							int OppV = Mesh.GetEdgeOpposingV(EID).a;
+							int NextOnTri = Mesh.FindEdge(RemoveV, OppV);
+							return Mesh.IsBoundaryEdge(NextOnTri);
+						}
 					};
+					WouldRemoveTwoBoundaryEdgesCallable WouldRemoveTwoBoundaryEdges{};
 					bool WouldRemoveNext = WouldRemoveTwoBoundaryEdges(*CutMesh[0], EID, RemoveV);
 					EMeshResult CollapseResult = CutMesh[0]->CollapseEdge(KeepV, RemoveV, 0, CollapseInfo);
 					if (CollapseResult == EMeshResult::Ok)
@@ -2394,33 +2426,53 @@ namespace Riemann
 				}
 
 				SparseOctree EdgeOctree(OtherMesh.GetBounds().Min, OtherMesh.GetBounds().Max, 7);
-				auto EdgeBounds = [&OtherMesh](int EID)
+				struct EdgeBoundsCallable
 				{
-					const DynamicMesh::Edge& e = OtherMesh.GetEdge(EID);
-					Vector3 A = OtherMesh.GetVertex(e.Vert[0]);
-					Vector3 B = OtherMesh.GetVertex(e.Vert[1]);
-					if (A.x > B.x)
+					DynamicMesh& OtherMesh;
+
+					Box3 operator()(int EID) const
 					{
-						std::swap(A.x, B.x);
+						const DynamicMesh::Edge& e = OtherMesh.GetEdge(EID);
+						Vector3 A = OtherMesh.GetVertex(e.Vert[0]);
+						Vector3 B = OtherMesh.GetVertex(e.Vert[1]);
+						if (A.x > B.x)
+						{
+							std::swap(A.x, B.x);
+						}
+						if (A.y > B.y)
+						{
+							std::swap(A.y, B.y);
+						}
+						if (A.z > B.z)
+						{
+							std::swap(A.z, B.z);
+						}
+						return Box3(A, B);
 					}
-					if (A.y > B.y)
-					{
-						std::swap(A.y, B.y);
-					}
-					if (A.z > B.z)
-					{
-						std::swap(A.z, B.z);
-					}
-					return Box3(A, B);
 				};
-				auto AddEdge = [&EdgeOctree, &OtherMesh, EdgeBounds](int EID)
+				EdgeBoundsCallable EdgeBounds{OtherMesh};
+				struct AddEdgeCallable
 				{
-					EdgeOctree.InsertObject(EID, EdgeBounds(EID));
+					SparseOctree& EdgeOctree;
+					EdgeBoundsCallable EdgeBounds;
+
+					void operator()(int EID) const
+					{
+						EdgeOctree.InsertObject(EID, EdgeBounds(EID));
+					}
 				};
-				auto UpdateEdge = [&EdgeOctree, &OtherMesh, EdgeBounds](int EID)
+				AddEdgeCallable AddEdge{EdgeOctree, EdgeBounds};
+				struct UpdateEdgeCallable
 				{
-					EdgeOctree.ReinsertObject(EID, EdgeBounds(EID));
+					SparseOctree& EdgeOctree;
+					EdgeBoundsCallable EdgeBounds;
+
+					void operator()(int EID) const
+					{
+						EdgeOctree.ReinsertObject(EID, EdgeBounds(EID));
+					}
 				};
+				UpdateEdgeCallable UpdateEdge{EdgeOctree, EdgeBounds};
 				for (int EID : CutBoundaryEdges[OtherMeshIdx])
 				{
 					AddEdge(EID);
@@ -2491,7 +2543,7 @@ namespace Riemann
 					}
 				}
 
-				for (auto& Match : FoundMatches)
+				for (std::pair<const int, int>& Match : FoundMatches)
 				{
 					CutMesh[MeshIdx]->SetVertex(Match.second, OtherMesh.GetVertex(Match.first));
 

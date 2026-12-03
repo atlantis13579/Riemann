@@ -6,6 +6,9 @@
 #include "Test.h"
 
 extern void TestCores();
+extern void TestRigidPrimitiveContacts();
+extern void TestRigidConstraintBatches();
+extern void TestWetSandBackends();
 extern void TestContactPersistence();
 extern void TestMeshContacts();
 extern void TestCollisionFiltering();
@@ -164,7 +167,8 @@ void TestAll(const std::vector<std::string>& filters)
 	RunTestGroup("ClothRigidCoupling", TestClothRigidCoupling, filters);
 	RunTestGroup("UnifiedBroadPhase", TestUnifiedBroadPhase, filters);
 	RunTestGroup("WorldAerodynamics", TestWorldAerodynamics, filters);
-	if (!filters.empty()) RunTestGroup("AerodynamicsPressureAccuracy", TestAerodynamicsPressureAccuracy, filters);
+	if (!filters.empty())
+	    RunTestGroup("AerodynamicsPressureAccuracy", TestAerodynamicsPressureAccuracy, filters);
 	RunTestGroup("SurfaceContact", TestSurfaceContact, filters);
 	RunTestGroup("DeformableAttachment", TestDeformableAttachment, filters);
 	RunTestGroup("DeformableCollision", TestDeformableCollision, filters);
@@ -183,6 +187,9 @@ void TestAll(const std::vector<std::string>& filters)
 	RunTestGroup("RigidAttachment", TestRigidAttachment, filters);
 	RunTestGroup("VehicleDynamics", TestVehicleDynamics, filters);
 	RunTestGroup("SparseJointSpaceDynamics", TestSparseJointSpaceDynamics, filters);
+	RunTestGroup("RigidPrimitiveContacts", TestRigidPrimitiveContacts, filters);
+	RunTestGroup("RigidConstraintBatches", TestRigidConstraintBatches, filters);
+	RunTestGroup("WetSandBackends", TestWetSandBackends, filters);
 	RunTestGroup("ContactPersistence", TestContactPersistence, filters);
 	RunTestGroup("MeshContacts", TestMeshContacts, filters);
 	RunTestGroup("CollisionFiltering", TestCollisionFiltering, filters);

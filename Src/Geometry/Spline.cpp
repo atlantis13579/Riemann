@@ -91,11 +91,23 @@ namespace Riemann
 		{
 			float len = (points[i + 1] - points[i]).Length();
 
-			auto f = [&](float t) {
-				Vector3 pos = Bezier::Calculate(p0, p1, p2, t);
-				float dist = (pos - interp[i]).Length();
-				return dist - len;
+			struct FCallable
+			{
+				const Vector3& p0;
+				const Vector3& p1;
+				Vector3& p2;
+				std::vector<Vector3>& interp;
+				size_t& i;
+				float& len;
+
+				float operator()(float t) const
+				{
+					Vector3 pos = Bezier::Calculate(p0, p1, p2, t);
+					float dist = (pos - interp[i]).Length();
+					return dist - len;
+				}
 			};
+			FCallable f{p0, p1, p2, interp, i, len};
 
 			// auto df = [&](float t) {
 			//	Vector3 pos = Bezier::Calculate(p0, p1, p2, t);

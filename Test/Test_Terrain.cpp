@@ -50,6 +50,25 @@ void TestTerrainEditing()
 
 	{
 		HeightField3 field;
+		field.Init(Box3(Vector3::Zero(), Vector3(6e20f, 1, 6e20f)), 7, 7);
+		field.AllocMemory();
+		EXPECT(field.FillHeightCircle(3e20f, 3e20f, 1.5e20f, 2.0f, 1.0f, false) == 9);
+		EXPECT(field.GetHeight(0) == 0 && field.GetHeight(24) == 2.0f);
+	}
+	{
+		HeightField3 field;
+		InitTerrain(field, 3, 3, huge / 65536.0f);
+		for (int I = 0; I < 9; ++I)
+		{
+			field.SetHeightRaw(I % 3, I / 3, 24576);
+		}
+		field.SetHeightRaw(1, 1, 0);
+		EXPECT(field.SmoothHeightCircle(1, 1, 0.25f, 1.0f, 1, false) == 1);
+		EXPECT(field.Cells[4].HeightSample == 21845);
+	}
+
+	{
+		HeightField3 field;
 		InitTerrain(field, 4, 3, 0.25f);
 		std::vector<float> values = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 		uint64_t revision = field.GetRevision();
@@ -236,7 +255,8 @@ void TestTerrainEditing()
 		EXPECT(!nearBody->Sleeping);
 		EXPECT(farBody->Sleeping);
 		EXPECT(frozenBody->Sleeping && frozenBody->Freezing);
-		for (int frame = 0; frame < 30; ++frame) world.Simulate();
+		for (int frame = 0; frame < 30; ++frame)
+		    world.Simulate();
 		EXPECT(nearBody->X.y < initialNear.y - 0.5f);
 		EXPECT_SAME(farBody->X, initialFar);
 		EXPECT_SAME(frozenBody->X, initialFrozen);

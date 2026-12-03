@@ -1,5 +1,9 @@
+#include "../Core/JobSystem.h"
 
+#include "WorldState.h"
 #include "NarrowPhase.h"
+#include "RigidBodyCompute.h"
+#include "../CollisionPrimitive/Capsule3.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -174,7 +178,8 @@ namespace Riemann
 		const Vector3 Origin = PlaneState.ShapeToWorld.LocalToWorld(Plane->GetOrigin());
 		const Vector3 Center = SphereState.ShapeToWorld.LocalToWorld(Sphere->Center);
 		const float Depth = Sphere->Radius - (Center - Origin).Dot(Normal);
-		if (!std::isfinite(Depth) || Depth < 0.0f || Normal.SquareLength() < 0.5f) return false;
+		if (!std::isfinite(Depth) || Depth < 0.0f || Normal.SquareLength() < 0.5f)
+		    return false;
 		const Vector3 SpherePoint = Center - Normal * Sphere->Radius;
 		const Vector3 PlanePoint = SpherePoint + Normal * Depth;
 		Contact Point;
@@ -208,37 +213,45 @@ namespace Riemann
 		const PrimitiveType ConvexType = ConvexState.Geom->GetShapeType();
 		const bool CanEstimatePenetration = ConvexType == PrimitiveType::BOX
 			|| ConvexType == PrimitiveType::SPHERE || ConvexType == PrimitiveType::CAPSULE;
-		auto EstimatePenetration = [&](const Vector3& WorldNormal, float InitialDepth) -> float
+		struct EstimatePenetrationCallable
 		{
-			if (!CanEstimatePenetration)
+			const bool& CanEstimatePenetration;
+			const GeometryWorldState& ConvexState;
+			const GeometryWorldState& ConcaveState;
+
+			float operator()(const Vector3& WorldNormal, float InitialDepth) const
 			{
-				return std::max(0.001f, InitialDepth);
-			}
-			float Lower = 0.0f;
-			float Upper = 0.01f;
-			Transform SeparatedTransform = ConvexState.ShapeToWorld;
-			SeparatedTransform.pos += WorldNormal * Upper;
-			while (Upper < 0.5f && ConvexState.Geom->Intersect(SeparatedTransform, ConcaveState.Geom, ConcaveState.ShapeToWorld))
-			{
-				Lower = Upper;
-				Upper *= 2.0f;
-				SeparatedTransform.pos = ConvexState.ShapeToWorld.pos + WorldNormal * Upper;
-			}
-			for (int Iteration = 0; Iteration < 8; ++Iteration)
-			{
-				const float Middle = (Lower + Upper) * 0.5f;
-				SeparatedTransform.pos = ConvexState.ShapeToWorld.pos + WorldNormal * Middle;
-				if (ConvexState.Geom->Intersect(SeparatedTransform, ConcaveState.Geom, ConcaveState.ShapeToWorld))
+				if (!CanEstimatePenetration)
 				{
-					Lower = Middle;
+					return std::max(0.001f, InitialDepth);
 				}
-				else
+				float Lower = 0.0f;
+				float Upper = 0.01f;
+				Transform SeparatedTransform = ConvexState.ShapeToWorld;
+				SeparatedTransform.pos += WorldNormal * Upper;
+				while (Upper < 0.5f && ConvexState.Geom->Intersect(SeparatedTransform, ConcaveState.Geom, ConcaveState.ShapeToWorld))
 				{
-					Upper = Middle;
+					Lower = Upper;
+					Upper *= 2.0f;
+					SeparatedTransform.pos = ConvexState.ShapeToWorld.pos + WorldNormal * Upper;
 				}
+				for (int Iteration = 0; Iteration < 8; ++Iteration)
+				{
+					const float Middle = (Lower + Upper) * 0.5f;
+					SeparatedTransform.pos = ConvexState.ShapeToWorld.pos + WorldNormal * Middle;
+					if (ConvexState.Geom->Intersect(SeparatedTransform, ConcaveState.Geom, ConcaveState.ShapeToWorld))
+					{
+						Lower = Middle;
+					}
+					else
+					{
+						Upper = Middle;
+					}
+				}
+				return std::min(0.2f, std::max(InitialDepth, Upper));
 			}
-			return std::min(0.2f, std::max(InitialDepth, Upper));
 		};
+		EstimatePenetrationCallable EstimatePenetration{CanEstimatePenetration, ConvexState, ConcaveState};
 
 		struct ConcaveContactCandidate
 		{
@@ -248,54 +261,65 @@ namespace Riemann
 			bool Valid = false;
 		};
 		ConcaveContactCandidate BestCandidate;
-		auto TrySweepCandidate = [&](const Transform& StartTransform, const Vector3& WorldDirection)
+		struct TrySweepCandidateCallable
 		{
-			Vector3 LocalPosition;
-			Vector3 LocalNormal;
-			float HitTime = 0.0f;
-			const Vector3 LocalDirection = StartTransform.WorldToLocalDirection(WorldDirection);
-			if (!ConvexState.Geom->Sweep(StartTransform, LocalDirection, ConcaveState.Geom,
-				ConcaveState.ShapeToWorld, &LocalPosition, &LocalNormal, &HitTime)
-				|| HitTime < 0.0f || HitTime > 1.0f)
-			{
-				return;
-			}
-			// An initial-overlap hit from the previous pose is not a collision when
-			// the current pose has already separated from the surface.
-			if (!CurrentlyIntersecting && HitTime <= 1.0e-5f)
-			{
-				return;
-			}
+			const GeometryWorldState& ConvexState;
+			const GeometryWorldState& ConcaveState;
+			const bool& CurrentlyIntersecting;
+			const Vector3& RelativeDisplacement;
+			EstimatePenetrationCallable& EstimatePenetration;
+			ConcaveContactCandidate& BestCandidate;
 
-			Vector3 WorldNormal = StartTransform.LocalToWorldDirection(LocalNormal).SafeUnit();
-			if (WorldNormal.IsZero())
+			void operator()(const Transform& StartTransform, const Vector3& WorldDirection) const
 			{
-				return;
-			}
-			if (WorldNormal.Dot(WorldDirection) > 0.0f)
-			{
-				WorldNormal = -WorldNormal;
-			}
-			if (ConcaveState.Geom->GetShapeType() == PrimitiveType::HEIGHTFIELD)
-			{
-				const Vector3 HeightFieldNormal = ConcaveState.ShapeToWorld.LocalToWorldDirection(Vector3::UnitY());
-				if (WorldNormal.Dot(HeightFieldNormal) < 0.0f)
+				Vector3 LocalPosition;
+				Vector3 LocalNormal;
+				float HitTime = 0.0f;
+				const Vector3 LocalDirection = StartTransform.WorldToLocalDirection(WorldDirection);
+				if (!ConvexState.Geom->Sweep(StartTransform, LocalDirection, ConcaveState.Geom,
+					ConcaveState.ShapeToWorld, &LocalPosition, &LocalNormal, &HitTime)
+					|| HitTime < 0.0f || HitTime > 1.0f)
+				{
+					return;
+				}
+				// An initial-overlap hit from the previous pose is not a collision when
+				// the current pose has already separated from the surface.
+				if (!CurrentlyIntersecting && HitTime <= 1.0e-5f)
+				{
+					return;
+				}
+
+				Vector3 WorldNormal = StartTransform.LocalToWorldDirection(LocalNormal).SafeUnit();
+				if (WorldNormal.IsZero())
+				{
+					return;
+				}
+				if (WorldNormal.Dot(WorldDirection) > 0.0f)
 				{
 					WorldNormal = -WorldNormal;
 				}
-			}
+				if (ConcaveState.Geom->GetShapeType() == PrimitiveType::HEIGHTFIELD)
+				{
+					const Vector3 HeightFieldNormal = ConcaveState.ShapeToWorld.LocalToWorldDirection(Vector3::UnitY());
+					if (WorldNormal.Dot(HeightFieldNormal) < 0.0f)
+					{
+						WorldNormal = -WorldNormal;
+					}
+				}
 
-			const float ImpactDepth = CurrentlyIntersecting ? 0.001f : std::max(0.001f,
-				-RelativeDisplacement.Dot(WorldNormal) * std::max(0.0f, 1.0f - HitTime));
-			const float PenetrationDepth = EstimatePenetration(WorldNormal, ImpactDepth);
-			if (!BestCandidate.Valid || PenetrationDepth < BestCandidate.Depth)
-			{
-				BestCandidate.Valid = true;
-				BestCandidate.Position = StartTransform.LocalToWorld(LocalPosition);
-				BestCandidate.Normal = WorldNormal;
-				BestCandidate.Depth = PenetrationDepth;
+				const float ImpactDepth = CurrentlyIntersecting ? 0.001f : std::max(0.001f,
+					-RelativeDisplacement.Dot(WorldNormal) * std::max(0.0f, 1.0f - HitTime));
+				const float PenetrationDepth = EstimatePenetration(WorldNormal, ImpactDepth);
+				if (!BestCandidate.Valid || PenetrationDepth < BestCandidate.Depth)
+				{
+					BestCandidate.Valid = true;
+					BestCandidate.Position = StartTransform.LocalToWorld(LocalPosition);
+					BestCandidate.Normal = WorldNormal;
+					BestCandidate.Depth = PenetrationDepth;
+				}
 			}
 		};
+		TrySweepCandidateCallable TrySweepCandidate{ConvexState, ConcaveState, CurrentlyIntersecting, RelativeDisplacement, EstimatePenetration, BestCandidate};
 
 		if (CurrentlyIntersecting)
 		{
@@ -416,8 +440,161 @@ namespace Riemann
 		return Manifold->NumContactPointCount > 0;
 	}
 
+	static bool PackPrimitive(const GeometryWorldState& state, RigidPrimitiveShape& shape)
+	{
+		if (!state.Geom)
+		{
+			return false;
+		}
+		const Transform& pose = state.ShapeToWorld;
+		switch (state.Geom->GetShapeType())
+		{
+		case PrimitiveType::SPHERE:
+		{
+			const Sphere3& sphere = *state.Geom->GetShapeObj<Sphere3>();
+			shape.Center = pose.LocalToWorld(sphere.Center);
+			shape.Radius = sphere.Radius;
+			return true;
+		}
+		case PrimitiveType::CAPSULE:
+		{
+			const Capsule3& capsule = *state.Geom->GetShapeObj<Capsule3>();
+			shape.Center = pose.LocalToWorld(capsule.GetCenter());
+			shape.Size = pose.LocalToWorldDirection(capsule.GetAxis() * 0.5f);
+			shape.Radius = capsule.Radius;
+			return true;
+		}
+		case PrimitiveType::BOX:
+		{
+			const AxisAlignedBox3& box = *state.Geom->GetShapeObj<AxisAlignedBox3>();
+			shape.Type = RigidPrimitive::Box;
+			shape.Center = pose.LocalToWorld(box.GetCenter());
+			shape.Size = box.GetExtent();
+			shape.Rotation = pose.quat;
+			return true;
+		}
+		case PrimitiveType::PLANE:
+		{
+			const Plane3& plane = *state.Geom->GetShapeObj<Plane3>();
+			shape.Type = RigidPrimitive::Plane;
+			shape.Center = pose.LocalToWorld(plane.GetOrigin());
+			shape.Size = pose.LocalToWorldDirection(plane.Normal).UnitOr(Vector3::Zero());
+			return shape.Size != Vector3::Zero();
+		}
+		default:
+			return false;
+		}
+	}
+
 	class NarrowPhase_Contacts : public NarrowPhase
 	{
+		struct PairResult
+		{
+			std::vector<ContactManifold> Patches;
+			bool Refreshed = false;
+			bool Computed = false;
+		};
+
+		void GenerateDeviceContacts(GeometryWorldStateSpan states, const std::vector<OverlapPair>& overlaps,
+			std::vector<PairResult>& results)
+		{
+			// Bound transfers even when a large, dense island has millions of candidates.
+			constexpr size_t batchSize = 32768;
+			std::vector<int> slots(states.size(), -1), packedStates;
+			std::vector<RigidPrimitiveShape> shapes;
+			std::vector<RigidPrimitivePair> queries;
+			std::vector<size_t> indices;
+			std::vector<RigidContactPatch> patches;
+			const std::function<int(int)> pack = [&](int index)
+			{
+				int& slot = slots[index];
+				if (slot == -1)
+				{
+					RigidPrimitiveShape shape;
+					if (!PackPrimitive(states[index], shape))
+					{
+						slot = -2;
+					}
+					else
+					{
+						slot = static_cast<int>(shapes.size());
+						shapes.push_back(shape);
+						packedStates.push_back(index);
+					}
+				}
+				return slot;
+			};
+			for (size_t first = 0; first < overlaps.size(); first += batchSize)
+			{
+				const size_t end = std::min(first + batchSize, overlaps.size());
+				size_t hostTests = 0, cached = 0, witnesses = 0;
+				for (size_t i = first; i < end; ++i)
+				{
+					if (results[i].Refreshed)
+					{
+						++cached;
+						continue;
+					}
+					const OverlapPair& pair = overlaps[i];
+					const int a = pack(pair.index1), b = pack(pair.index2);
+					if (a < 0 || b < 0 || (shapes[a].Type == RigidPrimitive::Plane && shapes[b].Type == RigidPrimitive::Plane))
+					{
+						++hostTests;
+						continue;
+					}
+					const GeometryWorldState& stateA = states[pair.index1];
+					const GeometryWorldState& stateB = states[pair.index2];
+					float limit = 0;
+					if (ContactGeneration::UsesOffsets(stateA, stateB, m_ContactSettings))
+					{
+						limit = ContactGeneration::GenerationDistance(stateA, stateB, m_ContactSettings, m_Dt)
+							+ ContactGeneration::Tolerance(stateA, stateB, m_ContactSettings);
+					}
+					queries.push_back({static_cast<uint32_t>(a), static_cast<uint32_t>(b), limit});
+					indices.push_back(i);
+				}
+				m_RigidCompute->GenerateContacts(shapes, queries, patches);
+				for (size_t row = 0; row < patches.size(); ++row)
+				{
+					const RigidContactPatch& patch = patches[row];
+					if (patch.Count == RigidContactPatch::Unresolved)
+					{
+						++hostTests;
+						continue;
+					}
+					PairResult& result = results[indices[row]];
+					witnesses += patch.Count;
+					result.Computed = true;
+					result.Patches.clear();
+					if (!patch.Count)
+					{
+						continue;
+					}
+					const OverlapPair& pair = overlaps[indices[row]];
+					const GeometryWorldState& a = states[pair.index1];
+					const GeometryWorldState& b = states[pair.index2];
+					result.Patches.emplace_back();
+					ContactManifold& manifold = result.Patches.back();
+					for (uint32_t k = 0; k < patch.Count; ++k)
+					{
+						const RigidContactWitness& witness = patch.Points[k];
+						const Vector3 pointB = witness.PointA + patch.Normal * witness.Separation;
+						ContactGeneration::AddWitness(pair.index1, pair.index2, a, b, m_ContactSettings, manifold,
+							witness.PointA, pointB, patch.Normal, -witness.Separation);
+					}
+					ContactGeneration::ApplyOffsets(a, b, m_ContactSettings, manifold);
+				}
+				m_RigidCompute->RecordContactWork(hostTests, cached, witnesses);
+				for (int state : packedStates)
+				{
+					slots[state] = -1;
+				}
+				shapes.clear();
+				packedStates.clear();
+				queries.clear();
+				indices.clear();
+			}
+		}
 	public:
 		NarrowPhase_Contacts(bool Persistent, const ContactPersistenceSettings& Settings, const MeshContactSettings& MeshSettings)
 			: m_Persistent(Persistent), m_Cache(Settings), m_Mesh(MeshSettings)
@@ -428,94 +605,172 @@ namespace Riemann
 		void CollisionDetection(GeometryWorldStateSpan States, const std::vector<OverlapPair>& Overlaps,
 			std::vector<ContactManifold*>* Manifolds) override
 		{
-			m_ManifoldPool.clear(); Manifolds->clear();
-			for (const OverlapPair& Pair : Overlaps)
+			m_ManifoldPool.clear();
+			Manifolds->clear();
+			std::vector<PairResult> Results(Overlaps.size());
+			for (size_t I = 0; m_Persistent && I < Overlaps.size(); ++I)
 			{
+				const OverlapPair& Pair = Overlaps[I];
 				const GeometryWorldState& A = States[Pair.index1];
 				const GeometryWorldState& B = States[Pair.index2];
-				if (!A.Geom || !B.Geom) continue;
-				std::vector<ContactManifold> Patches;
-				const std::vector<uint32_t> CachedIds = m_Persistent ? m_Cache.GetPatchIds(A, B) : std::vector<uint32_t>();
+				if (!A.Geom || !B.Geom)
+					continue;
+				std::vector<ContactManifold>& Patches = Results[I].Patches;
+				bool& Refreshed = Results[I].Refreshed;
+				const std::vector<uint32_t> CachedIds = m_Cache.GetPatchIds(A, B);
 				// Field patches regenerate their geometry while retaining feature/impulse matching.
-				bool Refreshed = !CachedIds.empty() && !m_ContactSettings.SpeculativeContacts && !DistanceFieldCollision::HasField(A.Geom, B.Geom);
+				Refreshed = !CachedIds.empty() && !m_ContactSettings.SpeculativeContacts && !DistanceFieldCollision::HasField(A.Geom, B.Geom);
 				for (uint32_t Id : CachedIds)
 				{
-					if (!Refreshed) break;
-					Patches.emplace_back();
-					ContactManifold& Patch = Patches.back();
-					Patch.indexA = Pair.index1; Patch.indexB = Pair.index2; Patch.PatchId = Id;
-					if (!m_Cache.Refresh(A, B, &Patch)) { Refreshed = false; break; }
+				    if (!Refreshed)
+					break;
+				    Patches.emplace_back();
+				    ContactManifold &Patch = Patches.back();
+				    Patch.indexA = Pair.index1;
+				    Patch.indexB = Pair.index2;
+				    Patch.PatchId = Id;
+				    if (!m_Cache.Refresh(A, B, &Patch))
+				    {
+					Refreshed = false;
+					break;
+				    }
 				}
-				if (!Refreshed)
+			}
+			if (m_RigidCompute && !Overlaps.empty())
+			{
+				GenerateDeviceContacts(States, Overlaps, Results);
+			}
+			const std::function<void(size_t)> Generate = [&](size_t I)
+			{
+				const OverlapPair& Pair = Overlaps[I];
+				const GeometryWorldState& A = States[Pair.index1];
+				const GeometryWorldState& B = States[Pair.index2];
+				if (Results[I].Refreshed || Results[I].Computed || !A.Geom || !B.Geom)
 				{
-					Patches.clear();
-					// Offsets and speculative gaps require per-triangle distances even when
-					// the legacy discrete mesh route is selected for ordinary contacts.
-					const bool Extended = ContactGeneration::UsesOffsets(A, B, m_ContactSettings);
-					if (DistanceFieldCollision::HasField(A.Geom, B.Geom) && (IsConcaveGeometry(A.Geom) || IsConcaveGeometry(B.Geom)))
-						m_Mesh.Generate(Pair.index1, Pair.index2, A, B, Patches,
-							ContactGeneration::GenerationDistance(A, B, m_ContactSettings, m_Dt),
-							ContactGeneration::Tolerance(A, B, m_ContactSettings));
-					else if (DistanceFieldCollision::HasField(A.Geom, B.Geom))
-					{
-						std::vector<DistanceFieldContact> Candidates;
-						DistanceFieldCollision::Generate(A.Geom, A.ShapeToWorld, B.Geom, B.ShapeToWorld,
-							ContactGeneration::GenerationDistance(A, B, m_ContactSettings, m_Dt), Candidates);
-						const auto* Field = A.Geom->GetShapeObj<DistanceFieldShape>();
-						if (!Field) Field = B.Geom->GetShapeObj<DistanceFieldShape>();
-						const float PatchNormalCosine = Field->GetSettings().PatchNormalCosine;
-						const float DepthTolerance = Field->GetField().GetCellSize() * Field->GetSettings().ManifoldDepthToleranceCells;
-						std::vector<std::pair<Vector3, float>> Depths;
-						for (const auto& Candidate : Candidates)
-						{
-							auto Existing = std::find_if(Depths.begin(), Depths.end(), [&](const auto& Entry) { return Entry.first.Dot(Candidate.Normal) >= PatchNormalCosine; });
-							if (Existing == Depths.end()) Depths.push_back({ Candidate.Normal, Candidate.Separation });
-							else Existing->second = std::min(Existing->second, Candidate.Separation);
-						}
-						for (const auto& Candidate : Candidates)
-						{
-							// Preserve the deepest supporting footprint. Distant positive-gap
-							// samples must not displace active rows merely to widen the patch.
-							bool Shallow = false;
-							for (const auto& Entry : Depths) if (Entry.first.Dot(Candidate.Normal) >= PatchNormalCosine && Candidate.Separation > Entry.second + DepthTolerance) { Shallow = true; break; }
-							if (Shallow) continue;
-							Contact Point; Point.PositionWorldA = Candidate.PointA; Point.PositionWorldB = Candidate.PointB;
-							Point.Normal = Candidate.Normal; Point.PenetrationDepth = -Candidate.Separation;
-							Point.PositionLocalA = GetContactRelativePosition(A, Point.PositionWorldA);
-							Point.PositionLocalB = GetContactRelativePosition(B, Point.PositionWorldB);
-							Point.FeatureA = Candidate.FeatureA; Point.FeatureB = Candidate.FeatureB; BuildContactBasis(&Point);
-							ContactManifold* Patch = nullptr;
-							for (auto& Existing : Patches) if (Existing.ContactPoints[0].Normal.Dot(Point.Normal) >= PatchNormalCosine) { Patch = &Existing; break; }
-							if (!Patch) { Patches.emplace_back(); Patch = &Patches.back(); Patch->PatchId = (uint32_t)Patches.size(); }
-							Patch->AddNewContact(Pair.index1, Pair.index2, Point);
-						}
-					}
-					else if ((m_Mesh.IsEnabled() || Extended) && (IsConcaveGeometry(A.Geom) || IsConcaveGeometry(B.Geom)))
-						m_Mesh.Generate(Pair.index1, Pair.index2, A, B, Patches,
-							ContactGeneration::GenerationDistance(A, B, m_ContactSettings, m_Dt),
-							Extended ? ContactGeneration::Tolerance(A, B, m_ContactSettings) : 0.0f);
-					else
-					{
-						ContactManifold Patch;
-						bool SeparationKnown;
-						if (ContactGeneration::GenerateSeparated(Pair.index1, Pair.index2, A, B, m_ContactSettings, m_Dt, Patch, SeparationKnown)
-							|| (!SeparationKnown && GenerateContactManifold(Pair.index1, Pair.index2, A, B, &Patch, m_ContactSettings))) Patches.push_back(Patch);
-					}
-					for (ContactManifold& Patch : Patches) ContactGeneration::ApplyOffsets(A, B, m_ContactSettings, Patch);
-					if (m_Persistent)
-						for (ContactManifold& Patch : Patches) m_Cache.Match(A, B, &Patch, false);
+					return;
 				}
+				std::vector<ContactManifold>& Patches = Results[I].Patches;
+				Patches.clear();
+				// Offsets and speculative gaps require per-triangle distances even when
+				// the legacy discrete mesh route is selected for ordinary contacts.
+				const bool Extended = ContactGeneration::UsesOffsets(A, B, m_ContactSettings);
+				if (DistanceFieldCollision::HasField(A.Geom, B.Geom) && (IsConcaveGeometry(A.Geom) || IsConcaveGeometry(B.Geom)))
+					m_Mesh.Generate(Pair.index1, Pair.index2, A, B, Patches,
+						ContactGeneration::GenerationDistance(A, B, m_ContactSettings, m_Dt),
+						ContactGeneration::Tolerance(A, B, m_ContactSettings));
+				else if (DistanceFieldCollision::HasField(A.Geom, B.Geom))
+				{
+					std::vector<DistanceFieldContact> Candidates;
+					DistanceFieldCollision::Generate(A.Geom, A.ShapeToWorld, B.Geom, B.ShapeToWorld,
+						ContactGeneration::GenerationDistance(A, B, m_ContactSettings, m_Dt), Candidates);
+					const Riemann::DistanceFieldShape* Field = A.Geom->GetShapeObj<DistanceFieldShape>();
+					if (!Field)
+					    Field = B.Geom->GetShapeObj<DistanceFieldShape>();
+					const float PatchNormalCosine = Field->GetSettings().PatchNormalCosine;
+					const float DepthTolerance = Field->GetField().GetCellSize() * Field->GetSettings().ManifoldDepthToleranceCells;
+					std::vector<std::pair<Vector3, float>> Depths;
+					for (const Riemann::DistanceFieldContact& Candidate : Candidates)
+					{
+						auto Existing = std::find_if(Depths.begin(), Depths.end(), [&](const std::pair<Vector3, float>& Entry) { return Entry.first.Dot(Candidate.Normal) >= PatchNormalCosine; });
+						if (Existing == Depths.end())
+						    Depths.push_back({Candidate.Normal, Candidate.Separation});
+						else
+						    Existing->second = std::min(Existing->second, Candidate.Separation);
+					}
+					for (const Riemann::DistanceFieldContact& Candidate : Candidates)
+					{
+						// Preserve the deepest supporting footprint. Distant positive-gap
+						// samples must not displace active rows merely to widen the patch.
+						bool Shallow = false;
+						for (const std::pair<Maths::TVector3<float>, float> &Entry : Depths)
+						    if (Entry.first.Dot(Candidate.Normal) >= PatchNormalCosine && Candidate.Separation > Entry.second + DepthTolerance)
+						    {
+							Shallow = true;
+							break;
+						    }
+						if (Shallow)
+						    continue;
+						Contact Point; Point.PositionWorldA = Candidate.PointA; Point.PositionWorldB = Candidate.PointB;
+						Point.Normal = Candidate.Normal; Point.PenetrationDepth = -Candidate.Separation;
+						Point.PositionLocalA = GetContactRelativePosition(A, Point.PositionWorldA);
+						Point.PositionLocalB = GetContactRelativePosition(B, Point.PositionWorldB);
+						Point.FeatureA = Candidate.FeatureA; Point.FeatureB = Candidate.FeatureB; BuildContactBasis(&Point);
+						ContactManifold* Patch = nullptr;
+						for (Riemann::ContactManifold &Existing : Patches)
+						    if (Existing.ContactPoints[0].Normal.Dot(Point.Normal) >= PatchNormalCosine)
+						    {
+							Patch = &Existing;
+							break;
+						    }
+						if (!Patch)
+						{
+						    Patches.emplace_back();
+						    Patch = &Patches.back();
+						    Patch->PatchId = (uint32_t)Patches.size();
+						}
+						Patch->AddNewContact(Pair.index1, Pair.index2, Point);
+					}
+				}
+				else if ((m_Mesh.IsEnabled() || Extended) && (IsConcaveGeometry(A.Geom) || IsConcaveGeometry(B.Geom)))
+					m_Mesh.Generate(Pair.index1, Pair.index2, A, B, Patches,
+						ContactGeneration::GenerationDistance(A, B, m_ContactSettings, m_Dt),
+						Extended ? ContactGeneration::Tolerance(A, B, m_ContactSettings) : 0.0f);
+				else
+				{
+					ContactManifold Patch;
+					bool SeparationKnown;
+					if (ContactGeneration::GenerateSeparated(Pair.index1, Pair.index2, A, B, m_ContactSettings, m_Dt, Patch, SeparationKnown)
+						|| (!SeparationKnown && GenerateContactManifold(Pair.index1, Pair.index2, A, B, &Patch, m_ContactSettings)))
+						Patches.push_back(Patch);
+				}
+				for (ContactManifold &Patch : Patches)
+				    ContactGeneration::ApplyOffsets(A, B, m_ContactSettings, Patch);
+			};
+			if (m_Jobs)
+				m_Jobs->ParallelFor(Overlaps.size(), 16, Generate);
+			else
+				for (size_t I = 0; I < Overlaps.size(); ++I)
+					Generate(I);
+
+			// Assign persistent IDs and publish contacts in broad-phase order.
+			for (size_t I = 0; I < Overlaps.size(); ++I)
+			{
+				const OverlapPair& Pair = Overlaps[I];
+				const GeometryWorldState& A = States[Pair.index1];
+				const GeometryWorldState& B = States[Pair.index2];
+				if (!A.Geom || !B.Geom)
+					continue;
+				std::vector<ContactManifold>& Patches = Results[I].Patches;
+				const bool Refreshed = Results[I].Refreshed;
+				if (m_Persistent && !Refreshed)
+					for (ContactManifold& Patch : Patches)
+						m_Cache.Match(A, B, &Patch, false);
 				std::vector<uint32_t> PatchIds;
 				for (ContactManifold& Patch : Patches)
 				{
-					if (!Patch.NumContactPointCount) continue;
-					PatchIds.push_back(Patch.PatchId);
-					if (m_Persistent) m_Cache.Store(A, B, Patch, 0.0f, !Refreshed);
-					ContactManifold* Output = m_ManifoldPool.allocate(); *Output = Patch;
-					Manifolds->push_back(Output);
+				    if (!Patch.NumContactPointCount)
+					continue;
+				    PatchIds.push_back(Patch.PatchId);
+				    if (m_Persistent)
+					m_Cache.Store(A, B, Patch, 0.0f, !Refreshed);
+				    ContactManifold *Output = m_ManifoldPool.allocate();
+				    *Output = Patch;
+				    Manifolds->push_back(Output);
 				}
-				if (m_Persistent) m_Cache.RetainPatches(A, B, PatchIds);
+				if (m_Persistent)
+				    m_Cache.RetainPatches(A, B, PatchIds);
 			}
+		}
+		void CaptureState(PhysicsStateRecorder& state) override
+		{
+			m_Cache.CaptureState(state);
+			state.Save(m_ContactSettings, m_Dt);
+			const bool triangleContacts = m_Mesh.IsEnabled();
+			state.AfterRestore([this, triangleContacts]()
+			{
+				m_ManifoldPool.clear();
+				m_Mesh.SetEnabled(triangleContacts);
+			});
 		}
 		void BeginFrame(uint64_t Frame) override { m_Cache.BeginFrame(Frame); }
 		void ResetState() override { m_Cache.Reset(); m_Mesh.Reset(); }

@@ -195,6 +195,7 @@
 		ADD23CBF288762CC00A849BE /* RigidBody.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ADD23CAB288762CC00A849BE /* RigidBody.cpp */; };
 		ADD23CC0288762CC00A849BE /* PhysicsWorld.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ADD23CAC288762CC00A849BE /* PhysicsWorld.cpp */; };
 		ADD23CC1288762CC00A849BE /* MotionIntegration.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ADD23CAD288762CC00A849BE /* MotionIntegration.cpp */; };
+		1B06F45E01814CF49C9908A1 /* RigidBodyCompute.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CF3476E02AAB4528BB1F5A95 /* RigidBodyCompute.cpp */; };
 		ADD23CC2288762CC00A849BE /* WarmStart.h in Headers */ = {isa = PBXBuildFile; fileRef = ADD23CAE288762CC00A849BE /* WarmStart.h */; };
 		ADD23CC3288762CC00A849BE /* Jacobian.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ADD23CAF288762CC00A849BE /* Jacobian.cpp */; };
 		ADD23CC4288762CC00A849BE /* Jacobian.h in Headers */ = {isa = PBXBuildFile; fileRef = ADD23CB0288762CC00A849BE /* Jacobian.h */; };
@@ -202,6 +203,8 @@
 		ADD23CC6288762CC00A849BE /* Ragdoll.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ADD23CB2288762CC00A849BE /* Ragdoll.cpp */; };
 		ADD23CC7288762CC00A849BE /* KinematicsTree.cpp in Sources */ = {isa = PBXBuildFile; fileRef = ADD23CB3288762CC00A849BE /* KinematicsTree.cpp */; };
 		ADD23CC8288762CC00A849BE /* MotionIntegration.h in Headers */ = {isa = PBXBuildFile; fileRef = ADD23CB4288762CC00A849BE /* MotionIntegration.h */; };
+		08CF1AA936B24D7593EF01C2 /* RigidBodyCompute.h in Headers */ = {isa = PBXBuildFile; fileRef = 632B36156CFB401FAE16CB17 /* RigidBodyCompute.h */; };
+		34E80E769B304DFDA7628013 /* RigidContactShader.h in Headers */ = {isa = PBXBuildFile; fileRef = 7126F136C4C3443B97A7AAEE /* RigidContactShader.h */; };
 		ADD23CC9288762CC00A849BE /* KinematicsTree.h in Headers */ = {isa = PBXBuildFile; fileRef = ADD23CB5288762CC00A849BE /* KinematicsTree.h */; };
 		ADD23CCA288762CC00A849BE /* Ragdoll.h in Headers */ = {isa = PBXBuildFile; fileRef = ADD23CB6288762CC00A849BE /* Ragdoll.h */; };
 		ADD23CF8288762ED00A849BE /* Quaternion.h in Headers */ = {isa = PBXBuildFile; fileRef = ADD23CE3288762EC00A849BE /* Quaternion.h */; };
@@ -457,6 +460,7 @@
 		ADD23CAB288762CC00A849BE /* RigidBody.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = RigidBody.cpp; path = ../../Src/RigidBodyDynamics/RigidBody.cpp; sourceTree = "<group>"; };
 		ADD23CAC288762CC00A849BE /* PhysicsWorld.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PhysicsWorld.cpp; path = ../../Src/RigidBodyDynamics/PhysicsWorld.cpp; sourceTree = "<group>"; };
 		ADD23CAD288762CC00A849BE /* MotionIntegration.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = MotionIntegration.cpp; path = ../../Src/RigidBodyDynamics/MotionIntegration.cpp; sourceTree = "<group>"; };
+		CF3476E02AAB4528BB1F5A95 /* RigidBodyCompute.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = RigidBodyCompute.cpp; path = ../../Src/RigidBodyDynamics/RigidBodyCompute.cpp; sourceTree = "<group>"; };
 		ADD23CAE288762CC00A849BE /* WarmStart.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = WarmStart.h; path = ../../Src/RigidBodyDynamics/WarmStart.h; sourceTree = "<group>"; };
 		ADD23CAF288762CC00A849BE /* Jacobian.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = Jacobian.cpp; path = ../../Src/RigidBodyDynamics/Jacobian.cpp; sourceTree = "<group>"; };
 		ADD23CB0288762CC00A849BE /* Jacobian.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = Jacobian.h; path = ../../Src/RigidBodyDynamics/Jacobian.h; sourceTree = "<group>"; };
@@ -464,6 +468,8 @@
 		ADD23CB2288762CC00A849BE /* Ragdoll.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = Ragdoll.cpp; path = ../../Src/RigidBodyDynamics/Ragdoll.cpp; sourceTree = "<group>"; };
 		ADD23CB3288762CC00A849BE /* KinematicsTree.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = KinematicsTree.cpp; path = ../../Src/RigidBodyDynamics/KinematicsTree.cpp; sourceTree = "<group>"; };
 		ADD23CB4288762CC00A849BE /* MotionIntegration.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = MotionIntegration.h; path = ../../Src/RigidBodyDynamics/MotionIntegration.h; sourceTree = "<group>"; };
+		632B36156CFB401FAE16CB17 /* RigidBodyCompute.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = RigidBodyCompute.h; path = ../../Src/RigidBodyDynamics/RigidBodyCompute.h; sourceTree = "<group>"; };
+		7126F136C4C3443B97A7AAEE /* RigidContactShader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = RigidContactShader.h; path = ../../Src/RigidBodyDynamics/RigidContactShader.h; sourceTree = "<group>"; };
 		ADD23CB5288762CC00A849BE /* KinematicsTree.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = KinematicsTree.h; path = ../../Src/RigidBodyDynamics/KinematicsTree.h; sourceTree = "<group>"; };
 		ADD23CB6288762CC00A849BE /* Ragdoll.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = Ragdoll.h; path = ../../Src/RigidBodyDynamics/Ragdoll.h; sourceTree = "<group>"; };
 		ADD23CE3288762EC00A849BE /* Quaternion.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = Quaternion.h; path = ../../Src/Maths/Quaternion.h; sourceTree = "<group>"; };
@@ -632,7 +638,10 @@
 				ADD23CB3288762CC00A849BE /* KinematicsTree.cpp */,
 				ADD23CB5288762CC00A849BE /* KinematicsTree.h */,
 				ADD23CAD288762CC00A849BE /* MotionIntegration.cpp */,
+				CF3476E02AAB4528BB1F5A95 /* RigidBodyCompute.cpp */,
 				ADD23CB4288762CC00A849BE /* MotionIntegration.h */,
+				632B36156CFB401FAE16CB17 /* RigidBodyCompute.h */,
+				7126F136C4C3443B97A7AAEE /* RigidContactShader.h */,
 				ADAA4C3728898D6000E8AE2E /* NarrowPhase.cpp */,
 				ADAA4C3C28898D6000E8AE2E /* NarrowPhase.h */,
 				ADD23CA6288762CC00A849BE /* PhysicsMaterial.cpp */,
@@ -1089,6 +1098,8 @@
 				ADD23CC5288762CC00A849BE /* ForceField.h in Headers */,
 				ADD23CC4288762CC00A849BE /* Jacobian.h in Headers */,
 				ADD23CC8288762CC00A849BE /* MotionIntegration.h in Headers */,
+				08CF1AA936B24D7593EF01C2 /* RigidBodyCompute.h in Headers */,
+				34E80E769B304DFDA7628013 /* RigidContactShader.h in Headers */,
 				ADBBEE12288C41A300C3D6CD /* Vector3.h in Headers */,
 				D3C1326DB3B962678FE5BE8D /* File.h in Headers */,
 				10F2E1AFF370C72362B4951D /* DestructionCluster.h in Headers */,
@@ -1219,6 +1230,7 @@
 				AD1B176828ABC396003E024E /* ImageProcessing.cpp in Sources */,
 				ADD23BD62887614E00A849BE /* EPAPenetration.cpp in Sources */,
 				ADD23CC1288762CC00A849BE /* MotionIntegration.cpp in Sources */,
+				1B06F45E01814CF49C9908A1 /* RigidBodyCompute.cpp in Sources */,
 				ADAA4C4028898D6000E8AE2E /* NarrowPhase.cpp in Sources */,
 				ADD23CC7288762CC00A849BE /* KinematicsTree.cpp in Sources */,
 				AD02FE48289AAB06004D13D9 /* CollidingContact.cpp in Sources */,

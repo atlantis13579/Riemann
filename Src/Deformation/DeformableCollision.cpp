@@ -56,18 +56,23 @@ namespace Riemann
 			{
 				std::vector<int> Mapping(Owner->GetParticleCount(), -1);
 				std::vector<Index3> Triangles;
-				for (const auto& Face : Owner->GetSurfaceTriangles())
+				for (const Index3& Face : Owner->GetSurfaceTriangles())
 				{
 					Index3 Local;
 					for (int I = 0; I < 3; ++I)
 					{
 						int& Slot = Mapping.at(Face[I]);
-						if (Slot < 0) { Slot = (int)Vertices.size(); Vertices.push_back(Face[I]); }
+						if (Slot < 0)
+						{
+						    Slot = (int)Vertices.size();
+						    Vertices.push_back(Face[I]);
+						}
 						Local[I] = Slot;
 					}
 					Triangles.push_back(Local);
 				}
-				if (Vertices.empty()) throw std::invalid_argument("Deformable collision requires boundary triangles");
+				if (Vertices.empty())
+				    throw std::invalid_argument("Deformable collision requires boundary triangles");
 				Index.reset(new SurfaceCollisionMesh((int)Vertices.size(), Triangles));
 				Start.resize(Vertices.size()); End.resize(Vertices.size());
 			}
@@ -75,9 +80,9 @@ namespace Riemann
 			{
 				for (size_t I = 0; I < Vertices.size(); ++I)
 				{
-					const auto& P = Body->GetParticle(Vertices[I]); Start[I] = P.PreviousPosition; End[I] = P.Position;
+					const Riemann::DeformableParticle& P = Body->GetParticle(Vertices[I]); Start[I] = P.PreviousPosition; End[I] = P.Position;
 				}
-				const auto& S = Body->GetSettings(); const float Margin = S.ParticleRadius + S.Collision.ContactTolerance;
+				const Riemann::DeformableBodySettings& S = Body->GetSettings(); const float Margin = S.ParticleRadius + S.Collision.ContactTolerance;
 				Index->Update(End, End, Margin);
 			}
 		};
@@ -86,7 +91,11 @@ namespace Riemann
 			int Count = 1, Indices[3] = { 0, 0, 0 };
 			explicit Feature(int Vertex) { Indices[0] = Vertex; }
 			explicit Feature(const SurfaceEdge& Edge) : Count(2) { Indices[0] = Edge.A; Indices[1] = Edge.B; }
-			explicit Feature(const Index3& Face) : Count(3) { for (int I = 0; I < Count; ++I) Indices[I] = Face[I]; }
+			explicit Feature(const Index3 &Face) : Count(3)
+			{
+			    for (int I = 0; I < Count; ++I)
+				Indices[I] = Face[I];
+			}
 		};
 		using Key = std::tuple<size_t, size_t, SurfacePairType, int, int>;
 		struct Row { bool Seen = false; std::unique_ptr<SurfaceContactConstraint> Constraint; };
@@ -96,9 +105,9 @@ namespace Riemann
 		std::map<Key, Row> Rows;
 		explicit Implementation(const std::vector<DeformableBody*>& Bodies)
 		{
-			for (auto* Body : Bodies)
+			for (Riemann::DeformableBody* Body : Bodies)
 			{
-				const auto& S = Body->GetSettings().Collision;
+				const Riemann::DeformableCollisionSettings& S = Body->GetSettings().Collision;
 				if (S.SelfCollision || S.InterCollision)
 				{
 					SurfaceIndices.emplace(Body->GetRenderGeometry(), Surfaces.size());
@@ -108,10 +117,12 @@ namespace Riemann
 		}
 		void Add(size_t IA, size_t IB, const SurfaceCandidate& Pair)
 		{
-			auto& A = *Surfaces[IA]; auto& B = *Surfaces[IB]; const bool Self = IA == IB;
-			auto& StatsA = A.Body->m_CollisionStats; auto& StatsB = B.Body->m_CollisionStats;
-			++StatsA.Candidates; if (!Self) ++StatsB.Candidates;
-			const auto& SA = A.Body->GetSettings(); const auto& SB = B.Body->GetSettings();
+			Riemann::DeformableCollision::Implementation::Surface& A = *Surfaces[IA]; Riemann::DeformableCollision::Implementation::Surface& B = *Surfaces[IB]; const bool Self = IA == IB;
+			Riemann::DeformableCollisionStats& StatsA = A.Body->m_CollisionStats; Riemann::DeformableCollisionStats& StatsB = B.Body->m_CollisionStats;
+			++StatsA.Candidates;
+			if (!Self)
+			    ++StatsB.Candidates;
+			const Riemann::DeformableBodySettings& SA = A.Body->GetSettings(); const Riemann::DeformableBodySettings& SB = B.Body->GetSettings();
 			const double Thickness = (double)SA.ParticleRadius + SB.ParticleRadius;
 			const double Tolerance = std::max(SA.Collision.ContactTolerance, SB.Collision.ContactTolerance);
 			const Feature FA = Pair.Type == SurfacePairType::VertexTriangle ? Feature(Pair.A)
@@ -120,15 +131,25 @@ namespace Riemann
 				: Pair.Type == SurfacePairType::VertexTriangle ? Feature(B.Index->GetTriangles()[Pair.B]) : Feature(B.Index->GetEdges()[Pair.B]);
 			SurfaceMotion MA, MB; MA.Count = FA.Count; MB.Count = FB.Count;
 			Vector3 OldA[3], OldB[3];
-			for (int I = 0; I < FA.Count; ++I) { MA.Start[I] = MA.End[I] = A.End[FA.Indices[I]]; OldA[I] = A.Start[FA.Indices[I]]; }
-			for (int I = 0; I < FB.Count; ++I) { MB.Start[I] = MB.End[I] = B.End[FB.Indices[I]]; OldB[I] = B.Start[FB.Indices[I]]; }
-			auto Contact = SurfaceCollision::Closest(MA.End, MA.Count, MB.End, MB.Count);
-			if (Contact.Distance > Thickness + Tolerance) return;
+			for (int I = 0; I < FA.Count; ++I)
+			{
+			    MA.Start[I] = MA.End[I] = A.End[FA.Indices[I]];
+			    OldA[I] = A.Start[FA.Indices[I]];
+			}
+			for (int I = 0; I < FB.Count; ++I)
+			{
+			    MB.Start[I] = MB.End[I] = B.End[FB.Indices[I]];
+			    OldB[I] = B.Start[FB.Indices[I]];
+			}
+			Riemann::SurfaceContact Contact = SurfaceCollision::Closest(MA.End, MA.Count, MB.End, MB.Count);
+			if (Contact.Distance > Thickness + Tolerance)
+			    return;
 			if (Contact.Normal.IsZero())
 			{
 				SurfaceCollisionSettings Query; Query.Thickness = Thickness; Query.DistanceTolerance = Tolerance; Query.RelativeTolerance = 0;
-				const auto Old = SurfaceCollision::Closest(OldA, FA.Count, OldB, FB.Count);
-				if (!SurfaceCollision::Sweep(MA, MB, Query, Contact, Old.Normal) || Contact.Conservative) return;
+				const Riemann::SurfaceContact Old = SurfaceCollision::Closest(OldA, FA.Count, OldB, FB.Count);
+				if (!SurfaceCollision::Sweep(MA, MB, Query, Contact, Old.Normal) || Contact.Conservative)
+				    return;
 			}
 			SurfaceContactParticle PA[3], PB[3]; Contact.PointA = Contact.PointB = Vector3::Zero();
 			for (int I = 0; I < FA.Count; ++I)
@@ -146,58 +167,82 @@ namespace Riemann
 			const double Penetration = std::max(0.0, Thickness - Contact.Distance);
 			StatsA.MaximumPenetration = std::max(StatsA.MaximumPenetration, Penetration);
 			StatsB.MaximumPenetration = std::max(StatsB.MaximumPenetration, Penetration);
-			auto& R = Rows[Key(IA, IB, Pair.Type, Pair.A, Pair.B)]; R.Seen = true;
-			if (R.Constraint) R.Constraint->Refresh(PA, FA.Count, PB, FB.Count, Contact, Thickness);
+			Riemann::DeformableCollision::Implementation::Row& R = Rows[Key(IA, IB, Pair.Type, Pair.A, Pair.B)]; R.Seen = true;
+			if (R.Constraint)
+			    R.Constraint->Refresh(PA, FA.Count, PB, FB.Count, Contact, Thickness);
 			else
 			{
-				const auto& CA = SA.Collision.Material; const auto& CB = SB.Collision.Material;
+				const Riemann::SurfaceContactMaterial& CA = SA.Collision.Material; const Riemann::SurfaceContactMaterial& CB = SB.Collision.Material;
 				SurfaceContactMaterial Material; Material.Compliance = std::max(CA.Compliance, CB.Compliance);
 				Material.StaticFriction = std::sqrt(CA.StaticFriction) * std::sqrt(CB.StaticFriction);
 				Material.DynamicFriction = std::sqrt(CA.DynamicFriction) * std::sqrt(CB.DynamicFriction);
 				R.Constraint.reset(new SurfaceContactConstraint(PA, FA.Count, PB, FB.Count, Contact, Thickness, Material));
 				++StatsA.Contacts;
-				if (Self) ++StatsA.SelfContacts;
-				else { ++StatsB.Contacts; ++StatsA.InterContacts; ++StatsB.InterContacts; }
+				if (Self)
+				    ++StatsA.SelfContacts;
+				else
+				{
+				    ++StatsB.Contacts;
+				    ++StatsA.InterContacts;
+				    ++StatsB.InterContacts;
+				}
 			}
 		}
 		void Solve(float Dt, const BroadPhaseResult& Pairs)
 		{
-			if (Surfaces.empty()) return;
-			for (auto& R : Rows) R.second.Seen = false;
-			for (auto& S : Surfaces) S->Update();
-			std::vector<SurfaceCandidate> Candidates;
-			for (size_t I = 0; I < Surfaces.size(); ++I)
+		    if (Surfaces.empty())
+			return;
+		    for (std::pair<const Key, Row> &R : Rows)
+			R.second.Seen = false;
+		    for (std::unique_ptr<Riemann::DeformableCollision::Implementation::Surface> &S : Surfaces)
+			S->Update();
+		    std::vector<SurfaceCandidate> Candidates;
+		    for (size_t I = 0; I < Surfaces.size(); ++I)
+		    {
+			Riemann::DeformableCollision::Implementation::Surface &A = *Surfaces[I];
+			const Riemann::DeformableCollisionSettings &S = A.Body->GetSettings().Collision;
+			if (S.SelfCollision)
 			{
-				auto& A = *Surfaces[I]; const auto& S = A.Body->GetSettings().Collision;
-				if (S.SelfCollision)
-				{
-					A.Index->FindSelfCandidates(Candidates, S.ExcludeSelfNeighbors);
-					for (const auto& Pair : Candidates) Add(I, I, Pair);
-				}
+			    A.Index->FindSelfCandidates(Candidates, S.ExcludeSelfNeighbors);
+			    for (const Riemann::SurfaceCandidate &Pair : Candidates)
+				Add(I, I, Pair);
 			}
-			const auto InterPairs = Pairs.GetPairs(BroadPhasePairType::Deformable);
-			if (Surfaces.size() > 1 && !InterPairs.empty()) ObjectIndices.Update(Pairs, [&](int Index)
-			{
-				if (Pairs.GetObjectType(Index) != BroadPhaseObjectType::Deformable) return -1;
-				const auto It = SurfaceIndices.find(Pairs.GetGeometry(Index));
-				return It != SurfaceIndices.end() ? (int)It->second : -1;
-			});
-			if (Surfaces.size() > 1) for (const auto& P : InterPairs)
-			{
-				auto* GA = Pairs.GetGeometry(P.index1); auto* GB = Pairs.GetGeometry(P.index2);
-				if (!GA || !GB) continue;
+			}
+			const Riemann::BroadPhasePairView InterPairs = Pairs.GetPairs(BroadPhasePairType::Deformable);
+			if (Surfaces.size() > 1 && !InterPairs.empty())
+			    ObjectIndices.Update(Pairs, [&](int Index)
+						 {
+						     if (Pairs.GetObjectType(Index) != BroadPhaseObjectType::Deformable)
+							 return -1;
+						     const auto It = SurfaceIndices.find(Pairs.GetGeometry(Index));
+						     return It != SurfaceIndices.end() ? (int)It->second : -1;
+						 });
+			if (Surfaces.size() > 1)
+			    for (const Riemann::OverlapPair &P : InterPairs)
+			    {
+				Riemann::Geometry* GA = Pairs.GetGeometry(P.index1); Riemann::Geometry* GB = Pairs.GetGeometry(P.index2);
+				if (!GA || !GB)
+				    continue;
 				const int IA = ObjectIndices[P.index1], IB = ObjectIndices[P.index2];
-				if (IA < 0 || IB < 0 || IA == IB) continue;
+				if (IA < 0 || IB < 0 || IA == IB)
+				    continue;
 				const size_t I = (size_t)std::min(IA, IB), J = (size_t)std::max(IA, IB);
-				auto& A = *Surfaces[I]; auto& B = *Surfaces[J];
-				if (!CanInteract(*A.Body, *B.Body)) continue;
+				Riemann::DeformableCollision::Implementation::Surface& A = *Surfaces[I]; Riemann::DeformableCollision::Implementation::Surface& B = *Surfaces[J];
+				if (!CanInteract(*A.Body, *B.Body))
+				    continue;
 				A.Index->FindCandidates(*B.Index, Candidates);
-				for (const auto& Pair : Candidates) Add(I, J, Pair);
+				for (const Riemann::SurfaceCandidate &Pair : Candidates)
+				    Add(I, J, Pair);
 			}
 			for (auto It = Rows.begin(); It != Rows.end();)
 			{
-				if (!It->second.Seen) It = Rows.erase(It);
-				else { It->second.Constraint->Solve(Dt); ++It; }
+			    if (!It->second.Seen)
+				It = Rows.erase(It);
+			    else
+			    {
+				It->second.Constraint->Solve(Dt);
+				++It;
+			    }
 			}
 		}
 	};

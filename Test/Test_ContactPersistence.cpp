@@ -3,8 +3,10 @@
 #include <stdexcept>
 #include "../Src/Collision/GeometryObject.h"
 #include "../Src/RigidBodyDynamics/PhysicsWorld.h"
+#include "../Src/RigidBodyDynamics/RigidBodyCompute.h"
 #include "../Src/RigidBodyDynamics/NarrowPhase.h"
 #include "../Src/RigidBodyDynamics/Jacobian.h"
+#include "../Src/RigidBodyDynamics/ContinuousCollisionDetection.h"
 #include "../Src/RigidBodyDynamics/WarmStart.h"
 #include <limits>
 #include "../Src/Collision/GeometryQuery.h"
@@ -116,7 +118,10 @@ namespace
 		Invalid.MatchDistance = -1.0f;
 		bool Rejected = false;
 		try { ContactManifoldManager InvalidCache(Invalid); }
-		catch (const std::invalid_argument&) { Rejected = true; }
+		catch (const std::invalid_argument &)
+		{
+		    Rejected = true;
+		}
 		EXPECT(Rejected);
 	}
 
@@ -150,10 +155,10 @@ namespace
 			Narrow->CollisionDetection(GeometryWorldStateSpan(Pointers, 2), { OverlapPair(0, 1) }, &Contacts);
 			EXPECT(!Contacts.empty());
 			const uint32_t Face = 1u << (2 * Axis + (Sign > 0 ? 1 : 0));
-			for (const auto* Manifold : Contacts)
+			for (const Riemann::ContactManifold* Manifold : Contacts)
 			for (int Index = 0; Index < Manifold->NumContactPointCount; ++Index)
 			{
-				const auto& Point = Manifold->ContactPoints[Index];
+				const Riemann::Contact& Point = Manifold->ContactPoints[Index];
 				EXPECT((Reverse ? Point.FeatureB : Point.FeatureA) == Face);
 				EXPECT((Reverse ? Point.FeatureA : Point.FeatureB) == 0);
 			}
@@ -217,6 +222,54 @@ namespace
 		EXPECT(Velocities[1].v.Length() < NumericalTolerance);
 	}
 
+	void TestModifiedContactRow()
+	{
+		RigidBodyParam StaticSettings, DynamicSettings;
+		DynamicSettings.rigidType = RigidType::Dynamic;
+		std::unique_ptr<RigidBody> A(RigidBody::CreateRigidBody(StaticSettings, Transform::Identity()));
+		std::unique_ptr<RigidBody> B(RigidBody::CreateRigidBody(DynamicSettings, Transform::Identity()));
+		for (float Coefficient : {0.0f, 1.0f})
+		{
+			GeneralizedVelocity Velocities[2] = {};
+			Velocities[1].v = Vector3(0, -4, 0);
+			Contact C = MakeContact(0.0f);
+			C.PenetrationDepth = 0;
+			C.PositionLocalA = C.PositionLocalB = Vector3::Zero();
+			C.Surface.Restitution = Coefficient;
+			C.Surface.DynamicFriction = Coefficient;
+			C.Surface.TargetVelocity = Vector3(1, 25, -0.5f);
+			ContactJacobianSolver Constraint(Velocities, 0, 1, A.get(), B.get());
+			Constraint.SetupPositionPass(&C, TimeStep);
+			Constraint.Solve();
+			EXPECT_NEAR(Velocities[1].v.x, Coefficient, NumericalTolerance);
+			EXPECT_NEAR(Velocities[1].v.y, 3.0f * Coefficient, NumericalTolerance);
+			EXPECT_NEAR(Velocities[1].v.z, -0.5f * Coefficient, NumericalTolerance);
+		}
+	}
+
+	void TestModifiedSweepCandidate()
+	{
+		PhysicsWorld World{PhysicsWorldParam()};
+		RigidBodyParam Moving;
+		Moving.rigidType = RigidType::Dynamic;
+		Moving.motionType = MorionType::Continuous;
+		Moving.linearVelocity = Vector3(600, 0, 0);
+		RigidBodyDynamic* Ball = World.CreateRigidBody(GeometryFactory::CreateSphere(Vector3(-5, 0, 0), 0.5f), Moving)->CastDynamic();
+		RigidBody* Near = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), -Vector3::UnitX()), RigidBodyParam());
+		RigidBody* Far = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3(2, 0, 0), -Vector3::UnitX()), RigidBodyParam());
+		CCDContactCallbacks Hooks;
+		Hooks.Modify = [Near](const ContinuousCollisionHit& Hit, float& Restitution)
+		{
+			Restitution = 0.75f;
+			return Hit.OtherBody != Near;
+		};
+		ContinuousCollisionHit Hit;
+		EXPECT(ContinuousCollisionDetection::FindEarliestHit(Ball, {Ball, Near, Far}, TimeStep, &Hit, nullptr, &Hooks));
+		EXPECT(Hit.OtherBody == Far);
+		EXPECT_NEAR(Hit.Restitution, 0.75f, NumericalTolerance);
+		EXPECT_NEAR(Hit.Fraction, 0.65f, 1.0e-3f);
+	}
+
 	void TestWarmWorldAndSwitches()
 	{
 		for (NarrowPhaseSolver Mode : { NarrowPhaseSolver::GJKEPA, NarrowPhaseSolver::PCM })
@@ -254,12 +307,267 @@ namespace
 
 }
 
+static void CheckPrimitiveContacts(Riemann::SolverBackend backend)
+{
+	using namespace Riemann;
+	if (!PhysicsWorld::IsSolverBackendAvailable(ResolutionPhaseSolver::PBD, backend))
+	{
+		return;
+	}
+	std::unique_ptr<RigidBodyCompute> gpu = RigidBodyCompute::Create(backend);
+	for (float scale : {0.001f, 1.0f, 1000.0f})
+	{
+		RigidPrimitiveShape sphere;
+		sphere.Radius = 0.5f;
+		RigidPrimitiveShape capsule = sphere;
+		capsule.Size = Vector3::UnitX();
+		RigidPrimitiveShape box;
+		box.Type = RigidPrimitive::Box;
+		box.Size = Vector3(1);
+		RigidPrimitiveShape plane;
+		plane.Type = RigidPrimitive::Plane;
+		plane.Size = Vector3::UnitY();
+		Quaternion frame;
+		frame.FromRotationAxis(Vector3(1,2,3), 0.63f);
+		const Vector3 origin = Vector3(3,-5,7) * scale;
+		const std::function<float(const RigidPrimitiveShape&, const Vector3&)> surface =
+			[](const RigidPrimitiveShape& shape, const Vector3& point)
+		{
+			const Vector3 delta = point - shape.Center;
+			if (shape.Type == RigidPrimitive::Plane)
+			{
+				return delta.Dot(shape.Size);
+			}
+			if (shape.Type == RigidPrimitive::Box)
+			{
+				const Vector3 q = (shape.Rotation.Conjugate() * delta).Abs() - shape.Size;
+				return std::max({q.x,q.y,q.z});
+			}
+			const float length2 = shape.Size.SquareLength();
+			const float along = length2 > 0 ? std::max(-1.0f, std::min(1.0f, delta.Dot(shape.Size)/length2)) : 0.0f;
+			return (delta - shape.Size*along).Length() - shape.Radius;
+		};
+		const std::function<void(RigidPrimitiveShape,RigidPrimitiveShape,float,uint32_t,float)> check =
+			[&](RigidPrimitiveShape a, RigidPrimitiveShape b, float range, uint32_t count, float gap)
+		{
+			for (RigidPrimitiveShape* s : {&a, &b})
+			{
+				s->Center = origin + frame * (s->Center * scale);
+				s->Radius *= scale;
+				if (s->Type != RigidPrimitive::Plane)
+				{
+					s->Size *= scale;
+				}
+				if (s->Type != RigidPrimitive::Box)
+				{
+					s->Size = frame * s->Size;
+				}
+				s->Rotation = frame * s->Rotation;
+			}
+			std::vector<RigidContactPatch> patches;
+			gpu->GenerateContacts({a,b}, {{0,1,range*scale},{1,0,range*scale}}, patches);
+			EXPECT(patches.size() == 2);
+			for (size_t i = 0; i < patches.size(); ++i)
+			{
+				const RigidContactPatch& patch = patches[i];
+				EXPECT(patch.Count == count);
+				if (!patch.Count || patch.Count > 8)
+				{
+					continue;
+				}
+				EXPECT_NEAR(patch.Normal.Length(), 1, 1.0e-5f);
+				for (uint32_t j = 0; j < patch.Count; ++j)
+				{
+					const RigidContactWitness& w = patch.Points[j];
+					EXPECT_NEAR(w.Separation / scale, gap, 5.0e-5f);
+					EXPECT_NEAR(surface(i ? b : a, w.PointA) / scale, 0, 5.0e-5f);
+					EXPECT_NEAR(surface(i ? a : b, w.PointA + patch.Normal*w.Separation) / scale, 0, 5.0e-5f);
+				}
+			}
+			if (count && patches[0].Count == count && patches[1].Count == count)
+			{
+				EXPECT_NEAR((patches[0].Normal + patches[1].Normal).Length(), 0, 1.0e-4f);
+			}
+		};
+		sphere.Center.y = 0.4f;
+		check(sphere, plane, 0, 1, -0.1f);
+		capsule.Center.y = 0.54f;
+		check(capsule, plane, 0.05f, 2, 0.04f);
+		check(capsule, plane, 0.03f, 0, 0);
+		RigidPrimitiveShape other = sphere;
+		other.Center = sphere.Center + Vector3(0,0.98f,0);
+		check(sphere, other, 0, 1, -0.02f);
+		sphere.Center = Vector3(1.3f,1.4f,0);
+		check(sphere, box, 0.001f, 1, 0);
+		sphere.Center = Vector3(0.8f,0,0);
+		check(sphere, box, 0, 1, -0.7f);
+		capsule.Center = Vector3(0,1.43f,0);
+		check(capsule, box, 0, 1, -0.07f);
+		capsule.Center.y = 0.9f;
+		check(capsule, box, 0, 2, -0.6f);
+		other = capsule;
+		other.Center += Vector3(0.5f,0.8f,0);
+		check(capsule, other, 0, 2, -0.2f);
+		other = capsule;
+		other.Size = Vector3::UnitZ();
+		other.Center.y += 0.97f;
+		check(capsule, other, 0, 1, -0.03f);
+		box.Center.y = 0.93f;
+		check(box, plane, 0, 4, -0.07f);
+		other = box;
+		other.Rotation.FromRotationAxis(Vector3::UnitY(), 0.78539816f);
+		other.Center.y += 1.9f;
+		check(box, other, 0, 8, -0.1f);
+		other.Center.y += 0.125f;
+		check(box, other, 0.03f, 8, 0.025f);
+		check(box, other, 0.015f, 0, 0);
+
+		// Vary supporting faces and crossed edges across several thread groups.
+		std::vector<RigidPrimitiveShape> shapes;
+		std::vector<RigidPrimitivePair> pairs;
+		for (uint32_t row = 0; row < 259; ++row)
+		{
+			const float angle = 0.037f * row;
+			RigidPrimitiveShape a, b;
+			a.Type = RigidPrimitive::Box;
+			a.Center = origin;
+			a.Size = Vector3(1.0f,0.24f,0.45f) * scale;
+			a.Rotation.FromRotationAxis(Vector3(1,2,-1), angle);
+			b.Center = origin + Vector3(std::sin(angle), std::cos(2*angle), std::sin(3*angle)) * (0.09f * scale);
+			b.Rotation.FromRotationAxis(Vector3(-2,1,3), 1.7f*angle);
+			if (row % 2 == 0)
+			{
+				b.Type = RigidPrimitive::Box;
+				b.Size = Vector3(0.29f,0.97f,0.32f) * scale;
+			}
+			else
+			{
+				b.Size = b.Rotation * Vector3(0,0.8f*scale,0);
+				b.Radius = 0.18f * scale;
+			}
+			shapes.push_back(a);
+			shapes.push_back(b);
+			pairs.push_back({2*row,2*row+1,0.0f});
+		}
+		std::vector<RigidContactPatch> batch;
+		gpu->GenerateContacts(shapes,pairs,batch);
+		EXPECT(batch.size() == pairs.size());
+		float error = 0;
+		size_t resolved = 0;
+		for (size_t i = 0; i < batch.size(); ++i)
+		{
+			const RigidContactPatch& patch = batch[i];
+			if (patch.Count == RigidContactPatch::Unresolved)
+			{
+				continue;
+			}
+			++resolved;
+			EXPECT(patch.Count > 0 && patch.Count <= 8);
+			for (uint32_t j = 0; j < patch.Count && j < 8; ++j)
+			{
+				const RigidContactWitness& witness = patch.Points[j];
+				const Vector3 pointB = witness.PointA + patch.Normal*witness.Separation;
+				error = std::max(error,std::abs(surface(shapes[2*i], witness.PointA))/scale);
+				error = std::max(error,std::abs(surface(shapes[2*i+1], pointB))/scale);
+			}
+		}
+		std::printf("Primitive contact backend=%d scale=%g resolved=%zu/%zu max surface error=%g\n",
+			static_cast<int>(backend), scale, resolved, pairs.size(), error);
+		EXPECT(resolved == pairs.size());
+		EXPECT(error <= 5.0e-5f);
+	}
+}
+
+void TestRigidPrimitiveContacts()
+{
+	using Riemann::SolverBackend;
+	for (SolverBackend backend : {SolverBackend::CUDA, SolverBackend::ComputeShader, SolverBackend::Metal})
+	{
+		CheckPrimitiveContacts(backend);
+	}
+}
+
+void TestRigidConstraintBatches()
+{
+	using namespace Riemann;
+	for (SolverBackend backend : {SolverBackend::ComputeShader, SolverBackend::CUDA, SolverBackend::Metal})
+	{
+		if (!PhysicsWorld::IsSolverBackendAvailable(ResolutionPhaseSolver::PBD, backend))
+		{
+			continue;
+		}
+		std::printf("Constraint batch backend=%d\n", static_cast<int>(backend));
+		std::fflush(stdout);
+		std::unique_ptr<RigidBodyCompute> device;
+		try
+		{
+			device = RigidBodyCompute::Create(backend);
+		}
+		catch (const std::exception& error)
+		{
+			std::printf("Constraint batch creation failed: %s\n", error.what());
+			throw;
+		}
+		RigidConstraintBatch contact;
+		contact.B.InverseMass = 1.0f;
+		contact.B.LinearVelocity = Vector3(-2.0f, 1.0f, 0.0f);
+		contact.RowCount = 2;
+		contact.Iterations = 4;
+		contact.Rows[0].LinearB = Vector3::UnitX();
+		contact.Rows[0].MaximumImpulse = 100.0f;
+		contact.Rows[1].LinearB = Vector3::UnitY();
+		contact.Rows[1].MinimumImpulse = -100.0f;
+		contact.Rows[1].MaximumImpulse = 100.0f;
+		contact.Rows[1].FrictionReference = 0;
+		contact.Rows[1].FrictionCoefficient = 0.25f;
+		RigidConstraintBatch joint;
+		joint.A.InverseMass = joint.B.InverseMass = 1.0f;
+		joint.A.InverseInertia[8] = joint.B.InverseInertia[8] = 1.0f;
+		joint.A.LinearVelocity = Vector3::UnitX();
+		joint.B.LinearVelocity = -Vector3::UnitX();
+		joint.A.AngularVelocity = Vector3::UnitZ();
+		joint.B.AngularVelocity = -Vector3::UnitZ();
+		joint.RowCount = 2;
+		joint.Iterations = 4;
+		joint.Rows[0].LinearA = -Vector3::UnitX();
+		joint.Rows[0].LinearB = Vector3::UnitX();
+		joint.Rows[0].MinimumImpulse = -100.0f;
+		joint.Rows[0].MaximumImpulse = 100.0f;
+		joint.Rows[1].AngularA = -Vector3::UnitZ();
+		joint.Rows[1].AngularB = Vector3::UnitZ();
+		joint.Rows[1].MinimumImpulse = -100.0f;
+		joint.Rows[1].MaximumImpulse = 100.0f;
+		RigidConstraintBatch motor;
+		motor.B.InverseMass = 1.0f;
+		motor.RowCount = 1;
+		motor.Rows[0].LinearB = Vector3::UnitX();
+		motor.Rows[0].Bias = -3.0f;
+		motor.Rows[0].MaximumImpulse = 0.5f;
+		motor.Rows[0].AccumulatedImpulse = 0.25f;
+		std::vector<RigidConstraintResult> result;
+		device->SolveConstraintBatches({contact, joint, motor}, result);
+		EXPECT(result.size() == 3);
+		EXPECT(std::abs(result[0].LinearB.x) < 1.0e-5f);
+		EXPECT(std::abs(result[0].LinearB.y - 0.5f) < 1.0e-5f);
+		EXPECT(std::abs(result[0].Impulses[0] - 2.0f) < 1.0e-5f);
+		EXPECT(std::abs(result[0].Impulses[1] + 0.5f) < 1.0e-5f);
+		EXPECT(result[1].LinearA.Length() < 1.0e-5f);
+		EXPECT(result[1].LinearB.Length() < 1.0e-5f);
+		EXPECT(result[1].AngularA.Length() < 1.0e-5f);
+		EXPECT(result[1].AngularB.Length() < 1.0e-5f);
+		EXPECT(std::abs(result[2].LinearB.x - 0.5f) < 1.0e-5f);
+		EXPECT(std::abs(result[2].Impulses[0] - 0.5f) < 1.0e-5f);
+	}
+}
+
 void TestContactPersistence()
 {
 	TestAnchorCache();
 	TestScaledBoxFeatures();
 	TestSameFrameAccumulation();
 	TestReductionAndImpulseRetraction();
+	TestModifiedContactRow();
+	TestModifiedSweepCandidate();
 	TestWarmWorldAndSwitches();
 
 }
@@ -288,31 +596,44 @@ namespace
 		const Vector3 Closest[] = { Vector3(0.0001f, 0.5f, 0.0002f), Vector3(5, 0.5f, 5),
 			Vector3(0, 0.5f, 0), Vector3(-5, 0.1f, 0), Vector3(0, 0.5f, 0) };
 		const Vector3 Normals[] = { Vector3::UnitY(), Vector3(1).Unit(), Vector3::UnitY(), -Vector3::UnitX(), Vector3::UnitY() };
-		for (float Scale : { 0.001f, 1.0f, 1000.0f }) for (bool Reverse : { false, true }) for (bool Offsets : { false, true })
-		for (size_t I = 0; I < sizeof(Centers) / sizeof(Centers[0]); ++I)
-		{
-			Quaternion Rotation; Rotation.FromRotationAxis(Vector3(1, 2, 3).Unit(), 0.7f);
-			const Transform Frame(Vector3(2, -3, 1) * Scale, Rotation);
-			const Vector3 Center = Frame.LocalToWorld(Centers[I] * Scale);
-			std::unique_ptr<Geometry> Box(GeometryFactory::CreateOBB(Frame.pos, Vector3(5, 0.5f, 5) * Scale, Rotation));
-			std::unique_ptr<Geometry> Sphere(GeometryFactory::CreateSphere(Center, 0.5f * Scale));
-			Box->SetContactOffsets(0.15f * Scale, 0);
-			ContactGenerationSettings Settings; Settings.LengthScale = Scale; Settings.UseShapeOffsets = Offsets;
-			std::unique_ptr<NarrowPhase> Narrow(NarrowPhase::Create_GJKEPA()); Narrow->SetContactGeneration(Settings, TimeStep);
-			GeometryWorldState States[] = { State(Reverse ? Sphere.get() : Box.get()), State(Reverse ? Box.get() : Sphere.get()) };
-			const GeometryWorldState* Pointers[] = { &States[0], &States[1] };
-			std::vector<ContactManifold*> Contacts;
-			Narrow->CollisionDetection(GeometryWorldStateSpan(Pointers, 2), { OverlapPair(0, 1) }, &Contacts);
-			if (I == 4 && !Offsets) { EXPECT(Contacts.empty()); continue; }
-			EXPECT(Contacts.size() == 1); if (Contacts.empty()) continue;
-			EXPECT(Contacts[0]->NumContactPointCount == 1); const auto& Contact = Contacts[0]->ContactPoints[0];
-			const Vector3 Normal = Frame.LocalToWorldDirection(Normals[I]);
-			const Vector3 BoxPoint = Reverse ? Contact.PositionWorldB : Contact.PositionWorldA;
-			const Vector3 SpherePoint = Reverse ? Contact.PositionWorldA : Contact.PositionWorldB;
-			EXPECT((BoxPoint - Frame.LocalToWorld(Closest[I] * Scale)).Length() < Tolerance * Scale);
-			EXPECT((SpherePoint - (Center - Normal * (0.5f * Scale))).Length() < Tolerance * Scale);
-			EXPECT((Contact.Normal - Normal * (Reverse ? -1.0f : 1.0f)).Length() < Tolerance);
-		}
+		for (float Scale : {0.001f, 1.0f, 1000.0f})
+		    for (bool Reverse : {false, true})
+			for (bool Offsets : {false, true})
+			    for (size_t I = 0; I < sizeof(Centers) / sizeof(Centers[0]); ++I)
+			    {
+				Quaternion Rotation;
+				Rotation.FromRotationAxis(Vector3(1, 2, 3).Unit(), 0.7f);
+				const Transform Frame(Vector3(2, -3, 1) * Scale, Rotation);
+				const Vector3 Center = Frame.LocalToWorld(Centers[I] * Scale);
+				std::unique_ptr<Geometry> Box(GeometryFactory::CreateOBB(Frame.pos, Vector3(5, 0.5f, 5) * Scale, Rotation));
+				std::unique_ptr<Geometry> Sphere(GeometryFactory::CreateSphere(Center, 0.5f * Scale));
+				Box->SetContactOffsets(0.15f * Scale, 0);
+				ContactGenerationSettings Settings;
+				Settings.LengthScale = Scale;
+				Settings.UseShapeOffsets = Offsets;
+				std::unique_ptr<NarrowPhase> Narrow(NarrowPhase::Create_GJKEPA());
+				Narrow->SetContactGeneration(Settings, TimeStep);
+				GeometryWorldState States[] = {State(Reverse ? Sphere.get() : Box.get()), State(Reverse ? Box.get() : Sphere.get())};
+				const GeometryWorldState *Pointers[] = {&States[0], &States[1]};
+				std::vector<ContactManifold *> Contacts;
+				Narrow->CollisionDetection(GeometryWorldStateSpan(Pointers, 2), {OverlapPair(0, 1)}, &Contacts);
+				if (I == 4 && !Offsets)
+				{
+				    EXPECT(Contacts.empty());
+				    continue;
+				}
+				EXPECT(Contacts.size() == 1);
+				if (Contacts.empty())
+				    continue;
+				EXPECT(Contacts[0]->NumContactPointCount == 1);
+				const Riemann::Contact &Contact = Contacts[0]->ContactPoints[0];
+				const Vector3 Normal = Frame.LocalToWorldDirection(Normals[I]);
+				const Vector3 BoxPoint = Reverse ? Contact.PositionWorldB : Contact.PositionWorldA;
+				const Vector3 SpherePoint = Reverse ? Contact.PositionWorldA : Contact.PositionWorldB;
+				EXPECT((BoxPoint - Frame.LocalToWorld(Closest[I] * Scale)).Length() < Tolerance * Scale);
+				EXPECT((SpherePoint - (Center - Normal * (0.5f * Scale))).Length() < Tolerance * Scale);
+				EXPECT((Contact.Normal - Normal * (Reverse ? -1.0f : 1.0f)).Length() < Tolerance);
+			    }
 	}
 	void TestOffsetGeometry()
 	{
@@ -348,40 +669,54 @@ namespace
 			EXPECT(Contacts.empty());
 			bool Rejected = false;
 			try { A->SetContactOffsets(0.01f, 0.02f); }
-			catch (const std::invalid_argument&) { Rejected = true; }
+			catch (const std::invalid_argument &)
+			{
+			    Rejected = true;
+			}
 			EXPECT(Rejected);
 			EXPECT_NEAR(A->GetContactOffset(), 0.1f * Scale, Tolerance);
 		}
 	}
 	Geometry* MakeFloor(int Kind, float Scale)
 	{
-		if (Kind == 0) return GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
-		if (Kind == 1) return GeometryFactory::CreateOBB(Vector3(0, -Scale, 0), Vector3(4, 1, 4) * Scale);
-		if (Kind == 2)
-		{
-			Geometry* Shape = GeometryFactory::CreateTriangleMesh();
-			TriangleMesh* Mesh = Shape->GetShapeObj<TriangleMesh>();
-			Mesh->AddAABB(Vector3(-4, -2, -4) * Scale, Vector3(4, 0, 4) * Scale);
-			Mesh->Compact(); Mesh->BuildBVH(); Shape->SetShapeBounds(Mesh->BoundingVolume);
-			return Shape;
-		}
+	    if (Kind == 0)
+		return GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
+	    if (Kind == 1)
+		return GeometryFactory::CreateOBB(Vector3(0, -Scale, 0), Vector3(4, 1, 4) * Scale);
+	    if (Kind == 2)
+	    {
+		Geometry *Shape = GeometryFactory::CreateTriangleMesh();
+		TriangleMesh *Mesh = Shape->GetShapeObj<TriangleMesh>();
+		Mesh->AddAABB(Vector3(-4, -2, -4) * Scale, Vector3(4, 0, 4) * Scale);
+		Mesh->Compact();
+		Mesh->BuildBVH();
+		Shape->SetShapeBounds(Mesh->BoundingVolume);
+		return Shape;
+	    }
 		Geometry* Shape = GeometryFactory::CreateHeightField(Box3(Vector3(-4, -1, -4) * Scale, Vector3(4, 1, 4) * Scale), 3, 3);
 		HeightField3* Grid = Shape->GetShapeObj<HeightField3>();
 		Grid->AllocMemory();
-		for (int X = 0; X < 3; ++X) for (int Z = 0; Z < 3; ++Z) Grid->SetHeight(X, Z, 0.0f);
+		for (int X = 0; X < 3; ++X)
+		    for (int Z = 0; Z < 3; ++Z)
+			Grid->SetHeight(X, Z, 0.0f);
 		Shape->UpdateVolumeProperties();
 		return Shape;
 	}
 	Geometry* MakeShape(int Kind, const Vector3& Position, float Scale)
 	{
-		if (Kind == 0) return GeometryFactory::CreateSphere(Position, 0.5f * Scale);
-		if (Kind == 1) return GeometryFactory::CreateOBB(Position, Vector3(0.5f * Scale));
-		if (Kind == 2) return GeometryFactory::CreateCapsule(Position - Vector3::UnitX() * Scale, Position + Vector3::UnitX() * Scale, 0.5f * Scale);
-		Vector3 Points[8]; Box3::GetVertices(Vector3(-0.5f * Scale), Vector3(0.5f * Scale), Points);
-		Geometry* Shape = GeometryFactory::CreateConvexMesh();
-		EXPECT(Shape->GetShapeObj<ConvexMesh>()->BuildFromPoints(Points, 8, Vector3::Zero(), Tolerance * Scale));
-		Shape->UpdateVolumeProperties(); Shape->SetPosition(Position);
-		return Shape;
+	    if (Kind == 0)
+		return GeometryFactory::CreateSphere(Position, 0.5f * Scale);
+	    if (Kind == 1)
+		return GeometryFactory::CreateOBB(Position, Vector3(0.5f * Scale));
+	    if (Kind == 2)
+		return GeometryFactory::CreateCapsule(Position - Vector3::UnitX() * Scale, Position + Vector3::UnitX() * Scale, 0.5f * Scale);
+	    Vector3 Points[8];
+	    Box3::GetVertices(Vector3(-0.5f * Scale), Vector3(0.5f * Scale), Points);
+	    Geometry *Shape = GeometryFactory::CreateConvexMesh();
+	    EXPECT(Shape->GetShapeObj<ConvexMesh>()->BuildFromPoints(Points, 8, Vector3::Zero(), Tolerance * Scale));
+	    Shape->UpdateVolumeProperties();
+	    Shape->SetPosition(Position);
+	    return Shape;
 	}
 	void TestScaledShapePairs()
 	{
@@ -410,8 +745,9 @@ namespace
 				Valid = Valid && std::abs(C.PenetrationDepth / Scale - (0.04f - Gap)) < 0.003f
 					&& C.Normal.y * (Reverse ? -1 : 1) > 0.99f;
 			}
-			if (!Valid) printf("Scaled shape failure scale=%g floor=%d shape=%d gap=%g reverse=%d patches=%zu depth=%g\n",
-				Scale, FloorKind, ShapeKind, Gap, Reverse, Contacts.size(), Contacts.empty() ? 0 : Contacts[0]->ContactPoints[0].PenetrationDepth / Scale);
+			if (!Valid)
+			    printf("Scaled shape failure scale=%g floor=%d shape=%d gap=%g reverse=%d patches=%zu depth=%g\n",
+				   Scale, FloorKind, ShapeKind, Gap, Reverse, Contacts.size(), Contacts.empty() ? 0 : Contacts[0]->ContactPoints[0].PenetrationDepth / Scale);
 			EXPECT(Valid);
 		}
 	}
@@ -421,30 +757,38 @@ namespace
 		for (SolverBackend Backend : { SolverBackend::CPU, SolverBackend::SIMD, SolverBackend::ComputeShader })
 		for (float Rest : { -0.05f, 0.05f })
 		{
-			if (!PhysicsWorld::IsSolverBackendAvailable(Solver, Backend)) continue;
-			PhysicsWorldParam Param;
-			Param.gravityAcc = Vector3(0, -9.8f, 0);
-			Param.resolutionSolver = Solver; Param.solverBackend = Backend; Param.allowBackendFallback = false;
-			Param.narrowphase = NarrowPhaseSolver::PCM;
-			PhysicsWorld World(Param);
-			RigidBodyParam Static; Static.rigidType = RigidType::Static;
-			Geometry* Floor = GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
-			Floor->SetContactOffsets(0.1f, Rest);
-			World.CreateRigidBody(Floor, Static);
-			Geometry* Sphere = GeometryFactory::CreateSphere(Vector3(0, 2, 0), 0.5f);
-			Sphere->SetContactOffsets(0.1f, Rest);
-			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic; Dynamic.sleepThreshold = 0.0f;
-			RigidBodyDynamic* Body = World.CreateRigidBody(Sphere, Dynamic)->CastDynamic();
-			for (int Step = 0; Step < 180; ++Step) World.Simulate(TimeStep);
-			printf("Rest offset solver=%d backend=%d rest=%g height=%g\n", (int)Solver, (int)Backend, Rest, Body->X.y);
-			EXPECT_NEAR(Body->X.y, 0.5f + 2 * Rest, 0.008f);
-			EXPECT(Body->V.Length() < 0.05f);
-			Body->Sleep();
-			Sphere->SetContactOffsets(0.1f, -Rest);
+		    if (!PhysicsWorld::IsSolverBackendAvailable(Solver, Backend))
+			continue;
+		    PhysicsWorldParam Param;
+		    Param.gravityAcc = Vector3(0, -9.8f, 0);
+		    Param.resolutionSolver = Solver;
+		    Param.solverBackend = Backend;
+		    Param.allowBackendFallback = false;
+		    Param.narrowphase = NarrowPhaseSolver::PCM;
+		    PhysicsWorld World(Param);
+		    RigidBodyParam Static;
+		    Static.rigidType = RigidType::Static;
+		    Geometry *Floor = GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
+		    Floor->SetContactOffsets(0.1f, Rest);
+		    World.CreateRigidBody(Floor, Static);
+		    Geometry *Sphere = GeometryFactory::CreateSphere(Vector3(0, 2, 0), 0.5f);
+		    Sphere->SetContactOffsets(0.1f, Rest);
+		    RigidBodyParam Dynamic;
+		    Dynamic.rigidType = RigidType::Dynamic;
+		    Dynamic.sleepThreshold = 0.0f;
+		    RigidBodyDynamic *Body = World.CreateRigidBody(Sphere, Dynamic)->CastDynamic();
+		    for (int Step = 0; Step < 180; ++Step)
 			World.Simulate(TimeStep);
-			EXPECT(!Body->Sleeping);
-			for (int Step = 0; Step < 90; ++Step) World.Simulate(TimeStep);
-			EXPECT_NEAR(Body->X.y, 0.5f, 0.008f);
+		    printf("Rest offset solver=%d backend=%d rest=%g height=%g\n", (int)Solver, (int)Backend, Rest, Body->X.y);
+		    EXPECT_NEAR(Body->X.y, 0.5f + 2 * Rest, 0.008f);
+		    EXPECT(Body->V.Length() < 0.05f);
+		    Body->Sleep();
+		    Sphere->SetContactOffsets(0.1f, -Rest);
+		    World.Simulate(TimeStep);
+		    EXPECT(!Body->Sleeping);
+		    for (int Step = 0; Step < 90; ++Step)
+			World.Simulate(TimeStep);
+		    EXPECT_NEAR(Body->X.y, 0.5f, 0.008f);
 		}
 	}
 	void TestSurfaceRestOffsets()
@@ -463,11 +807,13 @@ namespace
 			Geometry* Shape = MakeShape(ShapeKind, Vector3(0, 2, 0), 1.0f); Shape->SetContactOffsets(0.1f, Rest);
 			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic; Dynamic.sleepThreshold = 0.0f;
 			RigidBody* Body = World.CreateRigidBody(Shape, Dynamic);
-			for (int Step = 0; Step < 360; ++Step) World.Simulate(TimeStep);
+			for (int Step = 0; Step < 360; ++Step)
+			    World.Simulate(TimeStep);
 			const float SurfaceY = Body->BodyLocalToWorld(Shape->GetSupport(Body->WorldToBodyLocalDirection(-Vector3::UnitY()))).y;
 			const bool Valid = std::abs(SurfaceY - 2 * Rest) < 0.012f && std::abs(Body->V.y) < 0.1f;
-			if (!Valid) printf("Surface rest failure solver=%d floor=%d shape=%d rest=%g y=%g surface=%g v=%g,%g,%g\n",
-				(int)Solver, FloorKind, ShapeKind, Rest, Body->X.y, SurfaceY, Body->V.x, Body->V.y, Body->V.z);
+			if (!Valid)
+			    printf("Surface rest failure solver=%d floor=%d shape=%d rest=%g y=%g surface=%g v=%g,%g,%g\n",
+				   (int)Solver, FloorKind, ShapeKind, Rest, Body->X.y, SurfaceY, Body->V.x, Body->V.y, Body->V.z);
 			EXPECT(Valid);
 		}
 	}
@@ -483,7 +829,8 @@ namespace
 			Dynamic.linearVelocity = Vector3(20, -1, 0); Dynamic.linearDamping = 1.0f; Dynamic.sleepThreshold = 0.0f;
 			RigidBody* Body = World.CreateRigidBody(MakeShape(0, Vector3(0, 0.7f, 0), 1.0f), Dynamic);
 			Body->SetRestitution(1.0f);
-			for (int Step = 0; Step < 3; ++Step) World.Simulate(TimeStep);
+			for (int Step = 0; Step < 3; ++Step)
+			    World.Simulate(TimeStep);
 			EXPECT_NEAR(Body->V.x, 20.0f, 0.001f);
 			EXPECT_NEAR(Body->V.y, -1.0f, 0.001f);
 			EXPECT_NEAR(Body->X.y, 0.65f, 0.001f);
@@ -499,8 +846,14 @@ namespace
 			PhysicsWorld World(Param);
 			Geometry* Wall = GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(0.05f, 4, 4));
 			Wall->SetContactOffsets(2.0f, 0.0f);
-			if (Sensor) Wall->SetTriggerEnabled(true);
-			else { CollisionData Data; Data.v1 = 0; Wall->SetFilterData(Data); }
+			if (Sensor)
+			    Wall->SetTriggerEnabled(true);
+			else
+			{
+			    CollisionData Data;
+			    Data.v1 = 0;
+			    Wall->SetFilterData(Data);
+			}
 			World.CreateRigidBody(Wall, RigidBodyParam());
 			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic; Dynamic.linearVelocity = Vector3(600, 0, 0);
 			RigidBody* Body = World.CreateRigidBody(MakeShape(0, Vector3(-5, 0, 0), 1.0f), Dynamic);
@@ -539,22 +892,30 @@ namespace
 		for (bool TriangleContacts : { false, true })
 		for (float Start : { -5.0f, -0.55f })
 		{
-			if (!Mesh && !TriangleContacts) continue;
-			if ((Broad != BroadPhaseSolver::SAP && Backend != SolverBackend::CPU) || !PhysicsWorld::IsSolverBackendAvailable(Solver, Backend) || (!Enabled && (Start > -1.0f || Backend != SolverBackend::CPU))) continue;
-			PhysicsWorldParam Param;
-			Param.broadphase = Broad; Param.resolutionSolver = Solver; Param.solverBackend = Backend; Param.allowBackendFallback = false;
-			Param.contactGeneration.SpeculativeContacts = Enabled;
-			Param.meshContactSettings.Enabled = TriangleContacts;
-			PhysicsWorld World(Param);
-			Geometry* Wall;
-			if (Mesh)
-			{
-				Wall = GeometryFactory::CreateTriangleMesh();
-				TriangleMesh* Surface = Wall->GetShapeObj<TriangleMesh>();
-				Surface->AddAABB(Vector3(-0.05f, -4, -4), Vector3(0.05f, 4, 4));
-				Surface->Compact(); Surface->BuildBVH(); Wall->SetShapeBounds(Surface->BoundingVolume);
-			}
-			else Wall = GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(0.05f, 4, 4));
+		    if (!Mesh && !TriangleContacts)
+			continue;
+		    if ((Broad != BroadPhaseSolver::SAP && Backend != SolverBackend::CPU) || !PhysicsWorld::IsSolverBackendAvailable(Solver, Backend) || (!Enabled && (Start > -1.0f || Backend != SolverBackend::CPU)))
+			continue;
+		    PhysicsWorldParam Param;
+		    Param.broadphase = Broad;
+		    Param.resolutionSolver = Solver;
+		    Param.solverBackend = Backend;
+		    Param.allowBackendFallback = false;
+		    Param.contactGeneration.SpeculativeContacts = Enabled;
+		    Param.meshContactSettings.Enabled = TriangleContacts;
+		    PhysicsWorld World(Param);
+		    Geometry *Wall;
+		    if (Mesh)
+		    {
+			Wall = GeometryFactory::CreateTriangleMesh();
+			TriangleMesh *Surface = Wall->GetShapeObj<TriangleMesh>();
+			Surface->AddAABB(Vector3(-0.05f, -4, -4), Vector3(0.05f, 4, 4));
+			Surface->Compact();
+			Surface->BuildBVH();
+			Wall->SetShapeBounds(Surface->BoundingVolume);
+		    }
+			else
+				Wall = GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(0.05f, 4, 4));
 			RigidBodyParam Static; Static.rigidType = RigidType::Static;
 			World.CreateRigidBody(Wall, Static);
 			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic;
@@ -567,9 +928,10 @@ namespace
 			EXPECT(Enabled ? Body->X.x <= -0.54f && Body->X.x >= -0.57f : Body->X.x > 1.0f);
 			if (Enabled)
 			{
-				for (int Step = 0; Step < 3; ++Step) World.Simulate(TimeStep);
-				EXPECT(Body->X.x <= -0.53f);
-				EXPECT(std::abs(Body->V.x) < 0.1f);
+			    for (int Step = 0; Step < 3; ++Step)
+				World.Simulate(TimeStep);
+			    EXPECT(Body->X.x <= -0.53f);
+			    EXPECT(std::abs(Body->V.x) < 0.1f);
 			}
 		}
 	}
@@ -610,7 +972,8 @@ namespace
 		std::unique_ptr<Geometry> Shape(GeometryFactory::CreateTriangleMesh());
 		TriangleMesh& Mesh = *Shape->GetShapeObj<TriangleMesh>();
 		AddQuad(Mesh, Vector3(-3, 0, -3), Vector3(3, 0, -3), Vector3(3, 0, 3), Vector3(-3, 0, 3));
-		if (Corner) AddQuad(Mesh, Vector3(0, 0, -3), Vector3(0, 3, -3), Vector3(0, 3, 3), Vector3(0, 0, 3));
+		if (Corner)
+		    AddQuad(Mesh, Vector3(0, 0, -3), Vector3(0, 3, -3), Vector3(0, 3, 3), Vector3(0, 0, 3));
 		Mesh.Compact(); Mesh.BuildBVH(); Shape->UpdateVolumeProperties();
 		return Shape;
 	}
@@ -623,13 +986,14 @@ namespace
 	}
 	void TestFacePatchesAndSeams()
 	{
-		auto Floor = MakeSurface(false);
+		std::unique_ptr<Riemann::Geometry> Floor = MakeSurface(false);
 		std::unique_ptr<Geometry> Box(GeometryFactory::CreateOBB(Vector3(0, 0.45f, 0), Vector3(0.5f)));
 		MeshContactGenerator Generator;
 		std::vector<ContactManifold> Patches;
 		Generator.Generate(0, 1, State(Floor.get(), 0), State(Box.get(), 1), Patches);
 		EXPECT(Patches.size() == 1);
-		if (Patches.empty()) return;
+		if (Patches.empty())
+		    return;
 		EXPECT(Patches[0].NumContactPointCount == 4);
 		float MinX = FLT_MAX, MaxX = -FLT_MAX, MinZ = FLT_MAX, MaxZ = -FLT_MAX;
 		for (int Index = 0; Index < Patches[0].NumContactPointCount; ++Index)
@@ -650,7 +1014,8 @@ namespace
 			std::unique_ptr<Geometry> Sphere(GeometryFactory::CreateSphere(Vector3(X, 0.45f, -X), 0.5f));
 			Generator.Generate(0, 1, State(Floor.get(), 0), State(Sphere.get(), 1), Patches);
 			EXPECT(Patches.size() == 1);
-			if (Patches.empty()) continue;
+			if (Patches.empty())
+			    continue;
 			EXPECT(Patches[0].PatchId == FloorPatch);
 			for (int Index = 0; Index < Patches[0].NumContactPointCount; ++Index)
 				EXPECT(Patches[0].ContactPoints[Index].Normal.Dot(Vector3::UnitY()) > 0.999f);
@@ -662,7 +1027,7 @@ namespace
 
 	void TestMultiplePatchCache()
 	{
-		auto Corner = MakeSurface(true);
+		std::unique_ptr<Riemann::Geometry> Corner = MakeSurface(true);
 		std::unique_ptr<Geometry> Box(GeometryFactory::CreateOBB(Vector3(0.25f, 0.25f, 0), Vector3(0.5f)));
 		const GeometryWorldState A = State(Corner.get(), 0), B = State(Box.get(), 1);
 		MeshContactGenerator Generator;
@@ -679,7 +1044,7 @@ namespace
 			Cache.Store(A, B, Patch, 1.0f / 60.0f);
 		}
 		EXPECT(Floor && Wall && Cache.GetPairCount() == 1);
-		const auto Ids = Cache.GetPatchIds(A, B);
+		const std::vector<unsigned int> Ids = Cache.GetPatchIds(A, B);
 		EXPECT(Ids.size() == Patches.size());
 		Cache.BeginFrame(2);
 		for (uint32_t Id : Ids)
@@ -697,7 +1062,7 @@ namespace
 
 	void TestBoundaryContactsAndTransforms()
 	{
-		auto Floor = MakeSurface(false);
+		std::unique_ptr<Riemann::Geometry> Floor = MakeSurface(false);
 		MeshContactGenerator Generator;
 		std::vector<ContactManifold> Patches;
 		// An exposed boundary must keep its radial normal instead of snapping to up.
@@ -717,7 +1082,8 @@ namespace
 		Generator.Generate(0, 1, State(Floor.get(), 0), State(Capsule.get(), 1), Patches);
 		float Deepest = 0.0f;
 		for (const ContactManifold& Patch : Patches)
-		for (int Index = 0; Index < Patch.NumContactPointCount; ++Index) Deepest = std::max(Deepest, Patch.ContactPoints[Index].PenetrationDepth);
+		    for (int Index = 0; Index < Patch.NumContactPointCount; ++Index)
+			Deepest = std::max(Deepest, Patch.ContactPoints[Index].PenetrationDepth);
 		EXPECT_NEAR(Deepest, 0.85f, GeometryTolerance);
 
 		Vector3 Vertices[8]; Box3::GetVertices(Vector3(-0.5f), Vector3(0.5f), Vertices);
@@ -746,7 +1112,8 @@ namespace
 			std::unique_ptr<Geometry> TestBox(GeometryFactory::CreateOBB(Center, Vector3(0.5f), Quaternion().FromRotateZ(Angle)));
 			const bool Overlapping = TestBox->Intersect(*TestBox->GetTransform(), Floor.get(), *Floor->GetTransform());
 			Generator.Generate(0, 1, State(Floor.get(), 0), State(TestBox.get(), 1), Patches);
-			if (Overlapping != !Patches.empty()) printf("  mesh boundary coverage sample=%d overlap=%d patches=%zu\n", Sample, (int)Overlapping, Patches.size());
+			if (Overlapping != !Patches.empty())
+			    printf("  mesh boundary coverage sample=%d overlap=%d patches=%zu\n", Sample, (int)Overlapping, Patches.size());
 			EXPECT(Overlapping == !Patches.empty());
 			for (const ContactManifold& Patch : Patches)
 			for (int Index = 0; Index < Patch.NumContactPointCount; ++Index)
@@ -794,7 +1161,8 @@ namespace
 			std::vector<uint32_t> Candidates, Expected;
 			Mesh.QueryTriangles(Bounds, Candidates);
 			for (uint32_t Index = 0; Index < Mesh.NumTriangles; ++Index)
-				if (Bounds.Intersect(Box3(Mesh.GetVertex(Index, 0), Mesh.GetVertex(Index, 1), Mesh.GetVertex(Index, 2)))) Expected.push_back(Index);
+			    if (Bounds.Intersect(Box3(Mesh.GetVertex(Index, 0), Mesh.GetVertex(Index, 1), Mesh.GetVertex(Index, 2))))
+				Expected.push_back(Index);
 			EXPECT(Candidates == Expected);
 		}
 	}
@@ -835,7 +1203,8 @@ namespace
 		std::unique_ptr<Geometry> Embedded(GeometryFactory::CreateSphere(Vector3(-1, -0.5f, 0), 0.1f));
 		Generator.Generate(0, 1, State(Shape.get(), 0), State(Embedded.get(), 1), Patches);
 		EXPECT(Patches.size() == 1);
-		if (!Patches.empty()) EXPECT_NEAR(Patches[0].ContactPoints[0].PenetrationDepth, 0.6f, GeometryTolerance);
+		if (!Patches.empty())
+		    EXPECT_NEAR(Patches[0].ContactPoints[0].PenetrationDepth, 0.6f, GeometryTolerance);
 		MeshContactSettings Sheets; Sheets.ClosedComponentsAreSolids = false;
 		MeshContactGenerator SheetGenerator(Sheets);
 		SheetGenerator.Generate(0, 1, State(Shape.get(), 0), State(Embedded.get(), 1), Patches);
@@ -847,7 +1216,9 @@ namespace
 		std::unique_ptr<Geometry> Terrain(GeometryFactory::CreateHeightField(Box3(Vector3(-2, -1, -2), Vector3(2, 1, 2)), 2, 2));
 		HeightField3* Field = Terrain->GetShapeObj<HeightField3>();
 		Field->AllocMemory();
-		for (int X = 0; X < 2; ++X) for (int Z = 0; Z < 2; ++Z) Field->SetHeight(X, Z, 0.0f);
+		for (int X = 0; X < 2; ++X)
+		    for (int Z = 0; Z < 2; ++Z)
+			Field->SetHeight(X, Z, 0.0f);
 		Terrain->UpdateVolumeProperties();
 		std::unique_ptr<Geometry> Sphere(GeometryFactory::CreateSphere(Vector3(0, 0.45f, 0), 0.5f));
 		MeshContactGenerator Generator;
@@ -855,9 +1226,11 @@ namespace
 		Generator.Generate(0, 1, State(Terrain.get(), 0), State(Sphere.get(), 1), Patches);
 		EXPECT(!Patches.empty());
 		ContactManifoldManager Cache;
-		for (ContactManifold& Patch : Patches) Cache.Store(State(Terrain.get(), 0), State(Sphere.get(), 1), Patch, 1.0f / 60.0f);
+		for (ContactManifold &Patch : Patches)
+		    Cache.Store(State(Terrain.get(), 0), State(Sphere.get(), 1), Patch, 1.0f / 60.0f);
 		Field->SetTriangleHole(0, 0, 0, true); Field->SetTriangleHole(0, 0, 1, true);
-		for (ContactManifold& Patch : Patches) EXPECT(!Cache.Refresh(State(Terrain.get(), 0), State(Sphere.get(), 1), &Patch));
+		for (ContactManifold &Patch : Patches)
+		    EXPECT(!Cache.Refresh(State(Terrain.get(), 0), State(Sphere.get(), 1), &Patch));
 		Generator.Generate(0, 1, State(Terrain.get(), 0), State(Sphere.get(), 1), Patches);
 		EXPECT(Patches.empty());
 
@@ -870,12 +1243,15 @@ namespace
 			Geometry* Ground = GeometryFactory::CreateHeightField(Box3(Vector3(-4, -1, -4), Vector3(4, 1, 4)), 9, 9);
 			HeightField3* Grid = Ground->GetShapeObj<HeightField3>();
 			Grid->AllocMemory();
-			for (int X = 0; X < 9; ++X) for (int Z = 0; Z < 9; ++Z) Grid->SetHeight(X, Z, 0.0f);
+			for (int X = 0; X < 9; ++X)
+			    for (int Z = 0; Z < 9; ++Z)
+				Grid->SetHeight(X, Z, 0.0f);
 			Ground->UpdateVolumeProperties();
 			World.CreateRigidBody(Ground, RigidBodyParam());
 			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic; Dynamic.sleepThreshold = 0.0f;
 			RigidBody* Body = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0, 2, 0), Vector3(0.5f)), Dynamic);
-			for (int Frame = 0; Frame < 180; ++Frame) World.Simulate();
+			for (int Frame = 0; Frame < 180; ++Frame)
+			    World.Simulate();
 			printf("  triangle terrain solver=%d narrow=%d y=%.5f speed=%.5f\n", (int)Solver, (int)Narrow, Body->X.y, Body->V.Length());
 			EXPECT(Body->X.y > 0.4f && Body->X.y < 0.6f);
 			EXPECT(Body->V.Length() < 0.2f);
@@ -914,14 +1290,14 @@ namespace
 		RigidBodyParam Param; Param.rigidType = RigidType::Dynamic;
 		Param.sleepThreshold = 0; Param.maxContactImpulse = 100;
 		Param.linearDamping = Param.angularDamping = 1;
-		auto* Body = World.CreateRigidBody(Shape, Param)->CastDynamic();
+		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(Shape, Param)->CastDynamic();
 		Body->InvMass = 1; Body->InvInertia = Matrix3(0, 0, 0);
 		Body->SetFriction(DynamicFriction, StaticFriction);
 		return Body;
 	}
 	RigidBody* MakeFloor(PhysicsWorld& World, const Vector3& Normal = Vector3::UnitY())
 	{
-		auto* Body = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Normal), RigidBodyParam());
+		Riemann::RigidBody* Body = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Normal), RigidBodyParam());
 		Body->SetFriction(DynamicFriction, StaticFriction);
 		return Body;
 	}
@@ -936,8 +1312,8 @@ namespace
 	void TestAnchors()
 	{
 		PhysicsWorld World{ PhysicsWorldParam() };
-		auto* Floor = MakeFloor(World);
-		auto* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
+		Riemann::RigidBody* Floor = MakeFloor(World);
+		Riemann::RigidBodyDynamic* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
 		FrictionPatchSettings Settings; Settings.Enabled = true;
 		FrictionPatchSolver Solver(Settings);
 		Contact C = Point(Vector3::Zero(), 2);
@@ -979,7 +1355,14 @@ namespace
 		Settings.PositionBias = std::numeric_limits<float>::quiet_NaN();
 		EXPECT(!Settings.IsValid());
 		bool Rejected = false;
-		try { Body->SetFriction(1, 0); } catch (const std::invalid_argument&) { Rejected = true; }
+		try
+		{
+		    Body->SetFriction(1, 0);
+		}
+		catch (const std::invalid_argument &)
+		{
+		    Rejected = true;
+		}
 		EXPECT(Rejected);
 		Body->SetDefaultPhysicsMaterial(DefaultPhysicsMaterial::Ice);
 		EXPECT(Body->GetFrictionDynamic() == 0 && Body->GetFrictionStatic() == 0);
@@ -988,8 +1371,8 @@ namespace
 	void TestPatchMoment()
 	{
 		PhysicsWorld World{ PhysicsWorldParam() };
-		auto* Floor = MakeFloor(World);
-		auto* Body = MakeBody(World, GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(1, 0.5f, 0.5f)));
+		Riemann::RigidBody* Floor = MakeFloor(World);
+		Riemann::RigidBodyDynamic* Body = MakeBody(World, GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(1, 0.5f, 0.5f)));
 		Body->InvInertia = Matrix3(1, 1, 1); Body->W = Vector3(0, 3, 0);
 		Contact A = Point(Vector3(-1, 0, 0), 1), B = Point(Vector3(1, 0, 0), 1);
 		FrictionPatchSettings Settings; Settings.Enabled = true;
@@ -997,7 +1380,8 @@ namespace
 		Solver.BeginFrame(1); Solver.BeginSolve();
 		Solver.Prepare({ { Floor->mGeometries[0], Body->mGeometries[0], 0, &A },
 			{ Floor->mGeometries[0], Body->mGeometries[0], 0, &B } }, Dt);
-		for (int Iteration = 0; Iteration < 16; ++Iteration) Solver.Solve(Dt);
+		for (int Iteration = 0; Iteration < 16; ++Iteration)
+		    Solver.Solve(Dt);
 		EXPECT(Solver.GetStatistics().Patches == 1 && Solver.GetStatistics().Anchors == 2);
 		EXPECT_NEAR(Body->W.y, 2.4f, 1e-4f);
 		EXPECT(Body->V.Length() < 1e-4f);
@@ -1014,8 +1398,8 @@ namespace
 	void TestSpatialPersistence()
 	{
 		PhysicsWorld World{ PhysicsWorldParam() };
-		auto* Floor = MakeFloor(World);
-		auto* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
+		Riemann::RigidBody* Floor = MakeFloor(World);
+		Riemann::RigidBodyDynamic* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
 		Body->InvInertia = Matrix3(1, 2, 3);
 		FrictionPatchSettings Settings; Settings.Enabled = true;
 		FrictionPatchSolver Solver(Settings);
@@ -1023,7 +1407,8 @@ namespace
 		std::vector<FrictionContact> Inputs = { { Floor->mGeometries[0], Body->mGeometries[0], 0, &C } };
 		Body->V = Vector3(8, 0, 6);
 		Solver.BeginFrame(1); Solver.BeginSolve(); Solver.Prepare(Inputs, Dt);
-		for (int Iteration = 0; Iteration < 16; ++Iteration) Solver.Solve(Dt);
+		for (int Iteration = 0; Iteration < 16; ++Iteration)
+		    Solver.Solve(Dt);
 		const Vector3 Velocity = Body->V, Angular = Body->W;
 		Quaternion Rotation; Rotation.FromRotationAxis(Vector3(1, 2, 3).Unit(), 0.7f);
 		const Vector3 Translation(4, -2, 7);
@@ -1033,7 +1418,8 @@ namespace
 		C.Normal = Rotation * C.Normal; C.Tangent = Rotation * C.Tangent; C.Binormal = Rotation * C.Binormal;
 		Solver.BeginFrame(2); Solver.BeginSolve(); Solver.Prepare(Inputs, Dt);
 		EXPECT(Solver.GetStatistics().RetainedAnchors == 1);
-		for (int Iteration = 0; Iteration < 16; ++Iteration) Solver.Solve(Dt);
+		for (int Iteration = 0; Iteration < 16; ++Iteration)
+		    Solver.Solve(Dt);
 		EXPECT((Body->V - Rotation * Velocity).Length() < 1e-4f);
 		EXPECT((Body->W - Rotation * Angular).Length() < 1e-4f);
 		std::swap(Inputs[0].ShapeA, Inputs[0].ShapeB);
@@ -1044,19 +1430,21 @@ namespace
 
 	void TestSolverRoutes()
 	{
-		for (auto Type : Solvers)
-		for (auto Backend : Backends)
+		for (Riemann::ResolutionPhaseSolver Type : Solvers)
+		for (Riemann::SolverBackend Backend : Backends)
 		{
-			if (!PhysicsWorld::IsSolverBackendAvailable(Type, Backend)) continue;
-			for (bool Joined : { false, true })
+		    if (!PhysicsWorld::IsSolverBackendAvailable(Type, Backend))
+			continue;
+		    for (bool Joined : {false, true})
 			for (float Angle : { 0.0f, 0.4f, 0.785398163f, 1.3f })
 			{
 				PhysicsWorld World{ PhysicsWorldParam() };
-				auto* Floor = MakeFloor(World);
-				auto* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
-				auto* Partner = Joined ? MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 1.5f, 0), 0.5f)) : nullptr;
+				Riemann::RigidBody* Floor = MakeFloor(World);
+				Riemann::RigidBodyDynamic* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
+				Riemann::RigidBodyDynamic* Partner = Joined ? MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 1.5f, 0), 0.5f)) : nullptr;
 				std::vector<PositionConstraint*> Joints;
-				if (Partner) Joints.push_back(World.CreateFixedConstraint(Body, Partner));
+				if (Partner)
+				    Joints.push_back(World.CreateFixedConstraint(Body, Partner));
 				std::vector<Geometry*> Geometries = { Floor->mGeometries[0], Body->mGeometries[0] };
 				Contact C = Point(Vector3::Zero(), 0); C.PositionLocalB = Vector3(0, -0.5f, 0);
 				ContactManifold M; M.AddNewContact(0, 1, C); std::vector<ContactManifold*> Contacts = { &M };
@@ -1064,7 +1452,8 @@ namespace
 				FrictionPatchSettings Friction; Friction.Enabled = true;
 				std::unique_ptr<ConstraintSolver> Native;
 				std::unique_ptr<PBDSolver> Position;
-				if (Type == ResolutionPhaseSolver::SequentialImpulse) Native.reset(ConstraintSolver::CreateSequentialImpulseSolver());
+				if (Type == ResolutionPhaseSolver::SequentialImpulse)
+				    Native.reset(ConstraintSolver::CreateSequentialImpulseSolver());
 				else if (Type == ResolutionPhaseSolver::LCPGlobal)
 				{
 					LCPSolverSettings Settings; Settings.Backend = Backend; Settings.AllowBackendFallback = false;
@@ -1075,30 +1464,50 @@ namespace
 					XPBDSolverSettings Settings; Settings.Backend = Backend; Settings.AllowBackendFallback = false;
 					Position.reset(Type == ResolutionPhaseSolver::PBD ? new PBDSolver(Settings) : new XPBDSolver(Settings));
 				}
-				if (Native) Native->SetFrictionPatchSettings(Friction);
-				if (Position) Position->SetFrictionPatchSettings(Friction);
-				auto Step = [&](uint64_t Frame)
+				if (Native)
+				    Native->SetFrictionPatchSettings(Friction);
+				if (Position)
+				    Position->SetFrictionPatchSettings(Friction);
+				struct StepCallable
 				{
-					if (Partner) Partner->V = Body->V;
-					for (auto* Joint : Joints) Joint->BeginStep(Dt, Type == ResolutionPhaseSolver::XPBD);
-					if (Native)
+					Riemann::RigidBodyDynamic *& Partner;
+					Riemann::RigidBodyDynamic *& Body;
+					std::vector<PositionConstraint *>& Joints;
+					Riemann::ResolutionPhaseSolver& Type;
+					std::unique_ptr<ConstraintSolver>& Native;
+					std::vector<Geometry *>& Geometries;
+					std::vector<ContactManifold *>& Contacts;
+					std::unique_ptr<PBDSolver>& Position;
+
+					void operator()(uint64_t Frame) const
 					{
-						Native->BeginFrame(Frame); Native->PreResolve(Geometries, Joints);
-						Native->ResolveConstraints(Geometries, Contacts, Joints, Dt, 32); Native->PostResolve(Geometries);
-					}
-					else
-					{
-						Position->BeginStep(Partner ? std::vector<RigidBodyDynamic*>{ Body, Partner } : std::vector<RigidBodyDynamic*>{ Body }, Dt);
+					    if (Partner)
+						Partner->V = Body->V;
+					    for (Riemann::PositionConstraint *Joint : Joints)
+						Joint->BeginStep(Dt, Type == ResolutionPhaseSolver::XPBD);
+					    if (Native)
+					    {
+						Native->BeginFrame(Frame);
+						Native->PreResolve(Geometries, Joints);
+						Native->ResolveConstraints(Geometries, Contacts, Joints, Dt, 32);
+						Native->PostResolve(Geometries);
+					    }
+					    else
+					    {
+						Position->BeginStep(Partner ? std::vector<RigidBodyDynamic *>{Body, Partner} : std::vector<RigidBodyDynamic *>{Body}, Dt);
 						Position->AddContacts(Geometries, Contacts);
 						for (int Iteration = 0; Iteration < 32; ++Iteration)
 						{
-							Position->SolveJointVelocities(Joints, Dt);
-							Position->SolveVelocities(Dt);
+						    Position->SolveJointVelocities(Joints, Dt);
+						    Position->SolveVelocities(Dt);
 						}
 						Position->EndStep(Dt);
+					    }
+					    if (Partner)
+						EXPECT((Body->V - Partner->V).Length() < 0.001f);
 					}
-					if (Partner) EXPECT((Body->V - Partner->V).Length() < 0.001f);
 				};
+				StepCallable Step{Partner, Body, Joints, Type, Native, Geometries, Contacts, Position};
 				Body->V = Direction * 10.0f + Vector3(0, -2, 0);
 				Step(1);
 				EXPECT((Body->V - Direction * 9.4f).Length() < 0.001f);
@@ -1119,26 +1528,32 @@ namespace
 			Param.gravityAcc = Vector3(0, -10, 0); Param.frictionPatches.Enabled = true;
 			Param.xpbdSettings.ContactCompliance = 0.001f;
 			PhysicsWorld World(Param); MakeFloor(World);
-			auto* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
-			for (int Frame = 0; Frame < 120; ++Frame) World.Simulate(Dt);
+			Riemann::RigidBodyDynamic* Body = MakeBody(World, GeometryFactory::CreateSphere(Vector3(0, 0.5f, 0), 0.5f));
+			for (int Frame = 0; Frame < 120; ++Frame)
+			    World.Simulate(Dt);
 			EXPECT_NEAR(Body->X.y, 0.5f - Param.xpbdSettings.PenetrationSlop - 10.0f * Param.xpbdSettings.ContactCompliance, 0.001f);
 		}
-		for (auto Type : Solvers)
+		for (Riemann::ResolutionPhaseSolver Type : Solvers)
 		for (float Angle : { 0.45f, 0.8f })
 		{
 			PhysicsWorldParam Param; Param.resolutionSolver = Type; Param.gravityAcc = Vector3(0, -10, 0);
 			Param.frictionPatches.Enabled = true;
 			float ReportedNormal = 0.0f;
-			Param.onContact = [&](const PhysicsContactInfo& Info)
+			Param.onContact = [&](const PhysicsContactInfo &Info)
 			{
-				for (int Index = 0; Index < Info.NumContactPoints; ++Index) ReportedNormal += Info.ContactPoints[Index].NormalImpulse;
+			    for (int Index = 0; Index < Info.NumContactPoints; ++Index)
+				ReportedNormal += Info.ContactPoints[Index].NormalImpulse;
 			};
 			PhysicsWorld World(Param);
 			const Vector3 Normal(-std::sin(Angle), std::cos(Angle), 0), Tangent(std::cos(Angle), std::sin(Angle), 0);
 			MakeFloor(World, Normal);
-			auto* Body = MakeBody(World, GeometryFactory::CreateOBB(Normal * 0.5f, Vector3(0.5f, 0.5f, 0.5f)));
+			Riemann::RigidBodyDynamic* Body = MakeBody(World, GeometryFactory::CreateOBB(Normal * 0.5f, Vector3(0.5f, 0.5f, 0.5f)));
 			Body->Q.FromRotationAxis(Vector3::UnitZ(), Angle);
-			for (int Frame = 0; Frame < 120; ++Frame) { ReportedNormal = 0; World.Simulate(Dt); }
+			for (int Frame = 0; Frame < 120; ++Frame)
+			{
+			    ReportedNormal = 0;
+			    World.Simulate(Dt);
+			}
 			printf("Friction slope solver=%d angle=%g drift=%g speed=%g\n", (int)Type, Angle, Body->X.Dot(Tangent), Body->V.Dot(Tangent));
 			if (Angle < 0.5f)
 			{
@@ -1147,10 +1562,12 @@ namespace
 				EXPECT_NEAR(ReportedNormal, 10.0f * std::cos(Angle) * Dt, 0.002f);
 				// Static anchors must stop continuing creep, not merely slow it down.
 				const Vector3 Settled = Body->X;
-				for (int Frame = 0; Frame < 120; ++Frame) World.Simulate(Dt);
+				for (int Frame = 0; Frame < 120; ++Frame)
+				    World.Simulate(Dt);
 				EXPECT(std::abs((Body->X - Settled).Dot(Tangent)) < 0.001f);
 			}
-			else EXPECT(Body->V.Dot(Tangent) < -1.0f);
+			else
+				EXPECT(Body->V.Dot(Tangent) < -1.0f);
 		}
 }
 }
@@ -1193,7 +1610,7 @@ namespace
 
 	void TestPolicyContracts()
 	{
-		auto Filter = LayerPolicy();
+		std::shared_ptr<Riemann::CollisionFilter> Filter = LayerPolicy();
 		CollisionData Default;
 		EXPECT(Filter->IsCollidable(Default, Default));
 		const CollisionData Last = CollisionData::ForLayer(CollisionData::LayerCount - 1);
@@ -1212,11 +1629,17 @@ namespace
 		EXPECT(!Legacy->IsCollidable(Default, CollisionData::ForLayer(2)));
 		bool Rejected = false;
 		try { std::unique_ptr<CollisionFilter> Invalid(CollisionFilter::CreateCollisionTable(0, nullptr)); }
-		catch (const std::invalid_argument&) { Rejected = true; }
+		catch (const std::invalid_argument &)
+		{
+		    Rejected = true;
+		}
 		EXPECT(Rejected);
 		Rejected = false;
 		try { std::unique_ptr<CollisionFilter> Invalid(CollisionFilter::CreateCallback({})); }
-		catch (const std::invalid_argument&) { Rejected = true; }
+		catch (const std::invalid_argument &)
+		{
+		    Rejected = true;
+		}
 		EXPECT(Rejected);
 	}
 
@@ -1280,7 +1703,7 @@ namespace
 			EXPECT(GeometryFactory::ObjectCount[(int)PrimitiveType::SPHERE] == SphereCount);
 			EXPECT(GeometryFactory::ObjectCount[(int)PrimitiveType::CAPSULE] == CapsuleCount);
 
-			auto Deny = std::shared_ptr<CollisionFilter>(CollisionFilter::CreateCallback(
+			std::shared_ptr<Riemann::CollisionFilter> Deny = std::shared_ptr<CollisionFilter>(CollisionFilter::CreateCallback(
 				[](const CollisionData&, const CollisionData&) { return false; }));
 			Ray.Filter = Sweep.Filter = Overlap.Filter = Deny.get();
 			EXPECT(!Query->RayCastQuery(Vector3::Zero(), Vector3::UnitX(), Ray, &RayResult));
@@ -1288,7 +1711,7 @@ namespace
 			EXPECT(!Query->IntersectQuerySphere(Vector3(4, 0, 0), 4.0f, Overlap, &Overlaps));
 			EXPECT(!Overlaps.overlaps && Overlaps.overlapGeoms.empty());
 			Ray.Filter = Sweep.Filter = Overlap.Filter = nullptr;
-			auto Allow = std::shared_ptr<CollisionFilter>(CollisionFilter::CreateCallback(
+			std::shared_ptr<Riemann::CollisionFilter> Allow = std::shared_ptr<CollisionFilter>(CollisionFilter::CreateCallback(
 				[](const CollisionData&, const CollisionData&) { return true; }));
 			Ray.Filter = Allow.get();
 			EXPECT(Query->RayCastQuery(Vector3::Zero(), Vector3::UnitX(), Ray, &RayResult));
@@ -1397,8 +1820,10 @@ namespace
 			World.Simulate(TimeStep);
 			EXPECT((World.GetLastCCDHitCount() > 0) == Allowed);
 			EXPECT(Body->HadCCDContact == Allowed);
-			if (!Angular) EXPECT(Allowed ? Body->X.x < 0 : Body->X.x > 1);
-			if (Angular && !Allowed) EXPECT_NEAR(Body->W.z, 120.0f, Tolerance);
+			if (!Angular)
+			    EXPECT(Allowed ? Body->X.x < 0 : Body->X.x > 1);
+			if (Angular && !Allowed)
+			    EXPECT_NEAR(Body->W.z, 120.0f, Tolerance);
 		}
 
 		for (ResolutionPhaseSolver Solver : Solvers)

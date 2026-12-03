@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory.h>
+#include <type_traits>
 
 namespace Maths
 {
@@ -165,7 +166,7 @@ namespace Maths
 			}
 		};
 
-		auto operator[](int Index) const
+		typename std::conditional<Rank == 1, DataType, Tensor<DataType, Rank - 1>>::type operator[](int Index) const
 		{
 			return SubTensor<DataType, Rank>::View(*this, Index);
 		}

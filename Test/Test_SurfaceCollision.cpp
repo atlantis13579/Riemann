@@ -1,4 +1,5 @@
 #include "Test.h"
+#include <functional>
 #include "../Src/Collision/SurfaceCollision.h"
 #include "../Src/Maths/Quaternion.h"
 #include <algorithm>
@@ -13,7 +14,12 @@ namespace
 	SurfaceMotion Feature(std::initializer_list<Vector3> Points, const Vector3& Displacement = Vector3::Zero())
 	{
 		SurfaceMotion M; M.Count = (int)Points.size(); int I = 0;
-		for (const auto& P : Points) { M.Start[I] = P; M.End[I++] = P + Displacement; } return M;
+		for (const Vector3 &P : Points)
+		{
+		    M.Start[I] = P;
+		    M.End[I++] = P + Displacement;
+		}
+		return M;
 	}
 	SurfaceMotion Triangle() { return Feature({ Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0) }); }
 	Vector3 Evaluate(const SurfaceMotion& M, const Vector3& Weights, double Time)
@@ -22,7 +28,8 @@ namespace
 		for (int Axis = 0; Axis < 3; ++Axis)
 		{
 			double Coordinate = 0;
-			for (int I = 0; I < M.Count; ++I) Coordinate += ((double)M.Start[I][Axis] + ((double)M.End[I][Axis] - M.Start[I][Axis]) * Time) * Weights[I];
+			for (int I = 0; I < M.Count; ++I)
+			    Coordinate += ((double)M.Start[I][Axis] + ((double)M.End[I][Axis] - M.Start[I][Axis]) * Time) * Weights[I];
 			P[Axis] = (float)Coordinate;
 		}
 		return P;
@@ -33,23 +40,27 @@ namespace
 		for (int I = 0; I < 3; ++I)
 		{
 			EXPECT(C.WeightsA[I] >= 0 && C.WeightsB[I] >= 0);
-			if (I >= A.Count) EXPECT(C.WeightsA[I] == 0); if (I >= B.Count) EXPECT(C.WeightsB[I] == 0);
+			if (I >= A.Count)
+			    EXPECT(C.WeightsA[I] == 0);
+			if (I >= B.Count)
+			    EXPECT(C.WeightsB[I] == 0);
 		}
 		EXPECT_NEAR(C.WeightsA.x + C.WeightsA.y + C.WeightsA.z, 1, 2e-6f);
 		EXPECT_NEAR(C.WeightsB.x + C.WeightsB.y + C.WeightsB.z, 1, 2e-6f);
 		EXPECT_NEAR((Evaluate(A, C.WeightsA, C.Time) - C.PointA).Length(), 0, 3e-5f);
 		EXPECT_NEAR((Evaluate(B, C.WeightsB, C.Time) - C.PointB).Length(), 0, 3e-5f);
 		EXPECT_NEAR((C.PointA - C.PointB).Length(), C.Distance, 3e-5);
-		if (UnitNormal) EXPECT_NEAR(C.Normal.Length(), 1, 2e-6f);
+		if (UnitNormal)
+		    EXPECT_NEAR(C.Normal.Length(), 1, 2e-6f);
 	}
 	void DistanceFeatures()
 	{
-		auto T = Triangle(); auto P = Feature({ Vector3(0.2f, 0.3f, 2) });
-		auto C = SurfaceCollision::Closest(P.Start, P.Count, T.Start, T.Count); CheckWitness(P, T, C);
+		Riemann::SurfaceMotion T = Triangle(); Riemann::SurfaceMotion P = Feature({ Vector3(0.2f, 0.3f, 2) });
+		Riemann::SurfaceContact C = SurfaceCollision::Closest(P.Start, P.Count, T.Start, T.Count); CheckWitness(P, T, C);
 		EXPECT_NEAR(C.Distance, 2, 1e-12); EXPECT_NEAR((C.WeightsB - Vector3(0.5f, 0.2f, 0.3f)).Length(), 0, 1e-6f);
 		P = Feature({ Vector3(2, 0, 0) }); C = SurfaceCollision::Closest(P.Start, 1, T.Start, 3); CheckWitness(P, T, C);
 		EXPECT_NEAR(C.Distance, 1, 1e-12); EXPECT(C.WeightsB == Vector3(0, 1, 0));
-		auto A = Feature({ Vector3(-1, 0, 0), Vector3(1, 0, 0) }); auto B = Feature({ Vector3(0, -1, 1), Vector3(0, 1, 1) });
+		Riemann::SurfaceMotion A = Feature({ Vector3(-1, 0, 0), Vector3(1, 0, 0) }); Riemann::SurfaceMotion B = Feature({ Vector3(0, -1, 1), Vector3(0, 1, 1) });
 		C = SurfaceCollision::Closest(A.Start, 2, B.Start, 2); CheckWitness(A, B, C);
 		EXPECT_NEAR(C.Distance, 1, 1e-12); EXPECT_NEAR(C.WeightsA.x, 0.5f, 1e-6f); EXPECT_NEAR(C.WeightsB.x, 0.5f, 1e-6f);
 		for (float Angle : { 1e-3f, 1e-8f, 1e-16f })
@@ -71,18 +82,54 @@ namespace
 		C = SurfaceCollision::Closest(T.Start, 3, B.Start, 3); CheckWitness(T, B, C); EXPECT_NEAR(C.Distance, 1, 1e-12);
 		A = Feature({ Vector3(0, 0, 0), Vector3(0, 0, 0) }); B = Feature({ Vector3(0, 2, 0), Vector3(0, 2, 0), Vector3(0, 2, 0) });
 		C = SurfaceCollision::Closest(A.Start, 2, B.Start, 3); CheckWitness(A, B, C); EXPECT_NEAR(C.Distance, 2, 1e-12);
+		// A large normal gap must preserve both the face coordinates and its interior witness.
+		const Vector3 distant(-1.0e7f, 0.25f, 0.25f);
+		const Vector3 face[] = {Vector3(0.25f, 0, 0), Vector3(0.25f, 1, 0), Vector3(0.25f, 0, 1)};
+		const SurfaceContact far = SurfaceCollision::Closest(&distant, 1, face, 3);
+		EXPECT(far.PointA == distant);
+		EXPECT(far.PointB == Vector3(0.25f, 0.25f, 0.25f));
+		EXPECT(far.WeightsB == Vector3(0.5f, 0.25f, 0.25f));
 	}
+	void RotatingSurfaceBounds()
+	{
+		SurfaceCollider collider;
+		collider.Local.push_back(Vector3(2, 0, 0));
+		EXPECT(collider.Prepare());
+		for (float radians : {1.0e-9f, 1.0e-5f, 0.5f, 3.14f})
+		{
+			collider.FrameEnd.quat.FromRotateZ(radians);
+			const double sine = std::sin(static_cast<double>(radians) * 0.25);
+			const double expected = 4.0 * sine * sine;
+			for (int sign = 0; sign < 2; ++sign)
+			{
+				EXPECT_NEAR(collider.FrameAngle(), radians, 5.0e-7 * radians);
+				collider.Update(0.0f, 1.0f, true);
+				EXPECT_NEAR(collider.ArcBound, expected, 1.0e-6 * expected);
+				collider.FrameEnd.quat = -collider.FrameEnd.quat;
+			}
+		}
+		collider.Local[0] = Vector3(0.75f * std::numeric_limits<float>::max());
+		EXPECT(collider.Prepare());
+		EXPECT(collider.RotationRadius > std::numeric_limits<float>::max());
+		collider.FrameEnd.quat.FromRotateX(1.0e-4f);
+		collider.Update(0.0f, 1.0f, true);
+		const double expected = std::sqrt(3.0) * collider.Local[0].x * 1.25e-9;
+		EXPECT_NEAR(collider.ArcBound, expected, 1.0e-6 * expected);
+		collider.Update(0.0f, 1.0f, false);
+		EXPECT(collider.ArcBound == 0.0f);
+	}
+
 	void ContinuousFeatures()
 	{
-		SurfaceCollisionSettings S; S.Thickness = 0.1; SurfaceContact C; const auto T = Triangle();
-		auto P = Feature({ Vector3(0.2f, 0.2f, 1) }, Vector3(0, 0, -2));
+		SurfaceCollisionSettings S; S.Thickness = 0.1; SurfaceContact C; const Riemann::SurfaceMotion T = Triangle();
+		Riemann::SurfaceMotion P = Feature({ Vector3(0.2f, 0.2f, 1) }, Vector3(0, 0, -2));
 		EXPECT(SurfaceCollision::Sweep(P, T, S, C)); CheckWitness(P, T, C); EXPECT(!C.Conservative && !C.InitialOverlap);
 		EXPECT_NEAR(C.Time, 0.45, 2e-6); EXPECT(C.Normal.z > 0.99f);
 		P = Feature({ Vector3(0.2f, 0.2f, 1000) }, Vector3(0, 0, -2000));
 		EXPECT(SurfaceCollision::Sweep(P, T, S, C)); CheckWitness(P, T, C); EXPECT(!C.Conservative);
 		EXPECT_NEAR(C.Time, (1000 - S.Thickness) / 2000, 1e-8);
-		auto A = Feature({ Vector3(-2, 0, 1), Vector3(2, 0, 1) }, Vector3(0, 0, -2));
-		auto B = Feature({ Vector3(0, -2, 0), Vector3(0, 2, 0) });
+		Riemann::SurfaceMotion A = Feature({ Vector3(-2, 0, 1), Vector3(2, 0, 1) }, Vector3(0, 0, -2));
+		Riemann::SurfaceMotion B = Feature({ Vector3(0, -2, 0), Vector3(0, 2, 0) });
 		EXPECT(SurfaceCollision::Sweep(A, B, S, C)); CheckWitness(A, B, C); EXPECT_NEAR(C.Time, 0.45, 3e-6);
 		EXPECT_NEAR(C.WeightsA.x, 0.5f, 1e-6f); EXPECT_NEAR(C.WeightsB.x, 0.5f, 1e-6f);
 		A = Feature({ Vector3(-2, -2, 0), Vector3(2, -2, 0), Vector3(0, 2, 0) }, Vector3(0, 0, 5));
@@ -100,25 +147,27 @@ namespace
 	void GrazingBudgetAndCovariance()
 	{
 		SurfaceCollisionSettings S; S.Thickness = 0.1; S.RelativeTolerance = 0; SurfaceContact C;
-		auto A = Feature({ Vector3(-1, 0.1f, 0) }, Vector3(2, 0, 0)), B = Feature({ Vector3::Zero() });
+		Riemann::SurfaceMotion A = Feature({ Vector3(-1, 0.1f, 0) }, Vector3(2, 0, 0)), B = Feature({ Vector3::Zero() });
 		EXPECT(SurfaceCollision::Sweep(A, B, S, C)); CheckWitness(A, B, C); EXPECT(C.Time < 0.5);
-		if (C.Conservative) EXPECT(C.Iterations == S.MaxIterations);
+		if (C.Conservative)
+		    EXPECT(C.Iterations == S.MaxIterations);
 		S.MaxIterations = 4096; EXPECT(SurfaceCollision::Sweep(A, B, S, C)); EXPECT(!C.Conservative); EXPECT_NEAR(C.Time, 0.5, 0.001);
 		A.Start[0].y = A.End[0].y = 0.101f; EXPECT(!SurfaceCollision::Sweep(A, B, S, C));
 		S.MaxIterations = 1; A = Feature({ Vector3(0, 0, 2) }, Vector3(0, 0, -4));
 		EXPECT(SurfaceCollision::Sweep(A, B, S, C)); EXPECT(C.Conservative && C.Time == 0 && C.Iterations == 1);
 		S = SurfaceCollisionSettings(); S.Thickness = 0.1; A = Feature({ Vector3(0.2f, 0.2f, 1) }, Vector3(0, 0, -2)); B = Triangle();
-		EXPECT(SurfaceCollision::Sweep(A, B, S, C)); const auto Original = C;
+		EXPECT(SurfaceCollision::Sweep(A, B, S, C)); const Riemann::SurfaceContact Original = C;
 		Quaternion Rotation; Rotation.FromRotationAxis(Vector3(1, 2, 3), 0.7f); const Vector3 Translation(13, -29, 17), CommonMotion(1, 2, -3);
 		for (float Scale : { 0.001f, 1.0f, 1000.0f })
 		{
-			auto AA = A, BB = B;
-			for (auto* M : { &AA, &BB }) for (int I = 0; I < M->Count; ++I)
-			{
+			Riemann::SurfaceMotion AA = A, BB = B;
+			for (Riemann::SurfaceMotion *M : {&AA, &BB})
+			    for (int I = 0; I < M->Count; ++I)
+			    {
 				M->Start[I] = (Rotation * M->Start[I] + Translation) * Scale;
 				M->End[I] = (Rotation * M->End[I] + Translation + CommonMotion) * Scale;
 			}
-			auto Scaled = S; Scaled.Thickness *= Scale; Scaled.DistanceTolerance *= Scale;
+			Riemann::SurfaceCollisionSettings Scaled = S; Scaled.Thickness *= Scale; Scaled.DistanceTolerance *= Scale;
 			EXPECT(SurfaceCollision::Sweep(AA, BB, Scaled, C)); EXPECT_NEAR(C.Time, Original.Time, 4e-6);
 			EXPECT_NEAR((C.Normal - Rotation * Original.Normal).Length(), 0, 5e-5f);
 			SurfaceContact Reverse; EXPECT(SurfaceCollision::Sweep(BB, AA, Scaled, Reverse));
@@ -129,8 +178,11 @@ namespace
 	std::vector<CandidateKey> Keys(const std::vector<SurfaceCandidate>& Candidates, bool Sort = false)
 	{
 		std::vector<CandidateKey> Result;
-		for (const auto& C : Candidates) Result.push_back({ (int)C.Type, C.A, C.B });
-		if (Sort) std::sort(Result.begin(), Result.end()); return Result;
+		for (const Riemann::SurfaceCandidate &C : Candidates)
+		    Result.push_back({(int)C.Type, C.A, C.B});
+		if (Sort)
+		    std::sort(Result.begin(), Result.end());
+		return Result;
 	}
 	Box3 VertexBounds(const std::vector<Vector3>& Start, const std::vector<Vector3>& End, int I, float Margin)
 	{
@@ -139,8 +191,9 @@ namespace
 	std::vector<Index3> GridFaces(int Width, int Height)
 	{
 		std::vector<Index3> Faces;
-		for (int Y = 1; Y < Height; ++Y) for (int X = 1; X < Width; ++X)
-		{
+		for (int Y = 1; Y < Height; ++Y)
+		    for (int X = 1; X < Width; ++X)
+		    {
 			const int A = (Y - 1) * Width + X - 1, B = A + 1, C = A + Width, D = C + 1;
 			Faces.emplace_back(A, B, C); Faces.emplace_back(B, D, C);
 		}
@@ -149,12 +202,26 @@ namespace
 	void SurfaceIndexAgainstBruteForce(SurfaceAcceleration Acceleration)
 	{
 		const int Width = 5, Height = 4, Count = Width * Height;
-		const auto FacesA = GridFaces(Width, Height), FacesB = GridFaces(Height, Width);
+		const std::vector<Maths::TIndex3<int>> FacesA = GridFaces(Width, Height), FacesB = GridFaces(Height, Width);
 		SurfaceCollisionMesh A(Count, FacesA, {}, Acceleration), B(Count, FacesB, {}, Acceleration);
 		std::vector<Vector3> StartA(Count), EndA(Count), StartB(Count), EndB(Count);
 		uint32_t State = 91723;
-		auto Random = [&]() { State = 1664525 * State + 1013904223; return (float)(State >> 8) / (float)(1 << 24); };
-		auto RandomVector = [&]() { return Vector3(Random(), Random(), Random()) - Vector3(0.5f); };
+		struct RandomCallable
+		{
+			uint32_t& State;
+
+			float operator()() const
+			{ State = 1664525 * State + 1013904223; return (float)(State >> 8) / (float)(1 << 24); }
+		};
+		RandomCallable Random{State};
+		struct RandomVectorCallable
+		{
+			RandomCallable& Random;
+
+			Vector3 operator()() const
+			{ return Vector3(Random(), Random(), Random()) - Vector3(0.5f); }
+		};
+		RandomVectorCallable RandomVector{Random};
 		const float MarginA = 0.02f, MarginB = 0.03f;
 		for (int Frame = 0; Frame < 24; ++Frame)
 		{
@@ -166,20 +233,34 @@ namespace
 			}
 			A.Update(StartA, EndA, MarginA); B.Update(StartB, EndB, MarginB);
 			std::vector<Box3> VA, VB, TA, TB, EA, EB;
-			for (int I = 0; I < Count; ++I) { VA.push_back(VertexBounds(StartA, EndA, I, MarginA)); VB.push_back(VertexBounds(StartB, EndB, I, MarginB)); }
-			for (const auto& T : FacesA) TA.emplace_back(Box3(VA[T.a], VA[T.b]), VA[T.c]);
-			for (const auto& T : FacesB) TB.emplace_back(Box3(VB[T.a], VB[T.b]), VB[T.c]);
-			for (const auto& E : A.GetEdges()) EA.emplace_back(VA[E.A], VA[E.B]);
-			for (const auto& E : B.GetEdges()) EB.emplace_back(VB[E.A], VB[E.B]);
+			for (int I = 0; I < Count; ++I)
+			{
+			    VA.push_back(VertexBounds(StartA, EndA, I, MarginA));
+			    VB.push_back(VertexBounds(StartB, EndB, I, MarginB));
+			}
+			for (const Index3 &T : FacesA)
+			    TA.emplace_back(Box3(VA[T.a], VA[T.b]), VA[T.c]);
+			for (const Index3 &T : FacesB)
+			    TB.emplace_back(Box3(VB[T.a], VB[T.b]), VB[T.c]);
+			for (const Riemann::SurfaceEdge &E : A.GetEdges())
+			    EA.emplace_back(VA[E.A], VA[E.B]);
+			for (const Riemann::SurfaceEdge &E : B.GetEdges())
+			    EB.emplace_back(VB[E.A], VB[E.B]);
 			std::vector<CandidateKey> Expected;
-			for (size_t I = 0; I < VA.size(); ++I) for (size_t J = 0; J < TB.size(); ++J)
-				if (VA[I].Intersect(TB[J])) Expected.push_back({ (int)SurfacePairType::VertexTriangle, (int)I, (int)J });
-			for (size_t I = 0; I < TA.size(); ++I) for (size_t J = 0; J < VB.size(); ++J)
-				if (TA[I].Intersect(VB[J])) Expected.push_back({ (int)SurfacePairType::TriangleVertex, (int)I, (int)J });
-			for (size_t I = 0; I < EA.size(); ++I) for (size_t J = 0; J < EB.size(); ++J)
-				if (EA[I].Intersect(EB[J])) Expected.push_back({ (int)SurfacePairType::EdgeEdge, (int)I, (int)J });
+			for (size_t I = 0; I < VA.size(); ++I)
+			    for (size_t J = 0; J < TB.size(); ++J)
+				if (VA[I].Intersect(TB[J]))
+				    Expected.push_back({(int)SurfacePairType::VertexTriangle, (int)I, (int)J});
+			for (size_t I = 0; I < TA.size(); ++I)
+			    for (size_t J = 0; J < VB.size(); ++J)
+				if (TA[I].Intersect(VB[J]))
+				    Expected.push_back({(int)SurfacePairType::TriangleVertex, (int)I, (int)J});
+			for (size_t I = 0; I < EA.size(); ++I)
+			    for (size_t J = 0; J < EB.size(); ++J)
+				if (EA[I].Intersect(EB[J]))
+				    Expected.push_back({(int)SurfacePairType::EdgeEdge, (int)I, (int)J});
 			std::sort(Expected.begin(), Expected.end());
-			std::vector<SurfaceCandidate> Actual; A.FindCandidates(B, Actual); const auto Sorted = Keys(Actual, true);
+			std::vector<SurfaceCandidate> Actual; A.FindCandidates(B, Actual); const std::vector<std::array<int, 3>> Sorted = Keys(Actual, true);
 			EXPECT(Sorted == Expected); EXPECT(std::adjacent_find(Sorted.begin(), Sorted.end()) == Sorted.end());
 			// A fresh tree and a repeatedly refitted tree must produce the same order.
 			SurfaceCollisionMesh FreshA(Count, FacesA, {}, Acceleration), FreshB(Count, FacesB, {}, Acceleration);
@@ -199,14 +280,26 @@ namespace
 		std::vector<SurfaceCandidate> Candidates; std::vector<int> Hits;
 		const std::vector<Index3> Quad = { Index3(0, 1, 2), Index3(1, 3, 2) };
 		SurfaceCollisionMesh Connected(4, Quad, {}, Acceleration); const std::vector<Vector3> Collapsed(4, Vector3::Zero());
-		auto Reject = [](auto Function) { bool Failed = false; try { Function(); } catch (const std::exception&) { Failed = true; } EXPECT(Failed); };
+		const std::function<void(const std::function<void()>&)> Reject = [](const std::function<void()>& Function)
+		{
+		    bool Failed = false;
+		    try
+		    {
+			Function();
+		    }
+		    catch (const std::exception &)
+		    {
+			Failed = true;
+		    }
+		    EXPECT(Failed);
+		};
 		EXPECT(!Connected.IsReady()); Reject([&] { Connected.GetVertexBounds(0); });
 		Reject([&] { Connected.FindSelfCandidates(Candidates); });
 		Connected.Update(Collapsed, Collapsed, 0); Connected.FindSelfCandidates(Candidates); EXPECT(Candidates.empty());
 		Connected.FindSelfCandidates(Candidates, false); EXPECT(Candidates.size() == 4);
-		const auto Expected = Keys(Candidates); Connected.FindCandidates(Connected, Candidates); EXPECT(Candidates.empty());
+		const std::vector<std::array<int, 3>> Expected = Keys(Candidates); Connected.FindCandidates(Connected, Candidates); EXPECT(Candidates.empty());
 		const Box3 Saved = Connected.GetVertexBounds(0);
-		auto Bad = Collapsed; Bad[2].x = std::numeric_limits<float>::quiet_NaN();
+		std::vector<Maths::TVector3<float>> Bad = Collapsed; Bad[2].x = std::numeric_limits<float>::quiet_NaN();
 		Reject([&] { Connected.Update(Collapsed, Bad, 0); });
 		Reject([&] { Connected.Update(Collapsed, Collapsed, -1); });
 		Reject([&] { Connected.Update({}, {}, 0); });
@@ -244,15 +337,17 @@ namespace
 		SurfaceCollisionMesh Mesh((int)Positions.size(), Faces, {}, Acceleration); Mesh.Update(Positions, Positions, 0.01f);
 		std::vector<SurfaceCandidate> Candidates; Mesh.FindSelfCandidates(Candidates); EXPECT(Candidates.empty());
 		// Move one isolated panel onto another, retaining all other leaves.
-		for (int I = 0; I < 3; ++I) Positions[I] = Positions[I + 3];
+		for (int I = 0; I < 3; ++I)
+		    Positions[I] = Positions[I + 3];
 		Mesh.Update(Positions, Positions, 0.01f); Mesh.FindSelfCandidates(Candidates);
 		EXPECT(Candidates.size() >= 6 && Candidates.size() <= 15);
-		for (const auto& C : Candidates) EXPECT(C.A < 6 && C.B < 6);
+		for (const Riemann::SurfaceCandidate &C : Candidates)
+		    EXPECT(C.A < 6 && C.B < 6);
 	}
 	void HierarchicalHashQueries()
 	{
 		SpatialHashHierarchical Hash; std::vector<Box3> Boxes; std::vector<int> Hits;
-		uint32_t State = 13839; auto Random = [&]() { State = 1664525 * State + 1013904223; return (float)(State >> 8) / (float)(1 << 24); };
+		uint32_t State = 13839; std::function<float()> Random = [&]() { State = 1664525 * State + 1013904223; return (float)(State >> 8) / (float)(1 << 24); };
 		for (int I = 0; I < 256; ++I)
 		{
 			const float Size = std::ldexp(1.0f, I % 18 - 10);
@@ -266,16 +361,35 @@ namespace
 		for (int Pass = 0; Pass < 3; ++Pass)
 		{
 			Hash.Build(Boxes);
-			auto Check = [&](const Box3& Q)
+			struct CheckCallable
 			{
-				Hash.Query(Q, Hits); std::vector<int> Expected;
-				for (size_t I = 0; I < Boxes.size(); ++I) if (Boxes[I].Intersect(Q)) Expected.push_back((int)I);
-				EXPECT(Hits == Expected);
+				SpatialHashHierarchical& Hash;
+				std::vector<int>& Hits;
+				std::vector<Box3>& Boxes;
+
+				void operator()(const Box3& Q) const
+				{
+					Hash.Query(Q, Hits); std::vector<int> Expected;
+					for (size_t I = 0; I < Boxes.size(); ++I)
+					    if (Boxes[I].Intersect(Q))
+						Expected.push_back((int)I);
+					EXPECT(Hits == Expected);
+				}
 			};
-			for (const auto& Box : Boxes) { Check(Box); Check(Box3(Box.Min, Box.Min)); Check(Box3(Box.Max, Box.Max)); }
+			CheckCallable Check{Hash, Hits, Boxes};
+			for (const Maths::TAABB3<float> &Box : Boxes)
+			{
+			    Check(Box);
+			    Check(Box3(Box.Min, Box.Min));
+			    Check(Box3(Box.Max, Box.Max));
+			}
 			Check(Box3(Vector3(-1e30f), Vector3(1e30f)));
 			Check(Box3(Vector3(1e35f), Vector3(2e35f)));
-			for (auto& Box : Boxes) { Box.Min = Box.Min * 8 + Vector3(-100); Box.Max = Box.Max * 8 + Vector3(-100); }
+			for (Maths::TAABB3<float> &Box : Boxes)
+			{
+			    Box.Min = Box.Min * 8 + Vector3(-100);
+			    Box.Max = Box.Max * 8 + Vector3(-100);
+			}
 		}
 		Hash.Build({ Box3(Vector3(-1e30f), Vector3(-1e30f)), Box3(Vector3(1e30f), Vector3(1e30f)) });
 		Hash.Query(Box3(Vector3(-1e30f), Vector3(1e30f)), Hits); EXPECT(Hits == std::vector<int>({ 0, 1 }));
@@ -283,7 +397,7 @@ namespace
 	}
 	void SurfaceIndexBenchmark()
 	{
-		const int Width = 25, Height = 21; const auto Faces = GridFaces(Width, Height);
+		const int Width = 25, Height = 21; const std::vector<Maths::TIndex3<int>> Faces = GridFaces(Width, Height);
 		SurfaceCollisionMesh Tree(Width * Height, Faces), Hash(Width * Height, Faces, {}, SurfaceAcceleration::HierarchicalHash);
 		std::vector<Vector3> P(Width * Height), Previous; std::vector<SurfaceCandidate> A, B;
 		double TreeTime = 0, HashTime = 0;
@@ -294,10 +408,11 @@ namespace
 				const float X = (I % Width) * 0.4f, Y = (I / Width) * 0.4f;
 				P[I] = Vector3(X, Y, 0.3f * std::sin(X + Frame * 0.1f) * std::cos(Y));
 			}
-			if (Previous.empty()) Previous = P;
-			const auto Start = std::chrono::steady_clock::now(); Tree.Update(Previous, P, 0.1f); Tree.FindSelfCandidates(A);
-			const auto Middle = std::chrono::steady_clock::now(); Hash.Update(Previous, P, 0.1f); Hash.FindSelfCandidates(B);
-			const auto End = std::chrono::steady_clock::now();
+			if (Previous.empty())
+			    Previous = P;
+			const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now(); Tree.Update(Previous, P, 0.1f); Tree.FindSelfCandidates(A);
+			const std::chrono::steady_clock::time_point Middle = std::chrono::steady_clock::now(); Hash.Update(Previous, P, 0.1f); Hash.FindSelfCandidates(B);
+			const std::chrono::steady_clock::time_point End = std::chrono::steady_clock::now();
 			TreeTime += std::chrono::duration<double, std::milli>(Middle - Start).count();
 			HashTime += std::chrono::duration<double, std::milli>(End - Middle).count();
 			EXPECT(Keys(A) == Keys(B)); Previous = P;
@@ -307,12 +422,12 @@ namespace
 	void RefinedSweeps()
 	{
 		SurfaceCollisionSettings S; S.Thickness = 0.1; S.RelativeTolerance = 0; S.MaxIterations = 1; SurfaceContact C;
-		const auto T = Triangle(); auto P = Feature({ Vector3(0.2f, 0.2f, 1) }, Vector3(0, 0, -2));
+		const Riemann::SurfaceMotion T = Triangle(); Riemann::SurfaceMotion P = Feature({ Vector3(0.2f, 0.2f, 1) }, Vector3(0, 0, -2));
 		EXPECT(SurfaceCollision::SweepRefined(P, T, S, 0, C)); EXPECT(C.Conservative && C.Time == 0);
 		EXPECT(SurfaceCollision::SweepRefined(P, T, S, 64, C)); EXPECT(!C.Conservative); CheckWitness(P, T, C);
 		EXPECT_NEAR(C.Time, 0.45, 2e-6);
 		// Search left intervals first even though the endpoints are separated.
-		P = Feature({ Vector3(-1, 0, 0) }, Vector3(2, 0, 0)); const auto Point = Feature({ Vector3::Zero() });
+		P = Feature({ Vector3(-1, 0, 0) }, Vector3(2, 0, 0)); const Riemann::SurfaceMotion Point = Feature({ Vector3::Zero() });
 		EXPECT(SurfaceCollision::SweepRefined(P, Point, S, 64, C)); EXPECT(!C.Conservative); EXPECT_NEAR(C.Time, 0.45, 2e-6);
 		P = Feature({ Vector3(-1, 0.2f, 0) }, Vector3(2, 0, 0));
 		EXPECT(!SurfaceCollision::SweepRefined(P, Point, S, 128, C));
@@ -321,33 +436,75 @@ namespace
 		S.MaxIterations = 4; P = Feature({ Vector3(0.2f, 0.2f, 1000000) }, Vector3(0, 0, -2000000));
 		EXPECT(SurfaceCollision::SweepRefined(P, T, S, 64, C)); EXPECT(!C.Conservative);
 		EXPECT_NEAR(C.Time, (1000000 - S.Thickness) / 2000000, 1e-11);
-		auto Reject = [](auto Function) { bool Failed = false; try { Function(); } catch (const std::invalid_argument&) { Failed = true; } EXPECT(Failed); };
+		const std::function<void(const std::function<void()>&)> Reject = [](const std::function<void()>& Function)
+		{
+		    bool Failed = false;
+		    try
+		    {
+			Function();
+		    }
+		    catch (const std::invalid_argument &)
+		    {
+			Failed = true;
+		    }
+		    EXPECT(Failed);
+		};
 		Reject([&] { SurfaceCollision::SweepRefined(P, T, S, -1, C); });
 		P.Count = 4; Reject([&] { SurfaceCollision::SweepRefined(P, T, S, 64, C); });
 	}
 	void SampledNoMissAndValidation()
 	{
-		uint32_t State = 24681357; auto Random = [&]() { State = 1664525 * State + 1013904223; return (float)(State >> 8) / (float)(1 << 24); };
-		auto RandomVector = [&]() { return Vector3(2 * Random() - 1, 2 * Random() - 1, 2 * Random() - 1); };
+		uint32_t State = 24681357; std::function<float()> Random = [&]() { State = 1664525 * State + 1013904223; return (float)(State >> 8) / (float)(1 << 24); };
+		std::function<Vector3()> RandomVector = [&]() { return Vector3(2 * Random() - 1, 2 * Random() - 1, 2 * Random() - 1); };
 		SurfaceCollisionSettings S; S.Thickness = 0.08; int SampledImpacts = 0, Conservative = 0;
 		for (int Trial = 0; Trial < 240; ++Trial)
 		{
 			SurfaceMotion A, B; A.Count = 1 + Trial % 3; B.Count = 1 + (Trial / 3) % 3;
-			for (auto* M : { &A, &B }) for (int I = 0; I < M->Count; ++I) { M->Start[I] = RandomVector(); M->End[I] = RandomVector(); }
+			for (Riemann::SurfaceMotion *M : {&A, &B})
+			    for (int I = 0; I < M->Count; ++I)
+			    {
+				M->Start[I] = RandomVector();
+				M->End[I] = RandomVector();
+			    }
 			SurfaceContact Contact; const bool Hit = SurfaceCollision::Sweep(A, B, S, Contact);
-			if (Hit) { CheckWitness(A, B, Contact); Conservative += Contact.Conservative; }
+			if (Hit)
+			{
+			    CheckWitness(A, B, Contact);
+			    Conservative += Contact.Conservative;
+			}
 			for (int Sample = 0; Sample <= 64; ++Sample)
 			{
 				const float Time = (float)Sample / 64; Vector3 PA[3], PB[3];
-				for (int I = 0; I < A.Count; ++I) PA[I] = A.Start[I] + (A.End[I] - A.Start[I]) * Time;
-				for (int I = 0; I < B.Count; ++I) PB[I] = B.Start[I] + (B.End[I] - B.Start[I]) * Time;
-				const auto Discrete = SurfaceCollision::Closest(PA, A.Count, PB, B.Count);
-				if (Discrete.Distance < S.Thickness) { ++SampledImpacts; EXPECT(Hit); if (Hit) EXPECT(Contact.Time <= Time + 1e-6); break; }
+				for (int I = 0; I < A.Count; ++I)
+				    PA[I] = A.Start[I] + (A.End[I] - A.Start[I]) * Time;
+				for (int I = 0; I < B.Count; ++I)
+				    PB[I] = B.Start[I] + (B.End[I] - B.Start[I]) * Time;
+				const Riemann::SurfaceContact Discrete = SurfaceCollision::Closest(PA, A.Count, PB, B.Count);
+				if (Discrete.Distance < S.Thickness)
+				{
+				    ++SampledImpacts;
+				    EXPECT(Hit);
+				    if (Hit)
+					EXPECT(Contact.Time <= Time + 1e-6);
+				    break;
+				}
 			}
 		}
 		printf("Surface CCD sampled impacts=%d conservative budget returns=%d\n", SampledImpacts, Conservative); EXPECT(SampledImpacts > 30);
-		auto Reject = [](auto Function) { bool Rejected = false; try { Function(); } catch (const std::invalid_argument&) { Rejected = true; } EXPECT(Rejected); };
-		auto A = Triangle(), B = Triangle(); SurfaceContact C;
+		const std::function<void(const std::function<void()>&)> Reject = [](const std::function<void()>& Function)
+		{
+		    bool Rejected = false;
+		    try
+		    {
+			Function();
+		    }
+		    catch (const std::invalid_argument &)
+		    {
+			Rejected = true;
+		    }
+		    EXPECT(Rejected);
+		};
+		Riemann::SurfaceMotion A = Triangle(), B = Triangle(); SurfaceContact C;
 		Reject([&] { SurfaceCollision::Closest(A.Start, 0, B.Start, 3); });
 		A.Start[0].x = std::numeric_limits<float>::quiet_NaN(); Reject([&] { SurfaceCollision::Sweep(A, B, S, C); });
 		A = Triangle(); S.MaxIterations = 0; Reject([&] { SurfaceCollision::Sweep(A, B, S, C); });
@@ -359,7 +516,8 @@ void TestSurfaceCollision()
 {
 	DistanceFeatures(); ContinuousFeatures(); GrazingBudgetAndCovariance(); SampledNoMissAndValidation();
 	RefinedSweeps();
-	for (auto Acceleration : { SurfaceAcceleration::DynamicTree, SurfaceAcceleration::HierarchicalHash })
+	RotatingSurfaceBounds();
+	for (Riemann::SurfaceAcceleration Acceleration : { SurfaceAcceleration::DynamicTree, SurfaceAcceleration::HierarchicalHash })
 	{
 		SurfaceIndexAgainstBruteForce(Acceleration); SurfaceIndexTopologyAndValidation(Acceleration); SurfaceIndexSeparatedPanels(Acceleration);
 	}
@@ -381,7 +539,7 @@ namespace
 		{
 			Vector3 Point(0.2f, 0.3f, -0.2f), Face[] = { Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0) };
 			SurfaceContactParticle A[] = { { &Point, MassScale } }, B[] = { { &Face[0], 2 * MassScale }, { &Face[1], 3 * MassScale }, { &Face[2], 4 * MassScale } };
-			auto C = Witness(); C.WeightsB = Vector3(0.5f, 0.2f, 0.3f); C.PointA = C.PointB = Vector3(0.2f, 0.3f, 0);
+			Riemann::SurfaceContact C = Witness(); C.WeightsB = Vector3(0.5f, 0.2f, 0.3f); C.PointA = C.PointB = Vector3(0.2f, 0.3f, 0);
 			SurfaceContactMaterial Material; Material.StaticFriction = Material.DynamicFriction = 0;
 			SurfaceContactConstraint Row(A, 1, B, 3, C, 0.1, Material);
 			const Vector3 MomentumBefore = Point + Face[0] / 2 + Face[1] / 3 + Face[2] / 4;
@@ -390,7 +548,9 @@ namespace
 			const Vector3 Weighted = Face[0] * 0.5f + Face[1] * 0.2f + Face[2] * 0.3f;
 			EXPECT_NEAR(Point.z - Weighted.z, 0.1f, 1e-6f);
 			EXPECT_NEAR((Point + Face[0] / 2 + Face[1] / 3 + Face[2] / 4 - MomentumBefore).Length(), 0, 1e-6f);
-			const Vector3 Once = Point; for (int I = 0; I < 20; ++I) Row.Solve(0.01f);
+			const Vector3 Once = Point;
+			for (int I = 0; I < 20; ++I)
+			    Row.Solve(0.01f);
 			EXPECT_NEAR((Point - Once).Length(), 0, 1e-6f);
 		}
 	}
@@ -399,7 +559,7 @@ namespace
 		for (float Dt : { 0.01f, 0.02f })
 		{
 			Vector3 Point(0, 0, -0.2f), Fixed = Vector3::Zero();
-			SurfaceContactParticle A{ &Point, 2 }, B{ &Fixed, 0 }; auto C = Witness();
+			SurfaceContactParticle A{ &Point, 2 }, B{ &Fixed, 0 }; Riemann::SurfaceContact C = Witness();
 			SurfaceContactMaterial M; M.Compliance = 0.001; M.StaticFriction = M.DynamicFriction = 0;
 			SurfaceContactConstraint Row(&A, 1, &B, 1, C, 0.1, M); Row.Solve(Dt);
 			const double Alpha = M.Compliance / ((double)Dt * Dt), Expected = 0.3 / (2 + Alpha);
@@ -422,9 +582,10 @@ namespace
 			const Vector3 Expected = Sliding ? Travel * 0.95f : Vector3::Zero();
 			EXPECT_NEAR((Point - Expected).Length(), 0, 1e-6f);
 			const Vector3 Once = Point;
-			for (int I = 0; I < 30; ++I) Row.Solve(0.01f);
+			for (int I = 0; I < 30; ++I)
+			    Row.Solve(0.01f);
 			EXPECT_NEAR((Point - Once).Length(), 0, 1e-6f);
-			const auto Tangent = Row.GetTangentMultiplier();
+			const Maths::TVector3<double> Tangent = Row.GetTangentMultiplier();
 			EXPECT_NEAR(std::hypot(std::hypot(Tangent.x, Tangent.y), Tangent.z), 0.05, 1e-7);
 			// Release the old friction correction when another row removes normal load.
 			Point.z = 1; Row.Solve(0.01f); EXPECT(Row.GetNormalMultiplier() == 0);
@@ -441,7 +602,7 @@ namespace
 	{
 		Vector3 Shared = Vector3::Zero(), PointA(2, 0, 0), PointB = Vector3::Zero();
 		SurfaceContactParticle A[] = { { &Shared, 1 }, { &PointA, 1 } }, B[] = { { &Shared, 1 }, { &PointB, 1 } };
-		auto C = Witness(Vector3::UnitY()); C.WeightsA = Vector3(0.5f, 0.5f, 0); C.WeightsB = Vector3(0.25f, 0.75f, 0);
+		Riemann::SurfaceContact C = Witness(Vector3::UnitY()); C.WeightsA = Vector3(0.5f, 0.5f, 0); C.WeightsB = Vector3(0.25f, 0.75f, 0);
 		C.PointA = Vector3(1, 0, 0); SurfaceContactConstraint Row(A, 2, B, 2, C, 0.1);
 		EXPECT_NEAR(Row.GetEffectiveInverseMass(), 0.875, 1e-12); Row.Solve(0.01f);
 		EXPECT_NEAR((Shared + PointA + PointB - Vector3(2, 0, 0)).Length(), 0, 1e-6f);
@@ -466,7 +627,7 @@ namespace
 		{
 			const Vector3 Translation = Vector3(13, -17, 29) * Scale;
 			Vector3 AA = Rotation * Vector3(0.6f, 0.8f, -0.2f) * Scale + Translation, BB = Translation;
-			SurfaceContactParticle PAA{ &AA, 2 }, PBB{ &BB, 3 }; auto C = Witness(Rotation * Vector3::UnitZ());
+			SurfaceContactParticle PAA{ &AA, 2 }, PBB{ &BB, 3 }; Riemann::SurfaceContact C = Witness(Rotation * Vector3::UnitZ());
 			C.PointA = C.PointB = Translation;
 			SurfaceContactConstraint Rotated(&PAA, 1, &PBB, 1, C, 0, Material); Rotated.Solve(0.02f);
 			EXPECT_NEAR((AA - (Rotation * A * Scale + Translation)).Length(), 0, 5e-6 * Scale);
@@ -477,33 +638,48 @@ namespace
 	void NonlinearRefresh()
 	{
 		Vector3 Position(0, 0, -0.2f), Fixed = Vector3::Zero(); SurfaceContactParticle A{ &Position, 1 }, B{ &Fixed, 0 };
-		auto C = Witness(); SurfaceContactMaterial M; M.Compliance = 0.01; M.StaticFriction = M.DynamicFriction = 0;
+		Riemann::SurfaceContact C = Witness(); SurfaceContactMaterial M; M.Compliance = 0.01; M.StaticFriction = M.DynamicFriction = 0;
 		SurfaceContactConstraint Soft(&A, 1, &B, 1, C, 0, M); Soft.Solve(0.1f);
 		const Vector3 Equilibrium = Position; const double Lambda = Soft.GetNormalMultiplier();
-		for (int I = 0; I < 12; ++I) { Soft.Refresh(&A, 1, &B, 1, C, 0); Soft.Solve(0.1f); }
+		for (int I = 0; I < 12; ++I)
+		{
+		    Soft.Refresh(&A, 1, &B, 1, C, 0);
+		    Soft.Solve(0.1f);
+		}
 		EXPECT_NEAR((Position - Equilibrium).Length(), 0, 1e-6f); EXPECT_NEAR(Soft.GetNormalMultiplier(), Lambda, 1e-6);
 		Position = Vector3(0.1f, 0, -0.2f); M.Compliance = 0; M.StaticFriction = 1; M.DynamicFriction = 0.5;
 		SurfaceContactConstraint Row(&A, 1, &B, 1, C, 0, M); Row.Solve(0.1f);
 		Quaternion Q; Q.FromRotationAxis(Vector3::UnitY(), 0.6f); C.Normal = Q * Vector3::UnitZ(); Position = Q * Position;
 		const Vector3 ExpectedTangent = Q * Vector3(-0.1f, 0, 0), Before = Position;
-		Row.Refresh(&A, 1, &B, 1, C, 0); Row.Solve(0.1f); const auto Tangent = Row.GetTangentMultiplier();
+		Row.Refresh(&A, 1, &B, 1, C, 0); Row.Solve(0.1f); const Maths::TVector3<double> Tangent = Row.GetTangentMultiplier();
 		EXPECT_NEAR(Tangent.x, ExpectedTangent.x, 1e-6); EXPECT_NEAR(Tangent.z, ExpectedTangent.z, 1e-6);
 		EXPECT_NEAR((Position - Before).Length(), 0, 1e-6f); EXPECT_NEAR(Row.GetNormalMultiplier(), 0.2, 1e-6);
 		C.Conservative = true; bool Rejected = false;
-		try { Row.Refresh(&A, 1, &B, 1, C, 0); } catch (const std::invalid_argument&) { Rejected = true; }
+		try
+		{
+		    Row.Refresh(&A, 1, &B, 1, C, 0);
+		}
+		catch (const std::invalid_argument &)
+		{
+		    Rejected = true;
+		}
 		EXPECT(Rejected); EXPECT_NEAR(Row.GetNormalMultiplier(), 0.2, 1e-6);
 	}
 	void ConflictingFrictionAndSeparation()
 	{
 		Vector3 Position(-0.2f, 0, -0.2f), Fixed = Vector3::Zero();
 		SurfaceContactParticle A{ &Position, 1 }, B{ &Fixed, 0 };
-		auto Z = Witness(), X = Witness(Vector3::UnitX());
+		Riemann::SurfaceContact Z = Witness(), X = Witness(Vector3::UnitX());
 		Z.PointA = Vector3(-0.2f, 0, 0); X.PointA = Vector3(0, 0, -0.2f);
 		SurfaceContactMaterial Material; Material.StaticFriction = Material.DynamicFriction = 10;
 		SurfaceContactConstraint RowZ(&A, 1, &B, 1, Z, 0, Material), RowX(&A, 1, &B, 1, X, 0, Material);
-		for (int I = 0; I < 8; ++I) { RowZ.Solve(0.1f); RowX.Solve(0.1f); }
+		for (int I = 0; I < 8; ++I)
+		{
+		    RowZ.Solve(0.1f);
+		    RowX.Solve(0.1f);
+		}
 		EXPECT(RowZ.GetNormalGap() < -0.1);
-		const auto Tangent = RowZ.GetTangentMultiplier(); const double Normal = RowZ.GetNormalMultiplier();
+		const Maths::TVector3<double> Tangent = RowZ.GetTangentMultiplier(); const double Normal = RowZ.GetNormalMultiplier();
 		EXPECT(RowZ.ProjectSeparation()); RowX.ProjectSeparation();
 		EXPECT(RowZ.GetNormalGap() >= -1e-6 && RowX.GetNormalGap() >= -1e-6);
 		EXPECT(RowZ.GetTangentMultiplier() == Tangent); EXPECT(RowZ.GetNormalMultiplier() > Normal);
@@ -522,14 +698,28 @@ namespace
 	{
 		SurfaceMotion Point, Face; Point.Start[0] = Vector3(-1, 0, 1); Point.End[0] = Vector3(1, 0, -1);
 		Face.Count = 3; Face.Start[0] = Vector3(-10, -10, 0); Face.Start[1] = Vector3(10, -10, 0); Face.Start[2] = Vector3(0, 10, 0);
-		for (int I = 0; I < 3; ++I) Face.End[I] = Face.Start[I];
+		for (int I = 0; I < 3; ++I)
+		    Face.End[I] = Face.Start[I];
 		SurfaceContact Contact; SurfaceCollisionSettings S; EXPECT(SurfaceCollision::Sweep(Point, Face, S, Contact));
 		EXPECT(!Contact.Conservative); SurfaceContactParticle A{ &Point.End[0], 1 }, B[3];
-		for (int I = 0; I < 3; ++I) B[I] = { &Face.End[I], 0 };
+		for (int I = 0; I < 3; ++I)
+		    B[I] = {&Face.End[I], 0};
 		SurfaceContactMaterial M; M.StaticFriction = 1.5; M.DynamicFriction = 0.5;
 		SurfaceContactConstraint Row(&A, 1, B, 3, Contact, 0, M); Row.Solve(0.01f);
 		EXPECT_NEAR(Point.End[0].z, 0, 1e-6f); EXPECT_NEAR(Point.End[0].x, Contact.PointA.x, 5e-5f); EXPECT(!Row.IsSliding());
-		auto Reject = [](auto Function) { bool Failed = false; try { Function(); } catch (const std::exception&) { Failed = true; } EXPECT(Failed); };
+		const std::function<void(const std::function<void()>&)> Reject = [](const std::function<void()>& Function)
+		{
+		    bool Failed = false;
+		    try
+		    {
+			Function();
+		    }
+		    catch (const std::exception &)
+		    {
+			Failed = true;
+		    }
+		    EXPECT(Failed);
+		};
 		Contact.Conservative = true; Reject([&] { SurfaceContactConstraint Bad(&A, 1, B, 3, Contact, 0); });
 		Contact.Conservative = false; Contact.Normal.SetZero(); Reject([&] { SurfaceContactConstraint Bad(&A, 1, B, 3, Contact, 0); });
 		Contact = Witness(); Contact.WeightsA.x = 0.5f; Reject([&] { SurfaceContactConstraint Bad(&A, 1, B, 1, Contact, 0); });

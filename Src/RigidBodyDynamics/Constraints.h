@@ -8,6 +8,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class RigidBody;
 
 	struct JointReaction
@@ -100,6 +101,7 @@ namespace Riemann
 		PositionConstraint(PositionConstraintType type, RigidBody* bodyA, RigidBody* bodyB);
 		virtual ~PositionConstraint() {}
 
+		virtual void CaptureState(PhysicsStateRecorder& state);
 		PositionConstraintType GetType() const { return m_Type; }
 		RigidBody* GetBodyA() const { return m_BodyA; }
 		RigidBody* GetBodyB() const { return m_BodyB; }

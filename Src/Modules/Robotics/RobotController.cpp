@@ -53,6 +53,20 @@ namespace Riemann
 			&& SlideIterations > 0 && RecoveryIterations > 0;
 	}
 
+	void RobotController::CaptureState(PhysicsStateRecorder&)
+	{
+		throw std::logic_error("Custom robot controllers must provide checkpoint state");
+	}
+
+	void SweepRobotController::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(m_Settings, m_Ground, m_LastMove, m_MoveVelocity, m_PlatformLocalPosition, m_PlatformTransform,
+			m_IgnoredPlatform, m_StepSupport, m_VerticalVelocity);
+		m_Geometry->CaptureState(state);
+		m_SweepGeometry->CaptureState(state);
+		m_NarrowPhase->CaptureState(state);
+	}
+
 	SweepRobotController::SweepRobotController(PhysicsWorld& World, const RobotControllerSettings& Settings, const Vector3& Position)
 		: m_World(World), m_Settings(Settings), m_NarrowPhase(NarrowPhase::Create_GJKEPA())
 	{
@@ -167,12 +181,14 @@ namespace Riemann
 				Pairs.emplace_back(0, (int)States.size()); States.push_back(Record->State);
 			}
 			std::vector<const GeometryWorldState*> Pointers;
-			for (const GeometryWorldState& State : States) Pointers.push_back(&State);
+			for (const GeometryWorldState &State : States)
+			    Pointers.push_back(&State);
 			std::vector<ContactManifold*> Contacts;
 			m_NarrowPhase->CollisionDetection(GeometryWorldStateSpan(Pointers.data(), Pointers.size()), Pairs, &Contacts);
 			Vector3 Correction = Vector3::Zero(); float Deepest = m_Settings.RecoveryTolerance;
-			for (const ContactManifold* Patch : Contacts) for (int I = 0; I < Patch->NumContactPointCount; ++I)
-			{
+			for (const ContactManifold *Patch : Contacts)
+			    for (int I = 0; I < Patch->NumContactPointCount; ++I)
+			    {
 				const Contact& Point = Patch->ContactPoints[I];
 				if (Point.PenetrationDepth > Deepest && Finite(Point.Normal))
 				{
@@ -297,7 +313,8 @@ namespace Riemann
 			const Vector3 Before = Remaining;
 			// Repeated projections also constrain corners with more than two planes.
 			for (size_t Pass = 0; Pass < Planes.size(); ++Pass)
-				for (const Vector3& Plane : Planes) Remaining -= Plane * std::min(0.0f, Remaining.Dot(Plane));
+			    for (const Vector3 &Plane : Planes)
+				Remaining -= Plane * std::min(0.0f, Remaining.Dot(Plane));
 			if ((Before - Remaining).Length() < m_Settings.MinimumMoveDistance && Travel < m_Settings.MinimumMoveDistance)
 				return;
 		}

@@ -524,7 +524,7 @@ namespace Riemann
 		DisjointSet ComponentSet;
 		ComponentSet.Reset(CleanTriangles.size());
 
-		for (const auto& Pair : EdgeMap)
+		for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& Pair : EdgeMap)
 		{
 			const EdgeKey& Key = Pair.first;
 			const std::vector<EdgeUse>& Uses = Pair.second;
@@ -593,7 +593,7 @@ namespace Riemann
 			}
 		}
 
-		for (const auto& Pair : VertexTriangles)
+		for (const std::pair<const unsigned int, std::vector<int>>& Pair : VertexTriangles)
 		{
 			const uint32_t Vertex = Pair.first;
 			const std::vector<int>& Incidents = Pair.second;
@@ -610,7 +610,7 @@ namespace Riemann
 
 			DisjointSet LocalSet;
 			LocalSet.Reset(Incidents.size());
-			for (const auto& EdgePair : EdgeMap)
+			for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& EdgePair : EdgeMap)
 			{
 				if (EdgePair.first.A != Vertex && EdgePair.first.B != Vertex)
 				{

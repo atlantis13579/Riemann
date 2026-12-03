@@ -49,7 +49,8 @@ namespace
 		void AddSpan(VoxelField& field, int x, int z, int low, int high)
 		{
 			EXPECT(field.AddVoxel(z * Width + x, (uint16_t)low, (uint16_t)high, 0.0f));
-			for (int y = low; y <= high; ++y) Occupied[((size_t)z * Height + y) * Width + x] = 1;
+			for (int y = low; y <= high; ++y)
+			    Occupied[((size_t)z * Height + y) * Width + x] = 1;
 		}
 
 		void Check(const StaticMesh& mesh) const
@@ -59,14 +60,21 @@ namespace
 			for (int y = 0; y < Height; ++y)
 			for (int x = 0; x < Width; ++x)
 			{
-				if (!Contains(x, y, z)) continue;
-				expectedVolume += (double)Spacing * Spacing * HeightSpacing;
-				if (!Contains(x - 1, y, z)) expectedArea += (double)Spacing * HeightSpacing;
-				if (!Contains(x + 1, y, z)) expectedArea += (double)Spacing * HeightSpacing;
-				if (!Contains(x, y - 1, z)) expectedArea += (double)Spacing * Spacing;
-				if (!Contains(x, y + 1, z)) expectedArea += (double)Spacing * Spacing;
-				if (!Contains(x, y, z - 1)) expectedArea += (double)Spacing * HeightSpacing;
-				if (!Contains(x, y, z + 1)) expectedArea += (double)Spacing * HeightSpacing;
+			    if (!Contains(x, y, z))
+				continue;
+			    expectedVolume += (double)Spacing * Spacing * HeightSpacing;
+			    if (!Contains(x - 1, y, z))
+				expectedArea += (double)Spacing * HeightSpacing;
+			    if (!Contains(x + 1, y, z))
+				expectedArea += (double)Spacing * HeightSpacing;
+			    if (!Contains(x, y - 1, z))
+				expectedArea += (double)Spacing * Spacing;
+			    if (!Contains(x, y + 1, z))
+				expectedArea += (double)Spacing * Spacing;
+			    if (!Contains(x, y, z - 1))
+				expectedArea += (double)Spacing * HeightSpacing;
+			    if (!Contains(x, y, z + 1))
+				expectedArea += (double)Spacing * HeightSpacing;
 			}
 			EXPECT(mesh.mNormals.size() == mesh.NumVertices);
 			double actualArea = 0.0, signedVolume = 0.0;
@@ -77,12 +85,14 @@ namespace
 				mesh.GetVertIndices(i, indices[0], indices[1], indices[2]);
 				const bool valid = indices[0] < mesh.NumVertices && indices[1] < mesh.NumVertices && indices[2] < mesh.NumVertices;
 				EXPECT(valid);
-				if (!valid) continue;
+				if (!valid)
+				    continue;
 				const Vector3 a = mesh.Vertices[indices[0]], b = mesh.Vertices[indices[1]], c = mesh.Vertices[indices[2]];
 				const Vector3 cross = (b - a).Cross(c - a);
 				const float twiceArea = cross.Length();
 				EXPECT(std::isfinite(twiceArea) && twiceArea > 0.0f);
-				if (!(twiceArea > 0.0f)) continue;
+				if (!(twiceArea > 0.0f))
+				    continue;
 				const Vector3 normal = cross / twiceArea;
 				const Vector3 center = (a + b + c) / 3.0f;
 				// Boundary triangles have occupied material behind their outward normal only.
@@ -90,9 +100,10 @@ namespace
 				EXPECT_FALSE(Contains(center + normal * offset));
 				for (uint32_t index : indices)
 				{
-					if (index >= mesh.mNormals.size()) continue;
-					EXPECT_NEAR(mesh.mNormals[index].Length(), 1.0f, 1e-5f);
-					EXPECT(mesh.mNormals[index].Dot(normal) > 0.999f);
+				    if (index >= mesh.mNormals.size())
+					continue;
+				    EXPECT_NEAR(mesh.mNormals[index].Length(), 1.0f, 1e-5f);
+				    EXPECT(mesh.mNormals[index].Dot(normal) > 0.999f);
 				}
 				actualArea += 0.5 * twiceArea;
 				signedVolume += (double)(a - Origin).Dot((b - Origin).Cross(c - Origin)) / 6.0;
@@ -129,7 +140,8 @@ namespace
 		cropped.Check(mesh);
 		std::unique_ptr<StaticMesh> debug(field.CreateDebugMesh(1, 1, 0, 0));
 		EXPECT(debug != nullptr);
-		if (debug) cropped.Check(*debug);
+		if (debug)
+		    cropped.Check(*debug);
 		EXPECT(field.GenerateMesh(mesh, 20, 30, 0, 1));
 		EXPECT(mesh.NumVertices == 0 && mesh.NumTriangles == 0);
 		EXPECT_FALSE(field.GenerateMesh(mesh, 2, 1, 0, 1));
@@ -201,7 +213,8 @@ namespace
 		reference.Initialize(field);
 		for (int z = 0; z < 80; ++z)
 		for (int x = 0; x < 80; ++x)
-			if (((x + z) & 1) == 0) reference.AddSpan(field, x, z, 0, 0);
+		    if (((x + z) & 1) == 0)
+			reference.AddSpan(field, x, z, 0, 0);
 		StaticMesh mesh;
 		EXPECT(field.GenerateMesh(mesh));
 		EXPECT(mesh.NumVertices > 65535);
@@ -237,7 +250,8 @@ namespace
 	void WriteVoxelFileValue(std::vector<char>& bytes, size_t offset, const T& value)
 	{
 		EXPECT(offset + sizeof(value) <= bytes.size());
-		if (offset + sizeof(value) <= bytes.size()) std::memcpy(bytes.data() + offset, &value, sizeof(value));
+		if (offset + sizeof(value) <= bytes.size())
+		    std::memcpy(bytes.data() + offset, &value, sizeof(value));
 	}
 
 	void TestVoxelSerialization()
@@ -268,19 +282,30 @@ namespace
 		std::ifstream input(path.c_str(), std::ios::binary);
 		const std::vector<char> valid((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
 		EXPECT(valid.size() == 60 + 3 * sizeof(VoxelFast) + 2 * 12);
-		if (valid.size() < 108) return;
+		if (valid.size() < 108)
+		    return;
 
-		auto reject = [&](const std::vector<char>& bytes)
+		struct RejectCallable
 		{
+			const std::string& badPath;
+			VoxelField& restored;
+			const std::vector<uint32_t>& original;
+			VoxelField& field;
+
+			void operator()(const std::vector<char>& bytes) const
 			{
-				std::ofstream output(badPath.c_str(), std::ios::binary | std::ios::trunc);
-				if (!bytes.empty()) output.write(bytes.data(), (std::streamsize)bytes.size());
-				EXPECT(output.good());
+				{
+					std::ofstream output(badPath.c_str(), std::ios::binary | std::ios::trunc);
+					if (!bytes.empty())
+					    output.write(bytes.data(), (std::streamsize)bytes.size());
+					EXPECT(output.good());
+				}
+				EXPECT_FALSE(restored.SerializeFrom(badPath.c_str()));
+				EXPECT(VoxelContents(restored) == original);
+				EXPECT(restored.GetBoundingVolume() == field.GetBoundingVolume());
 			}
-			EXPECT_FALSE(restored.SerializeFrom(badPath.c_str()));
-			EXPECT(VoxelContents(restored) == original);
-			EXPECT(restored.GetBoundingVolume() == field.GetBoundingVolume());
 		};
+		RejectCallable reject{badPath, restored, original, field};
 		reject({});
 		reject(std::vector<char>(valid.begin(), valid.begin() + 20));
 		reject(std::vector<char>(valid.begin(), valid.end() - 1));
@@ -320,7 +345,8 @@ namespace
 		EXPECT(empty.Vertices == nullptr && empty.Indices == nullptr);
 
 		StaticMesh mesh;
-		for (int i = 0; i < 70000; ++i) mesh.AddVertex(Vector3((float)i, 0.0f, 0.0f));
+		for (int i = 0; i < 70000; ++i)
+		    mesh.AddVertex(Vector3((float)i, 0.0f, 0.0f));
 		mesh.AddTriangle(0, 65536, 69999);
 		mesh.Compact();
 		uint32_t a, b, c;
@@ -329,11 +355,13 @@ namespace
 		EXPECT(a == 0 && b == 65536 && c == 69999);
 
 		mesh.Clear();
-		for (int i = 0; i < 3; ++i) mesh.AddVertex(Vector3((float)i, 0.0f, 0.0f));
+		for (int i = 0; i < 3; ++i)
+		    mesh.AddVertex(Vector3((float)i, 0.0f, 0.0f));
 		mesh.AddTriangle(0, 1, 2);
 		mesh.Compact();
 		EXPECT(mesh.Is16bitIndices());
-		for (int i = 3; i < 70000; ++i) mesh.AddVertex(Vector3((float)i, 0.0f, 0.0f));
+		for (int i = 3; i < 70000; ++i)
+		    mesh.AddVertex(Vector3((float)i, 0.0f, 0.0f));
 		mesh.AddTriangle(65536, 65537, 69999);
 		EXPECT_FALSE(mesh.Is16bitIndices());
 		mesh.GetVertIndices(0, a, b, c);

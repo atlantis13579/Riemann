@@ -10,7 +10,7 @@ namespace Riemann
 	typedef bool (*RayCastFunc)(void*, const Vector3&, const Vector3&, float*);
 	typedef bool (*IntersectFunc)(const void*, const void*, const Transform*, const Transform*);
 	typedef bool (*PenetrationFunc)(const void*, const void*, const Transform*, const Transform*, Vector3*, float*);
-	typedef bool (*SweepFunc)(const void*, const void*, const Transform*, const Transform*, const Vector3&, Vector3*, Vector3*, float*);
+	typedef bool (*SweepFunc)(const void*, const void*, const Transform*, const Transform*, const Vector3&, Vector3*, Vector3*, float*, uint32_t*);
 
 	class GeometryIntersection
 	{

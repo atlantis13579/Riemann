@@ -71,8 +71,8 @@ void TestLBFGS()
 void TestNonConvexFunctions()
 {
 	printf("Running TestNonConvexFunctions\n");
-	auto func = Maths::Optimization::Rosenbrock<double>;
-	auto a = func(1.0, 2.0, 1.0, 1.0);
+	double (*func)(double, double, double, double) = Maths::Optimization::Rosenbrock<double>;
+	double a = func(1.0, 2.0, 1.0, 1.0);
 	EXPECT(a >= 0);
 	return;
 }

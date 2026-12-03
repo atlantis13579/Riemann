@@ -34,12 +34,14 @@ namespace Riemann
 			case '\r':
 				break;
 			case '\n':
-				if (start) break;
-				done = true;
+			    if (start)
 				break;
+			    done = true;
+			    break;
 			case '\t':
 			case ' ':
-				if (start) break;
+			    if (start)
+				break;
 			default:
 				start = false;
 				row[n++] = c;
@@ -130,19 +132,25 @@ namespace Riemann
 	template<typename T, typename Vec>
 	static int FindEdgeIndexInTri(T VertexID1, T VertexID2, const Vec& TriangleVerts)
 	{
-		if (SamePairUnordered(VertexID1, VertexID2, TriangleVerts[0], TriangleVerts[1])) return 0;
-		if (SamePairUnordered(VertexID1, VertexID2, TriangleVerts[1], TriangleVerts[2])) return 1;
-		if (SamePairUnordered(VertexID1, VertexID2, TriangleVerts[2], TriangleVerts[0])) return 2;
-		return -1;
+	    if (SamePairUnordered(VertexID1, VertexID2, TriangleVerts[0], TriangleVerts[1]))
+		return 0;
+	    if (SamePairUnordered(VertexID1, VertexID2, TriangleVerts[1], TriangleVerts[2]))
+		return 1;
+	    if (SamePairUnordered(VertexID1, VertexID2, TriangleVerts[2], TriangleVerts[0]))
+		return 2;
+	    return -1;
 	}
 
 	template<typename T, typename Vec>
 	static int FindTriOrderedEdge(T VertexID1, T VertexID2, const Vec& TriangleVerts)
 	{
-		if (TriangleVerts[0] == VertexID1 && TriangleVerts[1] == VertexID2)	return 0;
-		if (TriangleVerts[1] == VertexID1 && TriangleVerts[2] == VertexID2)	return 1;
-		if (TriangleVerts[2] == VertexID1 && TriangleVerts[0] == VertexID2)	return 2;
-		return -1;
+	    if (TriangleVerts[0] == VertexID1 && TriangleVerts[1] == VertexID2)
+		return 0;
+	    if (TriangleVerts[1] == VertexID1 && TriangleVerts[2] == VertexID2)
+		return 1;
+	    if (TriangleVerts[2] == VertexID1 && TriangleVerts[0] == VertexID2)
+		return 2;
+	    return -1;
 	}
 
 	static inline int FindTriOrientation(const Index3& tri1, const Index3& tr12)
@@ -303,7 +311,8 @@ namespace Riemann
 			char row[512];
 			row[0] = '\0';
 			p = ParseRow(p, pEnd, row, sizeof(row) / sizeof(char));
-			if (row[0] == '#') continue;
+			if (row[0] == '#')
+			    continue;
 			if (row[0] == 'v' && row[1] != 'n' && row[1] != 't')
 			{
 				if (VectexTokens == 0)
@@ -2185,10 +2194,15 @@ namespace Riemann
 		VertexNormals.resize(NumVertices);
 		std::fill(VertexNormals.begin(), VertexNormals.end(), Vector3::Zero());
 
-		auto SafeAcos = [](float Value)
+		struct SafeAcosCallable
 		{
-			return acosf(std::max(-1.0f, std::min(1.0f, Value)));
+
+			float operator()(float Value) const
+			{
+				return acosf(std::max(-1.0f, std::min(1.0f, Value)));
+			}
 		};
+		SafeAcosCallable SafeAcos{};
 
 		for (int tid = 0; tid < NumTriangles; ++tid)
 		{
@@ -3794,20 +3808,25 @@ namespace Riemann
 			return false;
 		}
 
-		auto GetWrappedSpanLen = [](const DynamicMesh* Mesh, const std::vector<int>& VertexIDs, int StartInd, int EndInd)
+		struct GetWrappedSpanLenCallable
 		{
-			float LenTotal = 0.0f;
-			Vector3 V = Mesh->GetVertex(VertexIDs[StartInd]);
-			for (int Ind = StartInd, IndNext; Ind != EndInd;)
+
+			float operator()(const DynamicMesh* Mesh, const std::vector<int>& VertexIDs, int StartInd, int EndInd) const
 			{
-				IndNext = (Ind + 1) % (int)VertexIDs.size();
-				Vector3 VNext = Mesh->GetVertex(VertexIDs[IndNext]);
-				LenTotal += DynamicMeshEditorLocal::Distance(V, VNext);
-				Ind = IndNext;
-				V = VNext;
+				float LenTotal = 0.0f;
+				Vector3 V = Mesh->GetVertex(VertexIDs[StartInd]);
+				for (int Ind = StartInd, IndNext; Ind != EndInd;)
+				{
+					IndNext = (Ind + 1) % (int)VertexIDs.size();
+					Vector3 VNext = Mesh->GetVertex(VertexIDs[IndNext]);
+					LenTotal += DynamicMeshEditorLocal::Distance(V, VNext);
+					Ind = IndNext;
+					V = VNext;
+				}
+				return LenTotal;
 			}
-			return LenTotal;
 		};
+		GetWrappedSpanLenCallable GetWrappedSpanLen{};
 
 		ResultOut.NewGroups.reserve(ResultOut.NewGroups.size() + CorrespondN);
 		constexpr float Epsilon = 1e-6f;
@@ -4017,34 +4036,43 @@ namespace Riemann
 		DynamicMeshNormalOverlay* Normals = DynamicMeshEditorLocal::EnsureNormalOverlay(Mesh);
 		std::map<int, int> VertToElement;
 
-		auto SetTriangleNormal = [&](int TriangleID)
+		struct SetTriangleNormalCallable
 		{
-			if (!Mesh->IsTriangle(TriangleID))
+			FDynamicMeshEditor* capturedOwner;
+			DynamicMeshNormalOverlay *& Normals;
+			std::map<int, int>& VertToElement;
+			const Vector3& Normal;
+
+			void operator()(int TriangleID) const
 			{
-				return;
-			}
-			if (Normals->IsSetTriangle(TriangleID))
-			{
-				Normals->UnsetTriangle(TriangleID);
-			}
-			const Index3 Tri = Mesh->GetTriangle(TriangleID);
-			Index3 ElemTri;
-			for (int j = 0; j < 3; ++j)
-			{
-				auto Found = VertToElement.find(Tri[j]);
-				if (Found == VertToElement.end())
+				if (!capturedOwner->Mesh->IsTriangle(TriangleID))
 				{
-					ElemTri[j] = Normals->AppendElement(Normal);
-					Normals->SetParentVertex(ElemTri[j], Tri[j]);
-					VertToElement.emplace(Tri[j], ElemTri[j]);
+					return;
 				}
-				else
+				if (Normals->IsSetTriangle(TriangleID))
 				{
-					ElemTri[j] = Found->second;
+					Normals->UnsetTriangle(TriangleID);
 				}
+				const Index3 Tri = capturedOwner->Mesh->GetTriangle(TriangleID);
+				Index3 ElemTri;
+				for (int j = 0; j < 3; ++j)
+				{
+					auto Found = VertToElement.find(Tri[j]);
+					if (Found == VertToElement.end())
+					{
+						ElemTri[j] = Normals->AppendElement(Normal);
+						Normals->SetParentVertex(ElemTri[j], Tri[j]);
+						VertToElement.emplace(Tri[j], ElemTri[j]);
+					}
+					else
+					{
+						ElemTri[j] = Found->second;
+					}
+				}
+				Normals->SetTriangle(TriangleID, ElemTri);
 			}
-			Normals->SetTriangle(TriangleID, ElemTri);
 		};
+		SetTriangleNormalCallable SetTriangleNormal{this, Normals, VertToElement, Normal};
 
 		SetTriangleNormal(QuadTris.a);
 		SetTriangleNormal(QuadTris.b);
@@ -4274,12 +4302,22 @@ namespace Riemann
 
 		DynamicMeshUVOverlay* UVs = DynamicMeshEditorLocal::EnsureUVOverlay(Mesh, UVLayerIndex);
 		const Vector3 RefPos = Mesh->GetVertex(VertexIDs1[0]);
-		auto GetUV = [this, &VDir, UVScaleFactor, &UVTranslation, &RefPos](int MeshIdx, float UStart, float UEnd, float Param)
+		struct GetUVCallable
 		{
-			const float U = (Mesh->GetVertex(MeshIdx) - RefPos).Dot(VDir);
-			const float V = Maths::LinearInterp(UStart, UEnd, Param);
-			return Vector2(U, V) * UVScaleFactor + UVTranslation;
+			FDynamicMeshEditor* capturedOwner;
+			const Vector3& RefPos;
+			const Vector3& VDir;
+			float UVScaleFactor;
+			const Vector2& UVTranslation;
+
+			Vector2 operator()(int MeshIdx, float UStart, float UEnd, float Param) const
+			{
+				const float U = (capturedOwner->Mesh->GetVertex(MeshIdx) - RefPos).Dot(VDir);
+				const float V = Maths::LinearInterp(UStart, UEnd, Param);
+				return Vector2(U, V) * UVScaleFactor + UVTranslation;
+			}
 		};
+		GetUVCallable GetUV{this, RefPos, VDir, UVScaleFactor, UVTranslation};
 
 		std::vector<Vector2> VertUVs[2];
 		VertUVs[0].resize(VertexIDs1.size() + 1);

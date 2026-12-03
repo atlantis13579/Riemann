@@ -1,14 +1,22 @@
 
 #include <assert.h>
+#include "WorldState.h"
+#include <stdexcept>
 #include "ForceField.h"
 #include "RigidBody.h"
 #include "../Geometry/DenseTensorField3.h"
 
 namespace Riemann
 {
+	void ForceField::CaptureState(PhysicsStateRecorder&)
+	{
+		throw std::logic_error("Custom force fields must implement CaptureState");
+	}
+
 	class GravityField : public ForceField
 	{
 	public:
+		void CaptureState(PhysicsStateRecorder& state) override { state.Save(m_GravityAcc); }
 		GravityField(const Vector3& Gravity) : m_GravityAcc(Gravity)
 		{
 
@@ -107,6 +115,7 @@ namespace Riemann
 	class ExplosionField : public ForceField
 	{
 	public:
+		void CaptureState(PhysicsStateRecorder& state) override { state.Save(m_Param); }
 		ExplosionField(const ExplosionFieldParam& param) : m_Param(param)
 		{
 			if ((int)m_Param.Attenuation < 0 || (int)m_Param.Attenuation >= 4)

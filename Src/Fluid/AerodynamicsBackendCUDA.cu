@@ -1,3 +1,5 @@
+#include "../RigidBodyDynamics/WorldState.h"
+#include <stdexcept>
 #include "AerodynamicsGPUBackend.h"
 #include "AerodynamicsTypes.h"
 #include <cuda_runtime.h>
@@ -192,10 +194,12 @@ namespace Riemann
 		}
 		__global__ void Boundary(Grid G)
 		{
-			int3 P = ThreadPosition(); if (!G.Inside(P)) return;
-			const int I = G.Index(P);
-			G.VOut[I] = XYZW(Boundaries(G, P, XYZ(G.V[I])));
-			G.SOut[I] = G.Solid(P) ? make_float2(0, 0) : G.S[I];
+		    int3 P = ThreadPosition();
+		    if (!G.Inside(P))
+			return;
+		    const int I = G.Index(P);
+		    G.VOut[I] = XYZW(Boundaries(G, P, XYZ(G.V[I])));
+		    G.SOut[I] = G.Solid(P) ? make_float2(0, 0) : G.S[I];
 		}
 		__global__ void AdvectVelocity(Grid G)
 		{
@@ -431,15 +435,19 @@ namespace Riemann
 			{
 				const int Rows = (int)S.RowOffsets.size() - 1, Count = (int)m_Count, Groups = (Count + 255) / 256;
 				std::vector<int> CellOffsets(Count + 1, 0);
-				for (size_t I = 0; I < S.CellIndices.size(); ++I) CellOffsets[S.CellIndices[I] + 1] = S.CellOffsets[I + 1] - S.CellOffsets[I];
-				for (int I = 1; I <= Count; ++I) CellOffsets[I] += CellOffsets[I - 1];
+				for (size_t I = 0; I < S.CellIndices.size(); ++I)
+				    CellOffsets[S.CellIndices[I] + 1] = S.CellOffsets[I + 1] - S.CellOffsets[I];
+				for (int I = 1; I <= Count; ++I)
+				    CellOffsets[I] += CellOffsets[I - 1];
 				if (!m_Rows.Upload(S.RowOffsets.size(), S.RowOffsets.data()) || !m_Cells.Upload(CellOffsets.size(), CellOffsets.data())
 					|| !m_RowEntries.Upload(S.RowEntries.size(), S.RowEntries.data()) || !m_CellEntries.Upload(S.CellEntries.size(), S.CellEntries.data())
 					|| !m_Faces.Upload(S.Faces.size(), S.Faces.data()) || !m_Lookup.Upload(Count * 3) || !m_Response.Upload(Rows) || !m_Product.Upload(Count)
-					|| !m_State.Upload(Count) || !m_Next.Upload(Count) || !m_Partials.Upload(Groups) || !m_Control.Upload(1)) return false;
+					|| !m_State.Upload(Count) || !m_Next.Upload(Count) || !m_Partials.Upload(Groups) || !m_Control.Upload(1))
+					return false;
 				PressureData D{ Count, Rows, (int)S.Faces.size(), Groups, m_Rows.Data, m_Cells.Data, m_Lookup.Data,
 					m_RowEntries.Data, m_CellEntries.Data, m_Faces.Data, m_Response.Data, m_Product.Data, m_State.Data, m_Next.Data, m_Partials.Data, m_Control.Data };
-				if (cudaMemset(D.Lookup, 0xff, Count * 3 * sizeof(int)) != cudaSuccess) return false;
+				if (cudaMemset(D.Lookup, 0xff, Count * 3 * sizeof(int)) != cudaSuccess)
+				    return false;
 				PressureLookup<<<std::max(1, (D.FaceCount + 255) / 256), 256>>>(D);
 				PressureResponse<<<(Rows + 255) / 256, 256>>>(m_Grid, D, 0); PressureInitialize<<<Groups, 256>>>(m_Grid, D);
 				for (int I = 0; I < std::max(80, m_Iterations * 2); ++I)
@@ -449,14 +457,20 @@ namespace Riemann
 					PressureResidual<<<Groups, 256>>>(D); PressureRatio<<<1, 256>>>(D); PressureDirection<<<Groups, 256>>>(D);
 					if ((I + 1) % 16 == 0)
 					{
-						float4 C; if (cudaMemcpy(&C, D.Control, sizeof(C), cudaMemcpyDeviceToHost) != cudaSuccess || !std::isfinite(C.w)) return false;
-						if (C.w <= C.z) break;
+					    float4 C;
+					    if (cudaMemcpy(&C, D.Control, sizeof(C), cudaMemcpyDeviceToHost) != cudaSuccess || !std::isfinite(C.w))
+						return false;
+					    if (C.w <= C.z)
+						break;
 					}
 				}
 				PressureResponse<<<(Rows + 255) / 256, 256>>>(m_Grid, D, 2); PressureApply<<<Groups, 256>>>(m_Grid, D);
 				std::swap(m_Grid.V, m_Grid.VOut); Response.resize(Rows);
-				if (cudaGetLastError() != cudaSuccess || cudaMemcpy(Response.data(), D.Response, Rows * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess) return false;
-				for (float R : Response) if (!std::isfinite(R)) return false;
+				if (cudaGetLastError() != cudaSuccess || cudaMemcpy(Response.data(), D.Response, Rows * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
+				    return false;
+				for (float R : Response)
+				    if (!std::isfinite(R))
+					return false;
 				return true;
 			}
 			~CUDAAerodynamics()
@@ -537,10 +551,39 @@ namespace Riemann
 						std::max(std::fabs(V.y) / m_Grid.Cell.y, std::fabs(V.z) / m_Grid.Cell.z)));
 				}
 				if (cudaMemcpy(m_Grid.Solids, Solid.data(), m_Count, cudaMemcpyHostToDevice) != cudaSuccess
-					|| cudaMemcpy(m_Grid.Wall, m_HostVelocity.data(), m_Count * sizeof(float4), cudaMemcpyHostToDevice) != cudaSuccess) return false;
+					|| cudaMemcpy(m_Grid.Wall, m_HostVelocity.data(), m_Count * sizeof(float4), cudaMemcpyHostToDevice) != cudaSuccess)
+					return false;
 				Boundary<<<m_Blocks, m_Threads>>>(m_Grid);
 				std::swap(m_Grid.V, m_Grid.VOut); std::swap(m_Grid.S, m_Grid.SOut);
 				return cudaGetLastError() == cudaSuccess;
+			}
+
+			template<typename T>
+			void CaptureGridArray(PhysicsStateRecorder& state, T*& slot)
+			{
+				const std::shared_ptr<std::vector<T>> saved = std::make_shared<std::vector<T>>(m_Count);
+				const size_t bytes = m_Count * sizeof(T);
+				if (cudaMemcpy(saved->data(), slot, bytes, cudaMemcpyDeviceToHost) != cudaSuccess)
+				{
+					throw std::runtime_error("Cannot read the CUDA aerodynamics checkpoint");
+				}
+				state.AfterRestore([&slot, saved, bytes]()
+				{
+					if (cudaMemcpy(slot, saved->data(), bytes, cudaMemcpyHostToDevice) != cudaSuccess)
+					{
+						throw std::runtime_error("Cannot restore the CUDA aerodynamics checkpoint");
+					}
+				});
+			}
+
+			void CaptureState(PhysicsStateRecorder& state) override
+			{
+				state.Save(m_Grid.Dt, m_Grid.Time, m_MaxRate);
+				CaptureGridArray(state, m_Grid.V);
+				CaptureGridArray(state, m_Grid.S);
+				CaptureGridArray(state, m_Grid.Pressure);
+				CaptureGridArray(state, m_Grid.Wall);
+				CaptureGridArray(state, m_Grid.Solids);
 			}
 
 			void Reset() override
@@ -574,7 +617,8 @@ namespace Riemann
 					Project<<<m_Blocks, m_Threads>>>(m_Grid);
 					std::swap(m_Grid.V, m_Grid.VOut);
 				}
-				if (Transport) TransportScalars();
+				if (Transport)
+				    TransportScalars();
 			}
 			void TransportScalars() override
 			{
@@ -589,7 +633,7 @@ namespace Riemann
 				std::swap(m_Grid.V, m_Grid.VOut);
 				m_MaxRate += Change.Length() / std::min(m_Grid.Cell.x, std::min(m_Grid.Cell.y, m_Grid.Cell.z));
 			}
-			bool Readback(std::vector<float>& Density, std::vector<float>& Temperature) override
+			bool Readback(std::vector<float>& Density, std::vector<float>& Temperature, std::vector<float>&, std::vector<float>&) override
 			{
 				if (cudaGetLastError() != cudaSuccess)
 					return false;

@@ -228,12 +228,13 @@ namespace Riemann
 		~DestructionCacheRecorder();
 		DestructionCacheRecorder(const DestructionCacheRecorder&) = delete;
 		DestructionCacheRecorder& operator=(const DestructionCacheRecorder&) = delete;
+		void CaptureState(PhysicsStateRecorder& state);
 		void Record(double Time, const DestructionSet& Source, const std::vector<DestructionEvent>& Events = {});
 		DestructionCacheStats GetStats() const;
 		DestructionCache Finish();
 	private:
 		struct Storage;
-		std::unique_ptr<Storage> m_Data;
+		std::shared_ptr<Storage> m_Data;
 	};
 }
 
@@ -288,6 +289,7 @@ namespace Riemann
 		void Step(float Dt);
 		void Apply(DestructionCacheSample Sample, bool Moving);
 		void Rebuild(const DestructionCacheSample& Sample);
+		void CaptureState(PhysicsStateRecorder& state);
 		void ClearBodies(std::vector<Binding>& Bodies);
 		void StopVelocities();
 		void OnBodyRemoved(RigidBody* Body);
@@ -560,8 +562,10 @@ namespace Riemann
 			DestructionSet& mSet;
 			DestructionEventCause mPrevious;
 		};
+		void CaptureState(PhysicsStateRecorder& state);
 		void SetPhysicsWorld(PhysicsWorld* Simulation) { mPhysicsWorld = Simulation; }
 		void BuildClusterRigidBody(DestructionCluster& Cluster);
+		void OnBodyRemoved(RigidBody* body);
 		void ReleaseClusterRigidBody(DestructionCluster& Cluster, bool bReleaseGeometries);
 		void ReleaseClusterRigidBodies(bool bReleaseGeometries);
 		bool PartitionClusterOnce(const std::vector<int>& Indices, int Level, float Strength, std::vector<std::vector<int>>& Components);
@@ -624,10 +628,10 @@ namespace Riemann
 		float mEventDeltaTime = 0;
 		DestructionEventCause mEventCause = DestructionEventCause::GraphEdit;
 		DestructionEventSettings mEventSettings;
-		std::unique_ptr<DestructionEvents> mEvents;
+		std::shared_ptr<DestructionEvents> mEvents;
 		ConnectionGraph BuildStressGraph() const;
 		void EnsureStressBondIndices();
-		std::unique_ptr<StrainSolver> mStressSolver;
+		std::shared_ptr<StrainSolver> mStressSolver;
 		std::vector<DestructionMomentum> mStressImpulses;
 		Vector3 mStressGravity = Vector3::Zero();
 	};

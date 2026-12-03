@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "WorldState.h"
 #include "RigidBody.h"
 #include "Constraints.h"
 #include "SupportStabilization.h"
@@ -29,6 +30,7 @@ namespace Riemann
 	class RigidBody;
 	class RigidBodyStatic;
 	class RigidBodyDynamic;
+	class RigidBodyCompute;
 	class BroadPhase;
 	struct OverlapPair;
 	struct BroadPhaseResult;
@@ -89,6 +91,10 @@ namespace Riemann
 		AllPairs,
 		Bruteforce,
 		DynamicAABB,
+		ComputeShader,
+		Automatic,
+		CUDA,
+		Metal,
 	};
 
 	enum class SceneQueryType : uint8_t
@@ -163,6 +169,14 @@ namespace Riemann
 		float	BinormalImpulse;
 	};
 
+	struct PhysicsDebugContact
+	{
+		GeometryHandle A, B;
+		Vector3 Position, Normal;
+		float Depth, NormalImpulse;
+		int Substep;
+	};
+
 	struct PhysicsContactInfo
 	{
 		RigidBody*					BodyA;
@@ -187,6 +201,40 @@ namespace Riemann
 		PhysicsStepInfo Step;
 	};
 
+	enum class ContactPhase { Begin, Persist, End };
+
+	struct PhysicsContactEvent
+	{
+		ContactPhase Phase;
+		GeometryHandle HandleA, HandleB;
+		// A removed shape keeps its handle but no longer resolves to an object.
+		Geometry* ShapeA;
+		Geometry* ShapeB;
+		PhysicsStepInfo Step;
+	};
+
+	struct PhysicsContactModification
+	{
+		const Geometry* ShapeA;
+		const Geometry* ShapeB;
+		const RigidBody* BodyA;
+		const RigidBody* BodyB;
+		const Contact* Points;
+		int Count;
+		uint32_t PatchId;
+		PhysicsStepInfo Step;
+		ContactSurface Surface;
+		bool Enabled = true;
+		bool PointEnabled[MAX_CONTACT_POINTS] = {true, true, true, true};
+		bool Continuous = false;
+	};
+
+	// Lifecycle is reported once per touching shape pair per substep. Contact
+	// modification runs on the simulation thread whenever solver rows are rebuilt.
+	// The callback may edit only the response fields, never the scene topology.
+	// Continuous impact rows support point rejection and restitution.
+	using OnContactEventCallback = std::function<void(const PhysicsContactEvent&)>;
+	using OnContactModifyCallback = std::function<void(PhysicsContactModification&)>;
 	using OnContactCallback = std::function<void(const PhysicsContactInfo&)>;
 	using OnTriggerCallback = std::function<void(const PhysicsTriggerInfo&)>;
 	struct PhysicsJointBreakInfo
@@ -210,7 +258,7 @@ namespace Riemann
 		{
 			gravityAcc = Vector3::Zero();
 			threadMode = ThreadMode::SingleThread;
-			broadphase = BroadPhaseSolver::SAP;
+			broadphase = BroadPhaseSolver::Automatic;
 			sceneQueryType = SceneQueryType::DynamicAABB;
 			narrowphase = NarrowPhaseSolver::GJKEPA;
 			resolutionSolver = ResolutionPhaseSolver::SequentialImpulse;
@@ -242,6 +290,8 @@ namespace Riemann
 		PBDSolverSettings		pbdSettings;
 		XPBDSolverSettings		xpbdSettings;
 		OnContactCallback		onContact;
+		OnContactEventCallback onContactEvent;
+		OnContactModifyCallback onContactModify;
 		OnJointBreakCallback onJointBreak;
 		OnTriggerCallback		onTrigger;
 		ContactPersistenceSettings contactPersistence;
@@ -289,6 +339,20 @@ namespace Riemann
 		void				Simulate();
 		// A one-step override; the no-argument step retains the configured clock interval.
 		void				Simulate(float Dt);
+		// Capture between frames. Same-world snapshots retain the rigids, joints and
+		// solver caches by identity. Replay inputs are applied before each recorded dt.
+		bool SupportsStateCapture() const;
+		PhysicsWorldState CaptureState(const std::function<void(PhysicsStateRecorder&)>& captureApplication = {});
+		bool CanRestoreState(const PhysicsWorldState& state) const;
+		void RestoreState(const PhysicsWorldState& state);
+		void Resimulate(const PhysicsWorldState& state, const std::vector<float>& steps,
+			const std::function<void(PhysicsWorld&, uint64_t)>& beforeStep = {});
+		void SetDebugContactCapture(bool enabled)
+		{
+			m_CaptureContacts = enabled;
+			m_DebugContacts.clear();
+		}
+		const std::vector<PhysicsDebugContact>& GetDebugContacts() const { return m_DebugContacts; }
 		bool IsSimulating() const { return m_SimulationInProgress; }
 		AerodynamicsSimulation* CreateAerodynamics(const AerodynamicsSimulationSettings& Settings);
 		AerodynamicsSimulation* CreateAerodynamics(const AerodynamicsSimulationSettings& Settings,
@@ -303,6 +367,9 @@ namespace Riemann
 		RigidBody*			CreateRigidBody(const RigidBodyParam& param, const Transform& init_pose);
 		RigidBody*			CreateRigidBody(Geometry* Geom, const RigidBodyParam& param);
 		RigidBody*			CreateRigidBody(const std::vector<Geometry*>& Geoms, const RigidBodyParam& param, const Transform& init_transform, bool RegisterDisabledGeometries = true);
+		// Destroy transfers retired storage to any live checkpoint that contains this body.
+		bool DestroyRigidBody(RigidBody* body);
+		// Remove detaches the body and transfers its lifetime to the caller.
 		bool				RemoveRigidBody(RigidBody* Body);
 		size_t GetKinematicBodyCount() const { return m_KinematicBodies.size(); }
 		// The world owns registered fields and deletes them on removal, reset, or destruction.
@@ -401,7 +468,7 @@ namespace Riemann
 		// Call between simulation steps. Failure preserves the previous solver and world state.
 		bool SetSolverConfiguration(ResolutionPhaseSolver Solver, SolverBackend Backend,
 			bool AllowFallback, std::string* ErrorMessage = nullptr);
-		const PBDSolver* GetPositionSolver() const { return m_PositionSolver; }
+		const PBDSolver* GetPositionSolver() const { return m_PositionSolver.get(); }
 		bool SetNarrowPhaseSolver(NarrowPhaseSolver Solver);
 		void SetTriangleContactsEnabled(bool Enabled);
 		bool GetTriangleContactsEnabled() const { return m_MeshContactSettings.Enabled; }
@@ -421,6 +488,7 @@ namespace Riemann
 		void SetTemporalSubstepSettings(const TemporalSubstepSettings& Settings);
 		const TemporalSubstepSettings& GetTemporalSubstepSettings() const { return m_TemporalSubsteps; }
 		const PhysicsStepInfo& GetStepInfo() const { return m_StepInfo; }
+		const RigidComputeFrameStats& GetLastRigidComputeStats() const { return m_LastRigidComputeStats; }
 		uint64_t GetBroadPhasePassCount() const { return m_BroadPhasePassCount; }
 		uint64_t GetTick() const { return m_Clock.tick; }
 		void SetIslandSleepingSettings(const IslandSleepingSettings& Settings);
@@ -443,6 +511,7 @@ namespace Riemann
 		size_t GetCachedContactPairCount() const;
 
 	private:
+		friend class ArticulatedRobotController;
 		friend class SweepRobotController;
 		friend class VehicleDynamics;
 		friend class Ragdoll;
@@ -454,6 +523,15 @@ namespace Riemann
 		struct FrameCollisionData;
 		std::unique_ptr<FrameCollisionData> m_FrameCollisions;
 		Vector3 m_GravityAcceleration = Vector3::Zero();
+		struct ContactHistory;
+		std::unique_ptr<ContactHistory> m_ContactHistory;
+		OnContactEventCallback m_OnContactEvent;
+		OnContactModifyCallback m_OnContactModify;
+		bool m_ModifyingContacts = false;
+		void PrepareSolverContacts(const std::vector<Geometry*>& Geometries, std::vector<ContactManifold*>& Manifolds);
+		void ModifyContact(PhysicsContactModification& Edit);
+		void ObserveContactPair(const Geometry* A, const Geometry* B);
+		void FinishContactEvents();
 		void PrepareFrameCollisionPairs();
 		const std::vector<OverlapPair>& GetRigidCollisionPairs(GeometryWorldStateSpan States);
 		const std::vector<OverlapPair>& GetTriggerCollisionPairs() const;
@@ -471,8 +549,8 @@ namespace Riemann
 		void				AddGeometryWorldState(Geometry* Object);
 		void				UpdateGeometryWorldStates(const std::vector<Geometry*>& Objects);
 		void				UpdateGeometryWorldStates();
-		void				RemoveGeometryWorldState(GeometryHandle Handle);
-		void				RemoveGeometryWorldState(Geometry* Object);
+		void				RemoveGeometryWorldState(GeometryHandle Handle, bool worldOwnsStorage = false);
+		void				RemoveGeometryWorldState(Geometry* Object, bool worldOwnsStorage = false);
 		void				GetActiveGeometryWorldStates(std::vector<const GeometryWorldState*>* States, std::vector<Geometry*>* Objects) const;
 		void				GetCurrentGeometryWorldStates(std::vector<GeometryWorldState>* StateStorage,
 			std::vector<const GeometryWorldState*>* States, std::vector<Geometry*>* Objects) const;
@@ -496,7 +574,7 @@ namespace Riemann
 		void				BuildSceneQuery(const std::vector<Geometry*>& Objects);
 		void				BuildSceneQuery(GeometryWorldStateSpan States);
 		void				AddGeometryToSceneQuery(Geometry* Object);
-		void				RemoveGeometryFromSceneQuery(Geometry* Object);
+		void				RemoveGeometryFromSceneQuery(Geometry* Object, bool worldOwnsStorage = false);
 		void				UpdateSceneQuery(const GeometryWorldState& State);
 		void				UpdateSceneQuery(RigidBodyDynamic* Body);
 
@@ -505,6 +583,18 @@ namespace Riemann
 		std::vector<RigidBodyDynamic*>	m_DynamicBodies;
 		std::vector<RigidBodyKinematics*> m_KinematicBodies;
 		std::vector<KinematicsDriver*>	m_Kinematics;
+		friend class DestructionSet;
+		struct CheckpointTopology;
+		std::unique_ptr<CheckpointTopology> m_CheckpointTopology;
+		bool UnregisterRigidBody(RigidBody* body, bool worldOwnsStorage, DestructionSet* releasingSet = nullptr);
+		void RetireShape(Geometry* shape);
+		void RetireBody(RigidBody* body);
+		bool ReleaseRagdoll(Ragdoll* instance, RigidBody* pendingRemoval);
+		void InvalidateCheckpoints();
+		void CaptureRigidTopology(PhysicsStateRecorder& state);
+		template<typename T> void RetireComponent(T* object);
+		template<typename T, typename Detach>
+		void CaptureComponents(PhysicsStateRecorder& state, std::vector<T*>& objects, Detach detach);
 		friend class DestructionPlayback;
 		friend class PhysicsFieldSystem;
 		friend class StrandSystem;
@@ -516,10 +606,13 @@ namespace Riemann
 
 		JobSystem*						m_Jobsystem;
 		GeometryQuery*					m_GeometryQuery;
-		BroadPhase*						m_BPhase;
-		NarrowPhase*					m_NPhase;
-		ConstraintSolver*				m_Solver;
-		PBDSolver*						m_PositionSolver;
+		std::shared_ptr<BroadPhase> m_BPhase;
+		RigidComputeFrameStats m_LastRigidComputeStats;
+		bool m_AutomaticBroadPhase = false;
+		std::shared_ptr<NarrowPhase> m_NPhase;
+		std::shared_ptr<ConstraintSolver> m_Solver;
+		std::shared_ptr<PBDSolver> m_PositionSolver;
+		std::shared_ptr<RigidBodyCompute> m_RigidCompute;
 		SceneQueryType					m_SceneQuery;
 		IntegrateMethod					m_IntegrateMethod;
 		ResolutionPhaseSolver			m_ResolutionSolver;
@@ -537,8 +630,8 @@ namespace Riemann
 		uint64_t m_NextConstraintId = 1;
 		std::vector<RopeSystem*>		m_Ropes;
 		std::vector<ClothSystem*>		m_Cloths;
-		std::unique_ptr<AerodynamicsSimulation> m_Aerodynamics;
-		std::unique_ptr<Geometry> m_AerodynamicsDomain;
+		std::shared_ptr<AerodynamicsSimulation> m_Aerodynamics;
+		std::shared_ptr<Geometry> m_AerodynamicsDomain;
 		AerodynamicsRigidCoupling* m_AerodynamicsCoupling = nullptr;
 		bool m_AerodynamicsClothCoupling = true;
 		int AerodynamicsSubsteps(float Dt) const;
@@ -574,12 +667,14 @@ namespace Riemann
 		CCDContinuationStats m_CCDContinuationStats;
 		TemporalSubstepSettings m_TemporalSubsteps;
 		IslandSleeping m_IslandSleeping;
-		void TrackSleepContacts(const std::vector<Geometry*>& Geometries, const std::vector<ContactManifold*>& Contacts);
 		void FinishIslandSleeping(float Dt);
 		SupportStabilizationSettings m_SupportStabilization;
 		SupportStabilizationStats m_SupportStabilizationStats;
 		SequentialImpulseSettings m_SequentialImpulseSettings;
 		PhysicsStepInfo m_StepInfo;
+		std::vector<PhysicsDebugContact> m_DebugContacts;
+		std::shared_ptr<const uint8_t> m_StateOwner;
+		bool m_CaptureContacts = false;
 		uint64_t m_SolverFrame = 0;
 		bool m_SimulationInProgress = false;
 		bool m_SequentialImpulseWarmStart = true;

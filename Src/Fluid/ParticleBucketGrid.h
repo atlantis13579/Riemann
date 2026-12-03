@@ -25,16 +25,19 @@ namespace Riemann
 
 		void clear()
 		{
-			for (size_t Index : m_Used) m_Buckets[Index].Indices.clear();
-			m_Used.clear();
+		    for (size_t Index : m_Used)
+			m_Buckets[Index].Indices.clear();
+		    m_Used.clear();
 		}
 
 		void Prepare(size_t ParticleCount)
 		{
 			clear();
 			size_t Capacity = 16;
-			while (Capacity < ParticleCount * 2) Capacity *= 2;
-			if (m_Buckets.size() < Capacity) m_Buckets.resize(Capacity);
+			while (Capacity < ParticleCount * 2)
+			    Capacity *= 2;
+			if (m_Buckets.size() < Capacity)
+			    m_Buckets.resize(Capacity);
 		}
 
 		void Insert(uint64_t Key, int ParticleIndex)
@@ -53,13 +56,15 @@ namespace Riemann
 
 		const Bucket* Find(uint64_t Key) const
 		{
-			if (m_Buckets.empty()) return nullptr;
-			size_t Index = (size_t)Key & (m_Buckets.size() - 1);
-			while (!m_Buckets[Index].Indices.empty())
-			{
-				if (m_Buckets[Index].Key == Key) return &m_Buckets[Index];
-				Index = (Index + 1) & (m_Buckets.size() - 1);
-			}
+		    if (m_Buckets.empty())
+			return nullptr;
+		    size_t Index = (size_t)Key & (m_Buckets.size() - 1);
+		    while (!m_Buckets[Index].Indices.empty())
+		    {
+			if (m_Buckets[Index].Key == Key)
+			    return &m_Buckets[Index];
+			Index = (Index + 1) & (m_Buckets.size() - 1);
+		    }
 			return nullptr;
 		}
 

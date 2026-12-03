@@ -16,13 +16,13 @@ namespace Riemann
         class MetalSand final : public SandGPUBackend
         {
             std::unique_ptr<MetalDevice> m_Device;
-            SharedBuffer m_Height, m_Next, m_Flux, m_Limits;
+            SharedBuffer m_Height, m_Next, m_Flux, m_Limits, m_Moisture, m_NextMoisture, m_WaterFlux;
             SharedProgram m_Transport, m_Gather;
             std::vector<float> m_Readback;
 
           public:
-            bool Relax(std::vector<float> &Heights, const std::vector<float> &Limits, int Resolution, float Slope,
-                       float Rate, int Iterations, std::string &Error) override
+            bool Relax(std::vector<float> &Heights, const std::vector<float> &Limits, std::vector<float> &Moisture,
+                       int Resolution, float Slope, float Rate, float Seepage, int Iterations, std::string &Error) override
             {
                 try
                 {
@@ -40,25 +40,42 @@ namespace Riemann
                     ReserveMetalBuffer(*m_Device, m_Next, Bytes);
                     ReserveMetalBuffer(*m_Device, m_Limits, Bytes);
                     ReserveMetalBuffer(*m_Device, m_Flux, Bytes * 8);
+                    ReserveMetalBuffer(*m_Device, m_Moisture, Bytes);
+                    ReserveMetalBuffer(*m_Device, m_NextMoisture, Bytes);
+                    ReserveMetalBuffer(*m_Device, m_WaterFlux, Bytes * 8);
                     m_Device->Upload(m_Height, Heights.data(), Bytes);
                     m_Device->Upload(m_Limits, Limits.data(), Bytes);
+                    m_Device->Upload(m_Moisture, Moisture.data(), Bytes);
                     Constants P;
                     P.Integer(0, Resolution);
                     P.Float(1, Slope);
                     P.Float(2, Rate);
+                    P.Float(3, Seepage);
                     for (int I = 0; I < Iterations; ++I)
                     {
-                        const Bindings B{m_Height, m_Flux, m_Limits, m_Next};
+                        const Bindings B{m_Height, m_Flux, m_Limits, m_Next,
+                            m_Moisture, m_WaterFlux, m_NextMoisture};
                         m_Device->Dispatch(m_Transport, B, P, Count);
                         m_Device->Dispatch(m_Gather, B, P, Count);
                         m_Height.swap(m_Next);
+                        m_Moisture.swap(m_NextMoisture);
                     }
                     m_Readback.resize(Count);
                     m_Device->Download({{m_Height, m_Readback.data(), Bytes}});
                     for (float H : m_Readback)
                         if (!std::isfinite(H) || H < 0)
                             throw std::runtime_error("Compute sand produced invalid heights");
+                    std::vector<float> waterReadback(Count);
+                    m_Device->Download({{m_Moisture, waterReadback.data(), Bytes}});
+                    for (float Water : waterReadback)
+                    {
+                        if (!std::isfinite(Water) || Water < -1.e-5f || Water > 1.00001f)
+                        {
+                            throw std::runtime_error("Metal sand produced invalid moisture");
+                        }
+                    }
                     Heights.swap(m_Readback);
+                    Moisture.swap(waterReadback);
                     Error.clear();
                     return true;
                 }

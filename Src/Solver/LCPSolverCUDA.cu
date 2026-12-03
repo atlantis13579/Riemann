@@ -727,7 +727,7 @@ namespace Riemann
 		}
 
 #if defined(RIEMANN_CUDA_PROFILE)
-		const auto ProfileValidationBegin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point ProfileValidationBegin = std::chrono::steady_clock::now();
 #endif
 		if (!ValidateBatchedCUDAInputs(Matrices, MatrixOffsets, VectorOffsets,
 			Dimensions, IslandCount, MatrixElementCount, VectorElementCount,
@@ -747,7 +747,7 @@ namespace Riemann
 #if defined(RIEMANN_CUDA_PROFILE)
 		Context->ProfileValidationMilliseconds += std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - ProfileValidationBegin).count();
-		const auto ProfilePackBegin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point ProfilePackBegin = std::chrono::steady_clock::now();
 #endif
 
 		CUDABatchInputLayout InputLayout = {};
@@ -793,7 +793,7 @@ namespace Riemann
 #if defined(RIEMANN_CUDA_PROFILE)
 		Context->ProfilePackMilliseconds += std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - ProfilePackBegin).count();
-		const auto ProfileH2DBegin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point ProfileH2DBegin = std::chrono::steady_clock::now();
 #endif
 		if (cudaMemcpy(Context->DeviceInput, HostInput, InputLayout.TotalBytes,
 			cudaMemcpyHostToDevice) != cudaSuccess)
@@ -848,7 +848,7 @@ namespace Riemann
 		}
 #if defined(RIEMANN_CUDA_PROFILE)
 		(void)cudaEventRecord(Context->ProfileKernelStop);
-		const auto ProfileKernelWaitBegin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point ProfileKernelWaitBegin = std::chrono::steady_clock::now();
 		if (cudaEventSynchronize(Context->ProfileKernelStop) != cudaSuccess)
 		{
 			return false;
@@ -862,7 +862,7 @@ namespace Riemann
 			return false;
 		}
 		Context->ProfileKernelMilliseconds += ProfileKernelMilliseconds;
-		const auto ProfileD2HBegin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point ProfileD2HBegin = std::chrono::steady_clock::now();
 #endif
 		if (cudaMemcpy(Context->HostOutput.get(), Context->DeviceOutput,
 			OutputLayout.TotalBytes, cudaMemcpyDeviceToHost) != cudaSuccess)
@@ -872,7 +872,7 @@ namespace Riemann
 #if defined(RIEMANN_CUDA_PROFILE)
 		Context->ProfileD2HMilliseconds += std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - ProfileD2HBegin).count();
-		const auto ProfileUnpackBegin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point ProfileUnpackBegin = std::chrono::steady_clock::now();
 #endif
 
 		const unsigned char* HostOutput = Context->HostOutput.get();

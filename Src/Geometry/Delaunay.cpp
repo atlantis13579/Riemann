@@ -20,51 +20,54 @@ namespace Riemann
 	}
 
 	// Kahan and Babuska summation, Neumaier variant; accumulates less FP error
-	static inline float sum(const std::vector<float>& x)
+	template<typename Scalar>
+	static inline Scalar sum(const std::vector<Scalar>& x)
 	{
-		float sum = x[0];
-		float err = 0.0;
+		Scalar sum = x[0];
+		Scalar err = 0.0;
 
 		for (size_t i = 1; i < x.size(); ++i)
 		{
-			const float k = x[i];
-			const float m = sum + k;
-			err += fabsf(sum)>= fabsf(k) ? sum - m + k : k - m + sum;
+			const Scalar k = x[i];
+			const Scalar m = sum + k;
+			err += std::abs(sum)>= std::abs(k) ? sum - m + k : k - m + sum;
 			sum = m;
 		}
 		return sum + err;
 	}
 
+	template<typename Scalar>
 	static inline bool orient(
-		const float px,
-		const float py,
-		const float qx,
-		const float qy,
-		const float rx,
-		const float ry)
+		const Scalar px,
+		const Scalar py,
+		const Scalar qx,
+		const Scalar qy,
+		const Scalar rx,
+		const Scalar ry)
 	{
 		return (qy - py) * (rx - qx) - (qx - px) * (ry - qy) < 0.0;
 	}
 
-	static inline float circumradius(
-		const float ax,
-		const float ay,
-		const float bx,
-		const float by,
-		const float cx,
-		const float cy)
+	template<typename Scalar>
+	static inline Scalar circumradius(
+		const Scalar ax,
+		const Scalar ay,
+		const Scalar bx,
+		const Scalar by,
+		const Scalar cx,
+		const Scalar cy)
 	{
-		const float dx = bx - ax;
-		const float dy = by - ay;
-		const float ex = cx - ax;
-		const float ey = cy - ay;
+		const Scalar dx = bx - ax;
+		const Scalar dy = by - ay;
+		const Scalar ex = cx - ax;
+		const Scalar ey = cy - ay;
 
-		const float bl = dx * dx + dy * dy;
-		const float cl = ex * ex + ey * ey;
-		const float d = dx * ey - dy * ex;
+		const Scalar bl = dx * dx + dy * dy;
+		const Scalar cl = ex * ex + ey * ey;
+		const Scalar d = dx * ey - dy * ex;
 
-		const float x = (ey * bl - dy * cl) * 0.5f / d;
-		const float y = (dx * cl - ex * bl) * 0.5f / d;
+		const Scalar x = (ey * bl - dy * cl) * 0.5f / d;
+		const Scalar y = (dx * cl - ex * bl) * 0.5f / d;
 
 		if ((bl> 0.0 || bl < 0.0) && (cl> 0.0 || cl < 0.0) && (d> 0.0 || d < 0.0))
 		{
@@ -72,88 +75,93 @@ namespace Riemann
 		}
 		else
 		{
-			return std::numeric_limits<float>::max();
+			return std::numeric_limits<Scalar>::max();
 		}
 	}
 
-	static inline Vector2 circumcenter(
-		const float ax,
-		const float ay,
-		const float bx,
-		const float by,
-		const float cx,
-		const float cy)
+	template<typename Scalar>
+	static inline Maths::TVector2<Scalar> circumcenter(
+		const Scalar ax,
+		const Scalar ay,
+		const Scalar bx,
+		const Scalar by,
+		const Scalar cx,
+		const Scalar cy)
 	{
-		const float dx = bx - ax;
-		const float dy = by - ay;
-		const float ex = cx - ax;
-		const float ey = cy - ay;
+		const Scalar dx = bx - ax;
+		const Scalar dy = by - ay;
+		const Scalar ex = cx - ax;
+		const Scalar ey = cy - ay;
 
-		const float bl = dx * dx + dy * dy;
-		const float cl = ex * ex + ey * ey;
-		const float d = dx * ey - dy * ex;
+		const Scalar bl = dx * dx + dy * dy;
+		const Scalar cl = ex * ex + ey * ey;
+		const Scalar d = dx * ey - dy * ex;
 
-		const float x = ax + (ey * bl - dy * cl) * 0.5f / d;
-		const float y = ay + (dx * cl - ex * bl) * 0.5f / d;
+		const Scalar x = ax + (ey * bl - dy * cl) * 0.5f / d;
+		const Scalar y = ay + (dx * cl - ex * bl) * 0.5f / d;
 
-		return Vector2(x, y);
+		return Maths::TVector2<Scalar>(x, y);
 	}
 
+	template<typename Scalar>
 	static inline bool in_circle(
-		const float ax,
-		const float ay,
-		const float bx,
-		const float by,
-		const float cx,
-		const float cy,
-		const float px,
-		const float py)
+		const Scalar ax,
+		const Scalar ay,
+		const Scalar bx,
+		const Scalar by,
+		const Scalar cx,
+		const Scalar cy,
+		const Scalar px,
+		const Scalar py)
 	{
-		const float dx = ax - px;
-		const float dy = ay - py;
-		const float ex = bx - px;
-		const float ey = by - py;
-		const float fx = cx - px;
-		const float fy = cy - py;
+		const Scalar dx = ax - px;
+		const Scalar dy = ay - py;
+		const Scalar ex = bx - px;
+		const Scalar ey = by - py;
+		const Scalar fx = cx - px;
+		const Scalar fy = cy - py;
 
-		const float ap = dx * dx + dy * dy;
-		const float bp = ex * ex + ey * ey;
-		const float cp = fx * fx + fy * fy;
+		const Scalar ap = dx * dx + dy * dy;
+		const Scalar bp = ex * ex + ey * ey;
+		const Scalar cp = fx * fx + fy * fy;
 
 		return (dx * (ey * cp - bp * fy) -
 			dy * (ex * cp - bp * fx) +
 			ap * (ex * fy - ey * fx)) < 0.0;
 	}
 
-	static inline bool check_pts_equal(float x1, float y1, float x2, float y2)
+	template<typename Scalar>
+	static inline bool check_pts_equal(Scalar x1, Scalar y1, Scalar x2, Scalar y2)
 	{
-		constexpr float EPSILON = std::numeric_limits<float>::epsilon();
-		return fabsf(x1 - x2) <= EPSILON && fabsf(y1 - y2) <= EPSILON;
+		constexpr Scalar EPSILON = std::numeric_limits<Scalar>::epsilon();
+		return std::abs(x1 - x2) <= EPSILON && std::abs(y1 - y2) <= EPSILON;
 	}
 
 	// monotonically increases with real angle, but doesn't need expensive trigonometry
-	static inline float pseudo_angle(const float dx, const float dy)
+	template<typename Scalar>
+	static inline Scalar pseudo_angle(const Scalar dx, const Scalar dy)
 	{
-		const float p = dx / (std::abs(dx) + std::abs(dy));
+		const Scalar p = dx / (std::abs(dx) + std::abs(dy));
 		return (dy> 0.0 ? 3.0f - p : 1.0f + p) / 4.0f; // [0..1)
 	}
 
+	template<typename Scalar>
 	struct compare
 	{
-		compare(const std::vector<Vector2>& points, const Vector2& c) : m_points(points), m_center(c)
+		compare(const std::vector<Maths::TVector2<Scalar>>& points, const Maths::TVector2<Scalar>& c) : m_points(points), m_center(c)
 		{
 		}
 
-		const std::vector<Vector2>& m_points;
-		const Vector2& m_center;
+		const std::vector<Maths::TVector2<Scalar>>& m_points;
+		const Maths::TVector2<Scalar>& m_center;
 
 		bool operator()(int i, int j)
 		{
-			const float d1 = (m_points[i] - m_center).SquareLength();
-			const float d2 = (m_points[j] - m_center).SquareLength();
-			const float d = d1 - d2;
-			const float dx = m_points[i].x - m_points[j].x;
-			const float dy = m_points[i].y - m_points[j].y;
+			const Scalar d1 = (m_points[i] - m_center).SquareLength();
+			const Scalar d2 = (m_points[j] - m_center).SquareLength();
+			const Scalar d = d1 - d2;
+			const Scalar dx = m_points[i].x - m_points[j].x;
+			const Scalar dy = m_points[i].y - m_points[j].y;
 
 			if (d> 0.0 || d < 0.0)
 			{
@@ -169,20 +177,12 @@ namespace Riemann
 		}
 	};
 
-	struct DelaunatorPoint {
-		int i;
-		float x;
-		float y;
-		int t;
-		int prev;
-		int next;
-		bool removed;
-	};
 
+	template<typename Scalar>
 	class Delaunator
 	{
 	public:
-		std::vector<Vector2> coords;
+		std::vector<Maths::TVector2<Scalar>> coords;
 		std::vector<int> triangles;
 		std::vector<int> halfedges;
 		std::vector<int> hull_prev;
@@ -190,7 +190,7 @@ namespace Riemann
 		std::vector<int> hull_tri;
 		int hull_start {false};
 
-		explicit Delaunator(const std::vector<Vector2>& _coords) : coords(_coords)
+		explicit Delaunator(const std::vector<Maths::TVector2<Scalar>>& _coords) : coords(_coords)
 		{
 			int n = (int)coords.size();
 			if (n < 3)
@@ -198,28 +198,32 @@ namespace Riemann
 				return;
 			}
 
-			float max_x = std::numeric_limits<float>::min();
-			float max_y = std::numeric_limits<float>::min();
-			float min_x = std::numeric_limits<float>::max();
-			float min_y = std::numeric_limits<float>::max();
+			Scalar max_x = std::numeric_limits<Scalar>::lowest();
+			Scalar max_y = std::numeric_limits<Scalar>::lowest();
+			Scalar min_x = std::numeric_limits<Scalar>::max();
+			Scalar min_y = std::numeric_limits<Scalar>::max();
 			std::vector<int> ids;
 			ids.reserve(n);
 
 			for (int i = 0; i < n; i++)
 			{
-				const float x = coords[i].x;
-				const float y = coords[i].y;
+				const Scalar x = coords[i].x;
+				const Scalar y = coords[i].y;
 
-				if (x < min_x) min_x = x;
-				if (y < min_y) min_y = y;
-				if (x> max_x) max_x = x;
-				if (y> max_y) max_y = y;
+				if (x < min_x)
+				    min_x = x;
+				if (y < min_y)
+				    min_y = y;
+				if (x > max_x)
+				    max_x = x;
+				if (y > max_y)
+				    max_y = y;
 
 				ids.push_back(i);
 			}
 
-			Vector2 c((min_x + max_x) / 2, (min_y + max_y) / 2);
-			float min_dist = std::numeric_limits<float>::max();
+			Maths::TVector2<Scalar> c((min_x + max_x) / 2, (min_y + max_y) / 2);
+			Scalar min_dist = std::numeric_limits<Scalar>::max();
 
 			int i0 = -1;
 			int i1 = -1;
@@ -227,7 +231,7 @@ namespace Riemann
 
 			for (int i = 0; i < n; i++)
 			{
-				const float d = (c - coords[i]).SquareLength();
+				const Scalar d = (c - coords[i]).SquareLength();
 				if (d < min_dist)
 				{
 					i0 = i;
@@ -235,46 +239,52 @@ namespace Riemann
 				}
 			}
 
-			const float i0x = coords[i0].x;
-			const float i0y = coords[i0].y;
+			const Scalar i0x = coords[i0].x;
+			const Scalar i0y = coords[i0].y;
 
-			min_dist = std::numeric_limits<float>::max();
-
-			for (int i = 0; i < n; i++)
-			{
-				if (i == i0) continue;
-				const float d = (coords[i0] - coords[i]).SquareLength();
-				if (d < min_dist && d > 0.0f)
-				{
-					i1 = i;
-					min_dist = d;
-				}
-			}
-
-			float i1x = coords[i1].x;
-			float i1y = coords[i1].y;
-
-			float min_radius = std::numeric_limits<float>::max();
+			min_dist = std::numeric_limits<Scalar>::max();
 
 			for (int i = 0; i < n; i++)
 			{
-				if (i == i0 || i == i1) continue;
-
-				const float r = circumradius(i0x, i0y, i1x, i1y, coords[i].x, coords[i].y);
-				if (r < min_radius)
-				{
-					i2 = i;
-					min_radius = r;
-				}
+			    if (i == i0)
+				continue;
+			    const Scalar d = (coords[i0] - coords[i]).SquareLength();
+			    if (d < min_dist && d > 0.0f)
+			    {
+				i1 = i;
+				min_dist = d;
+			    }
 			}
 
-			if (!(min_radius < std::numeric_limits<float>::max()))
+			if (i1 < 0)
 			{
-				assert(false);
+				return;
+			}
+			Scalar i1x = coords[i1].x;
+			Scalar i1y = coords[i1].y;
+
+			Scalar min_radius = std::numeric_limits<Scalar>::max();
+
+			for (int i = 0; i < n; i++)
+			{
+			    if (i == i0 || i == i1)
+				continue;
+
+			    const Scalar r = circumradius(i0x, i0y, i1x, i1y, coords[i].x, coords[i].y);
+			    if (r < min_radius)
+			    {
+				i2 = i;
+				min_radius = r;
+			    }
 			}
 
-			float i2x = coords[i2].x;
-			float i2y = coords[i2].y;
+			if (i2 < 0)
+			{
+				return;
+			}
+
+			Scalar i2x = coords[i2].x;
+			Scalar i2y = coords[i2].y;
 
 			if (orient(i0x, i0y, i1x, i1y, i2x, i2y))
 			{
@@ -283,9 +293,9 @@ namespace Riemann
 				std::swap(i1y, i2y);
 			}
 
-			Vector2 center = circumcenter(i0x, i0y, i1x, i1y, i2x, i2y);
+			Maths::TVector2<Scalar> center = circumcenter(i0x, i0y, i1x, i1y, i2x, i2y);
 
-			std::sort(ids.begin(), ids.end(), compare{ coords, center });
+			std::sort(ids.begin(), ids.end(), compare<Scalar>{ coords, center });
 
 			m_hash_size = static_cast<int>(std::llround(std::ceil(std::sqrt(n))));
 			m_hash.resize(m_hash_size);
@@ -315,13 +325,13 @@ namespace Riemann
 			triangles.reserve(max_triangles * 3);
 			halfedges.reserve(max_triangles * 3);
 			add_triangle(i0, i1, i2, -1, -1, -1);
-			float xp = std::numeric_limits<float>::quiet_NaN();
-			float yp = std::numeric_limits<float>::quiet_NaN();
+			Scalar xp = std::numeric_limits<Scalar>::quiet_NaN();
+			Scalar yp = std::numeric_limits<Scalar>::quiet_NaN();
 			for (int k = 0; k < n; k++)
 			{
 				const int i = ids[k];
-				const float x = coords[i].x;
-				const float y = coords[i].y;
+				const Scalar x = coords[i].x;
+				const Scalar y = coords[i].y;
 
 				if (k> 0 && check_pts_equal(x, y, xp, yp))
 					continue;
@@ -411,22 +421,21 @@ namespace Riemann
 			}
 		}
 
-		float get_hull_area()
+		Scalar get_hull_area()
 		{
-			std::vector<float> hull_area;
+			std::vector<Scalar> hull_area;
 			int e = hull_start;
 			do
 			{
 				hull_area.push_back((coords[e].x - coords[hull_prev[e]].x) * (coords[e].y + coords[hull_prev[e]].y));
 				e = hull_next[e];
-			}
-			while (e != hull_start);
+			} while (e != hull_start);
 			return sum(hull_area);
 		}
 
 	private:
 		std::vector<int> m_hash;
-		Vector2 m_center;
+		Maths::TVector2<Scalar> m_center;
 		int m_hash_size {0};
 		std::vector<int> m_edge_stack;
 
@@ -498,7 +507,7 @@ namespace Riemann
 					triangles[a] = p1;
 					triangles[b] = p0;
 
-					auto hbl = halfedges[bl];
+					int hbl = halfedges[bl];
 
 					// edge swapped on the other side of the hull (rare); fix the halfedge reference
 					if (hbl == -1)
@@ -547,12 +556,12 @@ namespace Riemann
 			return ar;
 		}
 
-		int hash_key(const float x, const float y) const
+		int hash_key(const Scalar x, const Scalar y) const
 		{
-			const float dx = x - m_center.x;
-			const float dy = y - m_center.y;
+			const Scalar dx = x - m_center.x;
+			const Scalar dy = y - m_center.y;
 			return fast_mod(
-				static_cast<int>(std::llround(std::floor(pseudo_angle(dx, dy) * static_cast<float>(m_hash_size)))),
+				static_cast<int>(std::llround(std::floor(pseudo_angle(dx, dy) * static_cast<Scalar>(m_hash_size)))),
 				m_hash_size);
 		}
 
@@ -602,9 +611,11 @@ namespace Riemann
 		}
 	};
 
-	bool Delaunay::Triangulate(const std::vector<Vector2>& points)
+	template<typename Scalar>
+	bool TDelaunay<Scalar>::Triangulate(const std::vector<Maths::TVector2<Scalar>>& points)
 	{
-		Delaunator d(points);
+		Delaunator<Scalar> d(points);
+		Triangles.clear();
 
 		Points = points;
 		for (size_t i = 0; i < d.triangles.size(); i += 3)
@@ -614,14 +625,16 @@ namespace Riemann
 		return Triangles.size()> 0;
 	}
 
-	int Delaunay::GetNumTriangles() const
+	template<typename Scalar>
+	int TDelaunay<Scalar>::GetNumTriangles() const
 	{
 		return (int)Triangles.size();
 	}
 
-	void Delaunay::GetTriangle(int index, Vector2& A, Vector2& B, Vector2& C)
+	template<typename Scalar>
+	void TDelaunay<Scalar>::GetTriangle(int index, Maths::TVector2<Scalar>& A, Maths::TVector2<Scalar>& B, Maths::TVector2<Scalar>& C)
 	{
-		if (index < (int)Triangles.size())
+		if (index >= 0 && index < (int)Triangles.size())
 		{
 			A = Points[Triangles[index].v1];
 			B = Points[Triangles[index].v2];
@@ -635,7 +648,7 @@ namespace Riemann
 		Y,
 	};
 
-	template <int NumVerticesInLeaf, int InitialStackDepth, int StackDepthIncrement>
+	template <typename Scalar, int NumVerticesInLeaf, int InitialStackDepth, int StackDepthIncrement>
 	class KDTree
 	{
 	public:
@@ -664,8 +677,8 @@ namespace Riemann
 
 		KDTree()
 			: m_rootDir(NodeSplitDirection::X)
-			, m_min(-std::numeric_limits<float>::max(),	-std::numeric_limits<float>::max())
-			, m_max(std::numeric_limits<float>::max(), std::numeric_limits<float>::max())
+			, m_min(-std::numeric_limits<Scalar>::max(),	-std::numeric_limits<Scalar>::max())
+			, m_max(std::numeric_limits<Scalar>::max(), std::numeric_limits<Scalar>::max())
 			, m_size(0)
 			, m_isRootBoxInitialized(false)
 			, m_tasksStack(InitialStackDepth, NearestTask())
@@ -673,7 +686,7 @@ namespace Riemann
 			m_root = addNewNode();
 		}
 
-		KDTree(const Vector2& min, const Vector2& max)
+		KDTree(const Maths::TVector2<Scalar>& min, const Maths::TVector2<Scalar>& max)
 			: m_rootDir(NodeSplitDirection::X)
 			, m_min(min)
 			, m_max(max)
@@ -689,22 +702,22 @@ namespace Riemann
 			return m_size;
 		}
 
-		void insert(int idx, const std::vector<Vector2>& points)
+		void insert(int idx, const std::vector<Maths::TVector2<Scalar>>& points)
 		{
 			++m_size;
-			const Vector2& pos = points[idx];
+			const Maths::TVector2<Scalar>& pos = points[idx];
 			while (!isInsideBox(pos, m_min, m_max))
 			{
 				extendTree(pos);
 			}
 			int node = m_root;
-			Vector2 min = m_min;
-			Vector2 max = m_max;
+			Maths::TVector2<Scalar> min = m_min;
+			Maths::TVector2<Scalar> max = m_max;
 			NodeSplitDirection dir = m_rootDir;
 
 			NodeSplitDirection newDir(NodeSplitDirection::X);
-			float mid = 0.0f;
-			Vector2 newMin, newMax;
+			Scalar mid = 0.0f;
+			Maths::TVector2<Scalar> newMin, newMax;
 			while (true)
 			{
 				if (m_nodes[node].isLeaf())
@@ -758,11 +771,11 @@ namespace Riemann
 			}
 		}
 
-		std::pair<Vector2, int> nearest(const Vector2& point, const std::vector<Vector2>& points) const
+		std::pair<Maths::TVector2<Scalar>, int> nearest(const Maths::TVector2<Scalar>& point, const std::vector<Maths::TVector2<Scalar>>& points) const
 		{
-			std::pair<Vector2, int> out;
+			std::pair<Maths::TVector2<Scalar>, int> out;
 			int iTask = -1;
-			float minDistSq = std::numeric_limits<float>::max();
+			Scalar minDistSq = std::numeric_limits<Scalar>::max();
 			m_tasksStack[++iTask] =	NearestTask(m_root, m_min, m_max, m_rootDir, minDistSq);
 			while (iTask != -1)
 			{
@@ -774,8 +787,8 @@ namespace Riemann
 				{
 					for (std::vector<int>::const_iterator it = n.data.begin(); it != n.data.end(); ++it)
 					{
-						const Vector2& p = points[*it];
-						const float distSq = (point - p).SquareLength();
+						const Maths::TVector2<Scalar>& p = points[*it];
+						const Scalar distSq = (point - p).SquareLength();
 						if (distSq < minDistSq)
 						{
 							minDistSq = distSq;
@@ -786,15 +799,15 @@ namespace Riemann
 				}
 				else
 				{
-					float mid = 0.0f;
+					Scalar mid = 0.0f;
 					NodeSplitDirection newDir;
-					Vector2 newMin, newMax;
+					Maths::TVector2<Scalar> newMin, newMax;
 					calcSplitInfo(t.min, t.max, t.dir, mid, newDir, newMin, newMax);
 
-					const float distToMid = t.dir == NodeSplitDirection::X
+					const Scalar distToMid = t.dir == NodeSplitDirection::X
 						? (point.x - mid)
 						: (point.y - mid);
-					const float toMidSq = distToMid * distToMid;
+					const Scalar toMidSq = distToMid * distToMid;
 
 					const std::size_t iChild = whichChild(point, mid, t.dir);
 					if (iTask + 2>= static_cast<int>(m_tasksStack.size()))
@@ -829,20 +842,20 @@ namespace Riemann
 			return newNodeIndex;
 		}
 
-		std::size_t whichChild(const Vector2& point, const float& split, const NodeSplitDirection dir) const
+		std::size_t whichChild(const Maths::TVector2<Scalar>& point, const Scalar& split, const NodeSplitDirection dir) const
 		{
 			return static_cast<size_t>(
 				dir == NodeSplitDirection::X ? point.x> split : point.y> split);
 		}
 
 		static void calcSplitInfo(
-			const Vector2& min,
-			const Vector2& max,
+			const Maths::TVector2<Scalar>& min,
+			const Maths::TVector2<Scalar>& max,
 			const NodeSplitDirection dir,
-			float& midOut,
+			Scalar& midOut,
 			NodeSplitDirection& newDirOut,
-			Vector2& newMinOut,
-			Vector2& newMaxOut)
+			Maths::TVector2<Scalar>& newMinOut,
+			Maths::TVector2<Scalar>& newMaxOut)
 		{
 			newMaxOut = max;
 			newMinOut = min;
@@ -863,12 +876,12 @@ namespace Riemann
 			}
 		}
 
-		static bool isInsideBox(const Vector2& p, const Vector2& min, const Vector2& max)
+		static bool isInsideBox(const Maths::TVector2<Scalar>& p, const Maths::TVector2<Scalar>& min, const Maths::TVector2<Scalar>& max)
 		{
 			return p.x>= min.x && p.x <= max.x && p.y>= min.y && p.y <= max.y;
 		}
 
-		void extendTree(const Vector2& point)
+		void extendTree(const Maths::TVector2<Scalar>& point)
 		{
 			const int newRoot = addNewNode();
 			const int newLeaf = addNewNode();
@@ -896,19 +909,19 @@ namespace Riemann
 			m_root = newRoot;
 		}
 
-		void initializeRootBox(const std::vector<Vector2>& points)
+		void initializeRootBox(const std::vector<Maths::TVector2<Scalar>>& points)
 		{
 			const std::vector<int>& data = m_nodes[m_root].data;
 			m_min = points[data.front()];
 			m_max = m_min;
 			for (int i : data)
 			{
-				const Vector2& p = points[i];
-				m_min = Vector2(std::min(m_min.x, p.x), std::min(m_min.y, p.y));
-				m_max = Vector2(std::max(m_max.x, p.x), std::max(m_max.y, p.y));
+				const Maths::TVector2<Scalar>& p = points[i];
+				m_min = Maths::TVector2<Scalar>(std::min(m_min.x, p.x), std::min(m_min.y, p.y));
+				m_max = Maths::TVector2<Scalar>(std::max(m_max.x, p.x), std::max(m_max.y, p.y));
 			}
 
-			const float padding = 1.0f;
+			const Scalar padding = 1.0f;
 			if (m_min.x == m_max.x)
 			{
 				m_min.x -= padding;
@@ -926,8 +939,8 @@ namespace Riemann
 		int m_root;
 		std::vector<Node> m_nodes;
 		NodeSplitDirection m_rootDir;
-		Vector2 m_min;
-		Vector2 m_max;
+		Maths::TVector2<Scalar> m_min;
+		Maths::TVector2<Scalar> m_max;
 		int m_size;
 
 		bool m_isRootBoxInitialized;
@@ -936,17 +949,17 @@ namespace Riemann
 		struct NearestTask
 		{
 			int node;
-			Vector2 min, max;
+			Maths::TVector2<Scalar> min, max;
 			NodeSplitDirection dir;
-			float distSq;
+			Scalar distSq;
 			NearestTask()
 			{}
 			NearestTask(
 				const int node_,
-				const Vector2& min_,
-				const Vector2& max_,
+				const Maths::TVector2<Scalar>& min_,
+				const Maths::TVector2<Scalar>& max_,
 				const NodeSplitDirection dir_,
-				const float distSq_)
+				const Scalar distSq_)
 				: node(node_)
 				, min(min_)
 				, max(max_)
@@ -957,18 +970,18 @@ namespace Riemann
 		mutable std::vector<NearestTask> m_tasksStack;
 	};
 
-	template <size_t NumVerticesInLeaf = 32, size_t InitialStackDepth = 32, size_t StackDepthIncrement = 32>
+	template <typename Scalar, size_t NumVerticesInLeaf = 32, size_t InitialStackDepth = 32, size_t StackDepthIncrement = 32>
 	class LocatorKDTree
 	{
 	public:
-		void initialize(const std::vector<Vector2>& points)
+		void initialize(const std::vector<Maths::TVector2<Scalar>>& points)
 		{
-			Vector2 min = points.front();
-			Vector2 max = min;
-			for (const Vector2& pt : points)
+			Maths::TVector2<Scalar> min = points.front();
+			Maths::TVector2<Scalar> max = min;
+			for (const Maths::TVector2<Scalar>& pt : points)
 			{
-				min = Vector2(std::min(min.x, pt.x), std::min(min.y, pt.y));
-				max = Vector2(std::max(max.x, pt.x), std::max(max.y, pt.y));
+				min = Maths::TVector2<Scalar>(std::min(min.x, pt.x), std::min(min.y, pt.y));
+				max = Maths::TVector2<Scalar>(std::max(max.x, pt.x), std::max(max.y, pt.y));
 			}
 			m_kdTree = KDTree_t(min, max);
 			for (size_t i = 0; i < points.size(); ++i)
@@ -977,12 +990,12 @@ namespace Riemann
 			}
 		}
 
-		void addPoint(int i, const std::vector<Vector2>& points)
+		void addPoint(int i, const std::vector<Maths::TVector2<Scalar>>& points)
 		{
 			m_kdTree.insert(i, points);
 		}
 
-		int nearPoint(const Vector2& pos, const std::vector<Vector2>& points) const
+		int nearPoint(const Maths::TVector2<Scalar>& pos, const std::vector<Maths::TVector2<Scalar>>& points) const
 		{
 			return m_kdTree.nearest(pos, points).second;
 		}
@@ -998,7 +1011,7 @@ namespace Riemann
 		}
 
 	private:
-		typedef KDTree<NumVerticesInLeaf, InitialStackDepth, StackDepthIncrement> KDTree_t;
+		typedef KDTree<Scalar, NumVerticesInLeaf, InitialStackDepth, StackDepthIncrement> KDTree_t;
 		KDTree_t m_kdTree;
 	};
 
@@ -1303,12 +1316,13 @@ namespace Riemann
 
 	static inline float log2_bc(float x)
     {
-        return std::log2f(x);
+        return std::log2(x);
     }
 
-    static float lerp(const float& a, const float& b, const float t)
+    template<typename Scalar>
+    static Scalar lerp(const Scalar& a, const Scalar& b, const Scalar t)
     {
-        return (float(1) - t) * a + t * b;
+        return (Scalar(1) - t) * a + t * b;
     }
 
     // Evaluate orientation before rounding so narrow triangles retain their side of a constraint.
@@ -1324,12 +1338,13 @@ namespace Riemann
         return det;
     }
 
-    static double orient2d(const Vector2& p, const Vector2& v1, const Vector2& v2)
+    template<typename Scalar>
+    static double orient2d(const Maths::TVector2<Scalar>& p, const Maths::TVector2<Scalar>& v1, const Maths::TVector2<Scalar>& v2)
     {
         return orient2d(v1.x, v1.y, v2.x, v2.y, p.x, p.y);
     }
 
-	static PtLineLocation classifyOrientation(const double orientation, const float orientationTolerance = 0.0f)
+	static PtLineLocation classifyOrientation(const double orientation, const double orientationTolerance = 0.0)
     {
         if (orientation < -orientationTolerance)
             return PtLineLocation::Right;
@@ -1338,16 +1353,18 @@ namespace Riemann
         return PtLineLocation::OnLine;
     }
 
-	static PtLineLocation locatePointLine(const Vector2& p, const Vector2& v1, const Vector2& v2, const float orientationTolerance = 0.0f)
+	template<typename Scalar>
+	static PtLineLocation locatePointLine(const Maths::TVector2<Scalar>& p, const Maths::TVector2<Scalar>& v1, const Maths::TVector2<Scalar>& v2, const Scalar orientationTolerance = 0.0f)
     {
         return classifyOrientation(orient2d(p, v1, v2), orientationTolerance);
     }
 
+	template<typename Scalar>
 	static PtTriLocation locatePointTriangle(
-		const Vector2& p,
-		const Vector2& v1,
-		const Vector2& v2,
-		const Vector2& v3)
+		const Maths::TVector2<Scalar>& p,
+		const Maths::TVector2<Scalar>& v1,
+		const Maths::TVector2<Scalar>& v2,
+		const Maths::TVector2<Scalar>& v3)
 	{
 		PtTriLocation result = PtTriLocation::Inside;
 		PtLineLocation edgeCheck = locatePointLine(p, v1, v2);
@@ -1424,11 +1441,12 @@ namespace Riemann
 			location == PtTriLocation::OnEdge3;
 	}
 
+	template<typename Scalar>
 	static inline bool isInCircumcircle(
-		const Vector2& p,
-		const Vector2& a,
-		const Vector2& b,
-		const Vector2& c)
+		const Maths::TVector2<Scalar>& p,
+		const Maths::TVector2<Scalar>& a,
+		const Maths::TVector2<Scalar>& b,
+		const Maths::TVector2<Scalar>& c)
 	{
 		const double dx = double(a.x) - p.x;
 		const double dy = double(a.y) - p.y;
@@ -1535,26 +1553,27 @@ namespace Riemann
         const SuperGeometryType superGeomType = SuperGeometryType::SuperTriangle;
         const VertexInsertionOrder vertexInsertionOrder = VertexInsertionOrder::Auto;
         const IntersectingConstraintEdges intersectingEdgesStrategy = IntersectingConstraintEdges::NotAllowed;
-        const float minDistToConstraintEdge = 0;
+        const int minDistToConstraintEdge = 0;
     }
 
-	static Vector2 intersectionPosition(
-		const Vector2& a,
-		const Vector2& b,
-		const Vector2& c,
-		const Vector2& d)
+	template<typename Scalar>
+	static Maths::TVector2<Scalar> intersectionPosition(
+		const Maths::TVector2<Scalar>& a,
+		const Maths::TVector2<Scalar>& b,
+		const Maths::TVector2<Scalar>& c,
+		const Maths::TVector2<Scalar>& d)
 	{
 		// note: for better accuracy we interpolate x and y separately
 		// on a segment with the shortest x/y-projection correspondingly
 		const double a_cd = orient2d(c.x, c.y, d.x, d.y, a.x, a.y);
 		const double b_cd = orient2d(c.x, c.y, d.x, d.y, b.x, b.y);
-		const float t_ab = (float)(a_cd / (a_cd - b_cd));
+		const Scalar t_ab = (Scalar)(a_cd / (a_cd - b_cd));
 
 		const double c_ab = orient2d(a.x, a.y, b.x, b.y, c.x, c.y);
 		const double d_ab = orient2d(a.x, a.y, b.x, b.y, d.x, d.y);
-		const float t_cd = (float)(c_ab / (c_ab - d_ab));
+		const Scalar t_cd = (Scalar)(c_ab / (c_ab - d_ab));
 
-		return Vector2(
+		return Maths::TVector2<Scalar>(
 			std::fabs(a.x - b.x) < std::fabs(c.x - d.x) ? lerp(a.x, b.x, t_ab)
 			: lerp(c.x, d.x, t_cd),
 			std::fabs(a.y - b.y) < std::fabs(c.y - d.y) ? lerp(a.y, b.y, t_ab)
@@ -1628,12 +1647,13 @@ namespace Riemann
         std::size_t m_size;
     };
 
+    template<typename Scalar>
     class less_than_x
     {
-        const std::vector<Vector2>& m_vertices;
+        const std::vector<Maths::TVector2<Scalar>>& m_vertices;
 
     public:
-        less_than_x(const std::vector<Vector2>& vertices)
+        less_than_x(const std::vector<Maths::TVector2<Scalar>>& vertices)
             : m_vertices(vertices)
         {}
         bool operator()(const int a, const int b) const
@@ -1642,12 +1662,13 @@ namespace Riemann
         }
     };
 
+    template<typename Scalar>
     class less_than_y
     {
-        const std::vector<Vector2>& m_vertices;
+        const std::vector<Maths::TVector2<Scalar>>& m_vertices;
 
     public:
-        less_than_y(const std::vector<Vector2>& vertices)
+        less_than_y(const std::vector<Maths::TVector2<Scalar>>& vertices)
             : m_vertices(vertices)
         {}
         bool operator()(const int a, const int b) const
@@ -1656,10 +1677,11 @@ namespace Riemann
         }
     };
 
+	template<typename Scalar>
 	class ConstrainedTriangulation
 	{
 	public:
-		std::vector<Vector2> vertices;
+		std::vector<Maths::TVector2<Scalar>> vertices;
 		std::vector<Triangle> triangles;
 		std::unordered_set<DelaunayEdge, EdgeHash> fixedEdges;
 		std::unordered_map<DelaunayEdge, LayerDepth, EdgeHash> overlapCount;
@@ -1684,7 +1706,7 @@ namespace Riemann
 		ConstrainedTriangulation(
 			VertexInsertionOrder vertexInsertionOrder,
 			IntersectingConstraintEdges intersectingEdgesStrategy,
-			float minDistToConstraintEdge)
+			Scalar minDistToConstraintEdge)
 			: m_nTargetVerts(defaults::nTargetVerts)
 			, m_superGeomType(defaults::superGeomType)
 			, m_vertexInsertionOrder(vertexInsertionOrder)
@@ -1694,9 +1716,9 @@ namespace Riemann
 
 		ConstrainedTriangulation(
 			VertexInsertionOrder vertexInsertionOrder,
-			const LocatorKDTree<>& nearPtLocator,
+			const LocatorKDTree<Scalar>& nearPtLocator,
 			IntersectingConstraintEdges intersectingEdgesStrategy,
-			float minDistToConstraintEdge)
+			Scalar minDistToConstraintEdge)
 			: m_nearPtLocator(nearPtLocator)
 			, m_nTargetVerts(defaults::nTargetVerts)
 			, m_superGeomType(defaults::superGeomType)
@@ -1705,7 +1727,7 @@ namespace Riemann
 			, m_minDistToConstraintEdge(minDistToConstraintEdge)
 		{}
 
-		void insertVertices(const std::vector<Vector2>& newVertices)
+		void insertVertices(const std::vector<Maths::TVector2<Scalar>>& newVertices)
 		{
 			if (isFinalized())
 			{
@@ -1714,11 +1736,11 @@ namespace Riemann
 			}
 
 			const bool isFirstTime = vertices.empty();
-			Box2 box;
+			Maths::TAABB2<Scalar> box;
 			box.Empty();
 			if (isFirstTime) // called first time
 			{
-				box = Box2(newVertices.data(), newVertices.size());
+				box = Maths::TAABB2<Scalar>(newVertices.data(), newVertices.size());
 				addSuperTriangle(box);
 			}
 			tryInitNearestPointLocator();
@@ -1729,7 +1751,7 @@ namespace Riemann
 			triangles.reserve(triangles.size() + 2 * nVerts);
 			vertices.reserve(nVerts);
 			m_vertTris.reserve(nVerts);
-			for (const Vector2& v : newVertices)
+			for (const Maths::TVector2<Scalar>& v : newVertices)
 				addNewVertex(v, -1);
 
 			switch (m_vertexInsertionOrder)
@@ -1927,15 +1949,15 @@ namespace Riemann
 			return triDepths;
 		}
 
-        /* Flip edge between float and Topo:
+        /* Flip edge between Scalar and Topo:
          *
          *                v4         | - old edge
          *               /|\         ~ - new edge
          *              / | \
-         *          n3 /  float' \ n4
+         *          n3 /  Scalar' \ n4
          *            /   |   \
          *           /    |    \
-         *     float -> v1~~~~~~~~~v3 <- Topo
+         *     Scalar -> v1~~~~~~~~~v3 <- Topo
          *           \    |    /
          *            \   |   /
          *          n1 \Topo'/ n2
@@ -1978,15 +2000,15 @@ namespace Riemann
             }
         }
 
-        /* Flip edge between float and Topo:
+        /* Flip edge between Scalar and Topo:
          *
          *                v4         | - old edge
          *               /|\         ~ - new edge
          *              / | \
-         *          n3 /  float' \ n4
+         *          n3 /  Scalar' \ n4
          *            /   |   \
          *           /    |    \
-         *     float -> v1 ~~~~~~~~ v3 <- Topo
+         *     Scalar -> v1 ~~~~~~~~ v3 <- Topo
          *           \    |    /
          *            \   |   /
          *          n1 \Topo'/ n2
@@ -2063,15 +2085,15 @@ namespace Riemann
 
 	private:
 
-		void addSuperTriangle(const Box2& box)
+		void addSuperTriangle(const Maths::TAABB2<Scalar>& box)
 		{
 			m_nTargetVerts = 3;
 			m_superGeomType = SuperGeometryType::SuperTriangle;
 
-			const Vector2 center((box.Min.x + box.Max.x) * 0.5f, (box.Min.y + box.Max.y) * 0.5f );
-			const float w = box.Max.x - box.Min.x;
-			const float h = box.Max.y - box.Min.y;
-			float r = std::sqrt(w * w + h * h) * 0.5f; // incircle radius
+			const Maths::TVector2<Scalar> center((box.Min.x + box.Max.x) * 0.5f, (box.Min.y + box.Max.y) * 0.5f );
+			const Scalar w = box.Max.x - box.Min.x;
+			const Scalar h = box.Max.y - box.Min.y;
+			Scalar r = std::sqrt(w * w + h * h) * 0.5f; // incircle radius
 			r = r > 0 ? r * 1.1f : 1e-6f;
 
 			// Note: for very large floating point numbers rounding can lead to wrong
@@ -2082,11 +2104,11 @@ namespace Riemann
 					r *= 2.0f;
 			}
 
-			const float R = 2.0f * r;                        // excircle radius
-			const float shiftX = R * sqrtf(3.0f) * 0.5f; // R * cos(30 deg)
-			const Vector2 posV1( center.x - shiftX, center.y - r );
-			const Vector2 posV2( center.x + shiftX, center.y - r );
-			const Vector2 posV3( center.x, center.y + R );
+			const Scalar R = 2.0f * r;                        // excircle radius
+			const Scalar shiftX = R * std::sqrt(Scalar(3)) * 0.5f; // R * cos(30 deg)
+			const Maths::TVector2<Scalar> posV1( center.x - shiftX, center.y - r );
+			const Maths::TVector2<Scalar> posV2( center.x + shiftX, center.y - r );
+			const Maths::TVector2<Scalar> posV3( center.x, center.y + R );
 			addNewVertex(posV1, 0);
 			addNewVertex(posV2, 0);
 			addNewVertex(posV3, 0);
@@ -2098,7 +2120,7 @@ namespace Riemann
 			}
 		}
 
-		void addNewVertex(const Vector2& pos, const int iT)
+		void addNewVertex(const Maths::TVector2<Scalar>& pos, const int iT)
 		{
 			vertices.push_back(pos);
 			m_vertTris.push_back(iT);
@@ -2106,7 +2128,7 @@ namespace Riemann
 
 		void insertVertex(int iVert)
 		{
-			const Vector2& v = vertices[iVert];
+			const Maths::TVector2<Scalar>& v = vertices[iVert];
 			const int walkStart = m_nearPtLocator.nearPoint(v, vertices);
 			insertVertex(iVert, walkStart);
 			tryAddVertexToLocator(iVert);
@@ -2145,7 +2167,7 @@ namespace Riemann
 		{
 			std::vector<DelaunayEdge> flippedFixedEdges;
 
-			const Vector2& v1 = vertices[iV1];
+			const Maths::TVector2<Scalar>& v1 = vertices[iV1];
 			const int startVertex = m_nearPtLocator.nearPoint(v1, vertices);
 			Index2 trisAt = walkingSearchTrianglesAt(iV1, startVertex);
 			std::stack<int> triStack =
@@ -2208,11 +2230,11 @@ namespace Riemann
 				return;
 			}
 
-			const Vector2& a = vertices[iA];
-			const Vector2& b = vertices[iB];
-			const float distanceTolerance =
-				m_minDistToConstraintEdge == float(0)
-				? float(0)
+			const Maths::TVector2<Scalar>& a = vertices[iA];
+			const Maths::TVector2<Scalar>& b = vertices[iB];
+			const Scalar distanceTolerance =
+				m_minDistToConstraintEdge == Scalar(0)
+				? Scalar(0)
 				: m_minDistToConstraintEdge * (a - b).Length();
 
 			DelaunayTriangle x = intersectedTriangle(iA, a, b, distanceTolerance);
@@ -2270,7 +2292,7 @@ namespace Riemann
 					if (!fixedEdges.count(DelaunayEdge(iVL, iVR)))
 						break;
 					// split edge at the intersection of two constraint edges
-					const Vector2 newV = intersectionPosition(
+					const Maths::TVector2<Scalar> newV = intersectionPosition(
 						vertices[iA], vertices[iB], vertices[iVL], vertices[iVR]);
 					const int iNewVert =
 						splitFixedEdgeAt(DelaunayEdge(iVL, iVR), newV, iT, iTopo);
@@ -2399,11 +2421,11 @@ namespace Riemann
 				return;
 			}
 
-			const Vector2& a = vertices[iA];
-			const Vector2& b = vertices[iB];
-			const float distanceTolerance =
-				m_minDistToConstraintEdge == float(0)
-				? float(0)
+			const Maths::TVector2<Scalar>& a = vertices[iA];
+			const Maths::TVector2<Scalar>& b = vertices[iB];
+			const Scalar distanceTolerance =
+				m_minDistToConstraintEdge == Scalar(0)
+				? Scalar(0)
 				: m_minDistToConstraintEdge * (a - b).Length();
 
 			DelaunayTriangle xx = intersectedTriangle(iA, a, b, distanceTolerance);
@@ -2430,7 +2452,7 @@ namespace Riemann
 				const int iTopo = opposedTriangle(t, iV);
 				const Triangle& tOpo = triangles[iTopo];
 				const int iVopo = opposedVertex(tOpo, iT);
-				const Vector2 vOpo = vertices[iVopo];
+				const Maths::TVector2<Scalar> vOpo = vertices[iVopo];
 
 				switch (m_intersectingEdgesStrategy)
 				{
@@ -2456,7 +2478,7 @@ namespace Riemann
 					if (!fixedEdges.count(DelaunayEdge(iVleft, iVright)))
 						break;
 					// split edge at the intersection of two constraint edges
-					const Vector2 newV = intersectionPosition(
+					const Maths::TVector2<Scalar> newV = intersectionPosition(
 						vertices[iA],
 						vertices[iB],
 						vertices[iVleft],
@@ -2499,10 +2521,10 @@ namespace Riemann
 
 			// add mid-point to triangulation
 			const int iMid = static_cast<int>(vertices.size());
-			const Vector2& start = vertices[iA];
-			const Vector2& end = vertices[iB];
+			const Maths::TVector2<Scalar>& start = vertices[iA];
+			const Maths::TVector2<Scalar>& end = vertices[iB];
 			addNewVertex(
-				Vector2((start.x + end.x) * 0.5f, (start.y + end.y) * 0.5f),
+				Maths::TVector2<Scalar>((start.x + end.x) * 0.5f, (start.y + end.y) * 0.5f),
 				-1);
 			const std::vector<DelaunayEdge> flippedFixedEdges =
 				insertVertex_FlipFixedEdges(iMid);
@@ -2537,7 +2559,7 @@ namespace Riemann
 			}
 		}
 
-		DelaunayTriangle intersectedTriangle(const int iA, const Vector2& a, const Vector2& b, const float orientationTolerance = 1e-6f) const
+		DelaunayTriangle intersectedTriangle(const int iA, const Maths::TVector2<Scalar>& a, const Maths::TVector2<Scalar>& b, const Scalar orientationTolerance = 1e-6f) const
 		{
 			const int startTri = m_vertTris[iA];
 			int iT = startTri;
@@ -2685,15 +2707,15 @@ namespace Riemann
             return newTriangles;
         }
 
-		Index2 trianglesAt(const Vector2& pos) const
+		Index2 trianglesAt(const Maths::TVector2<Scalar>& pos) const
 		{
 			Index2 out(-1, -1);
 			for (int i = 0; i < int(triangles.size()); ++i)
 			{
 				const Triangle& t = triangles[i];
-				const Vector2& v1 = vertices[t.vertices[0]];
-				const Vector2& v2 = vertices[t.vertices[1]];
-				const Vector2& v3 = vertices[t.vertices[2]];
+				const Maths::TVector2<Scalar>& v1 = vertices[t.vertices[0]];
+				const Maths::TVector2<Scalar>& v2 = vertices[t.vertices[1]];
+				const Maths::TVector2<Scalar>& v3 = vertices[t.vertices[2]];
 				const PtTriLocation loc = locatePointTriangle(pos, v1, v2, v3);
 				if (loc == PtTriLocation::Outside)
 					continue;
@@ -2707,14 +2729,14 @@ namespace Riemann
 
 		Index2 walkingSearchTrianglesAt(const int iV, const int startVertex) const
 		{
-			const Vector2 v = vertices[iV];
+			const Maths::TVector2<Scalar> v = vertices[iV];
 			Index2 out(-1, -1);
 			const int iT = walkTriangles(startVertex, v);
 			// Finished walk, locate point in current triangle
 			const Triangle& t = triangles[iT];
-			const Vector2& v1 = vertices[t.vertices[0]];
-			const Vector2& v2 = vertices[t.vertices[1]];
-			const Vector2& v3 = vertices[t.vertices[2]];
+			const Maths::TVector2<Scalar>& v1 = vertices[t.vertices[0]];
+			const Maths::TVector2<Scalar>& v2 = vertices[t.vertices[1]];
+			const Maths::TVector2<Scalar>& v3 = vertices[t.vertices[2]];
 			const PtTriLocation loc = locatePointTriangle(v, v1, v2, v3);
 
 			if (loc == PtTriLocation::Outside)
@@ -2734,7 +2756,7 @@ namespace Riemann
 			return out;
 		}
 
-		int walkTriangles(const int startVertex, const Vector2& pos) const
+		int walkTriangles(const int startVertex, const Maths::TVector2<Scalar>& pos) const
 		{
 			// begin walk in search of triangle at pos
 			int currTri = m_vertTris[startVertex];
@@ -2749,8 +2771,8 @@ namespace Riemann
 				for (int i_ = 0; i_ < 3; ++i_)
 				{
 					const int i((i_ + offset) % 3);
-					const Vector2& vStart = vertices[t.vertices[i]];
-					const Vector2& vEnd = vertices[t.vertices[ccw(i)]];
+					const Maths::TVector2<Scalar>& vStart = vertices[t.vertices[i]];
+					const Maths::TVector2<Scalar>& vEnd = vertices[t.vertices[ccw(i)]];
 					const PtLineLocation edgeCheck =
 						locatePointLine(pos, vStart, vEnd);
 					const int iN = t.neighbors[i];
@@ -2771,7 +2793,7 @@ namespace Riemann
 		 *                    /  |  \
 		 *              n3  /    |    \  n4
 		 *                /      |      \
-		 * new vertex--> v1    float | Topo  v3
+		 * new vertex--> v1    Scalar | Topo  v3
 		 *                \      |      /
 		 *              n1  \    |    /  n2
 		 *                    \  |  /
@@ -2870,10 +2892,10 @@ namespace Riemann
 		{
 			if (fixedEdges.count(DelaunayEdge(iV2, iV4)))
 				return false; // flip not needed if the original edge is fixed
-			const Vector2& v1 = vertices[iV1];
-			const Vector2& v2 = vertices[iV2];
-			const Vector2& v3 = vertices[iV3];
-			const Vector2& v4 = vertices[iV4];
+			const Maths::TVector2<Scalar>& v1 = vertices[iV1];
+			const Maths::TVector2<Scalar>& v2 = vertices[iV2];
+			const Maths::TVector2<Scalar>& v3 = vertices[iV3];
+			const Maths::TVector2<Scalar>& v4 = vertices[iV4];
 			if (m_superGeomType == SuperGeometryType::SuperTriangle)
 			{
 				// If flip-candidate edge touches super-triangle in-circumference
@@ -3028,13 +3050,13 @@ namespace Riemann
 		int findDelaunayPoint(const std::vector<int>& poly, const int iA, const int iB) const
 		{
 			assert(iB - iA > 1);
-			const Vector2& a = vertices[poly[iA]];
-			const Vector2& b = vertices[poly[iB]];
+			const Maths::TVector2<Scalar>& a = vertices[poly[iA]];
+			const Maths::TVector2<Scalar>& b = vertices[poly[iB]];
 			int out = iA + 1;
-			const Vector2* c = &vertices[poly[out]]; // caching for better performance
+			const Maths::TVector2<Scalar>* c = &vertices[poly[out]]; // caching for better performance
 			for (int i = iA + 1; i < iB; ++i)
 			{
-				const Vector2& v = vertices[poly[i]];
+				const Maths::TVector2<Scalar>& v = vertices[poly[i]];
 				if (isInCircumcircle(v, a, b, *c))
 				{
 					out = i;
@@ -3203,7 +3225,7 @@ namespace Riemann
 			insert_unique(pieceToOriginals[half2], newOriginals);
 		}
 
-		int addSplitEdgeVertex(const Vector2& splitVert, const int iT, const int iTopo)
+		int addSplitEdgeVertex(const Maths::TVector2<Scalar>& splitVert, const int iT, const int iTopo)
 		{
 			// add a new point on the edge that splits an edge in two
 			const int iSplitVert = static_cast<int>(vertices.size());
@@ -3214,7 +3236,7 @@ namespace Riemann
 			return iSplitVert;
 		}
 
-		int splitFixedEdgeAt(const DelaunayEdge& edge, const Vector2& splitVert, const int iT, const int iTopo)
+		int splitFixedEdgeAt(const DelaunayEdge& edge, const Maths::TVector2<Scalar>& splitVert, const int iT, const int iTopo)
 		{
 			const int iSplitVert = addSplitEdgeVertex(splitVert, iT, iTopo);
 			splitFixedEdge(edge, iSplitVert);
@@ -3339,7 +3361,7 @@ namespace Riemann
 			}
 		}
 
-		void insertVertices_KDTreeBFS(int superGeomVertCount, Vector2 boxMin, Vector2 boxMax)
+		void insertVertices_KDTreeBFS(int superGeomVertCount, Maths::TVector2<Scalar> boxMin, Maths::TVector2<Scalar> boxMax)
 		{
 			// calculate original indices
 			const int vertexCount = static_cast<int>(vertices.size()) - superGeomVertCount;
@@ -3349,16 +3371,16 @@ namespace Riemann
 			iota(ii.begin(), ii.end(), superGeomVertCount);
 
 			typedef std::vector<int>::iterator It;
-			FixedCapacityQueue<std::tuple<It, It, Vector2, Vector2, int>> queue(
+			FixedCapacityQueue<std::tuple<It, It, Maths::TVector2<Scalar>, Maths::TVector2<Scalar>, int>> queue(
 				maxQueueLengthBFSKDTree(vertexCount));
 			queue.push(std::make_tuple(ii.begin(), ii.end(), boxMin, boxMax, 0));
 
             std::vector<int>::iterator first, last;
-			Vector2 newBoxMin, newBoxMax;
+			Maths::TVector2<Scalar> newBoxMin, newBoxMax;
 			int parent, mid;
 
-			const less_than_x cmpX(vertices);
-			const less_than_y cmpY(vertices);
+			const less_than_x<Scalar> cmpX(vertices);
+			const less_than_y<Scalar> cmpY(vertices);
 
 			while (!queue.empty())
 			{
@@ -3377,7 +3399,7 @@ namespace Riemann
 				{
 					portable_nth_element(first, midIt, last, cmpX);
 					mid = *midIt;
-					const float split = vertices[mid].x;
+					const Scalar split = vertices[mid].x;
 					newBoxMin.x = split;
 					newBoxMin.y = boxMin.y;
 					newBoxMax.x = split;
@@ -3387,7 +3409,7 @@ namespace Riemann
 				{
 					portable_nth_element(first, midIt, last, cmpY);
 					mid = *midIt;
-					const float split = vertices[mid].y;
+					const Scalar split = vertices[mid].y;
 					newBoxMin.x = boxMin.x;
 					newBoxMin.y = split;
 					newBoxMax.x = boxMax.x;
@@ -3465,18 +3487,25 @@ namespace Riemann
 		}
 
 		std::vector<int> m_dummyTris;
-		LocatorKDTree<> m_nearPtLocator;
+		LocatorKDTree<Scalar> m_nearPtLocator;
 		int m_nTargetVerts;
 		SuperGeometryType m_superGeomType;
 		VertexInsertionOrder m_vertexInsertionOrder;
 		IntersectingConstraintEdges m_intersectingEdgesStrategy;
-		float m_minDistToConstraintEdge;
+		Scalar m_minDistToConstraintEdge;
 		std::vector<int> m_vertTris;
 	};
 
-	bool ConstrainedDelaunay::Triangulate(const std::vector<Vector2>& points, std::vector<DelaunayEdge>& edges)
+	template<typename Scalar>
+	bool TConstrainedDelaunay<Scalar>::Triangulate(const std::vector<Maths::TVector2<Scalar>>& points, std::vector<DelaunayEdge>& edges)
 	{
-		ConstrainedTriangulation d;
+		Points.clear();
+		Triangles.clear();
+		if (points.size() < 3)
+		{
+			return false;
+		}
+		ConstrainedTriangulation<Scalar> d;
 		
 		d.insertVertices(points);
 		if (edges.size() > 0)
@@ -3502,14 +3531,16 @@ namespace Riemann
 		return Triangles.size() > 0;
 	}
 
-	int ConstrainedDelaunay::GetNumTriangles() const
+	template<typename Scalar>
+	int TConstrainedDelaunay<Scalar>::GetNumTriangles() const
 	{
 		return (int)Triangles.size();
 	}
 
-	void ConstrainedDelaunay::GetTriangle(int index, Vector2& A, Vector2& B, Vector2& C)
+	template<typename Scalar>
+	void TConstrainedDelaunay<Scalar>::GetTriangle(int index, Maths::TVector2<Scalar>& A, Maths::TVector2<Scalar>& B, Maths::TVector2<Scalar>& C)
 	{
-		if (index < (int)Triangles.size())
+		if (index >= 0 && index < (int)Triangles.size())
 		{
 			A = Points[Triangles[index].v1];
 			B = Points[Triangles[index].v2];
@@ -3517,4 +3548,9 @@ namespace Riemann
 		}
 	}
 
+
+	template class TDelaunay<float>;
+	template class TDelaunay<double>;
+	template class TConstrainedDelaunay<float>;
+	template class TConstrainedDelaunay<double>;
 }

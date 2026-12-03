@@ -91,8 +91,9 @@ public:
 				{
 					*Determinant = zero;
 				}
-				
-				if (heap_mem) delete []heap_mem;
+
+				if (heap_mem)
+				    delete[] heap_mem;
 				return false;
 			}
 
@@ -113,7 +114,8 @@ public:
 			colIndex[i0] = col;
 
 			T diagonal = matInvM(col, col);
-			if (Determinant) *Determinant *= diagonal;
+			if (Determinant)
+			    *Determinant *= diagonal;
 			T inv = one / diagonal;
 			matInvM(col, col) = one;
 			for (i2 = 0; i2 < nDim; ++i2)
@@ -159,8 +161,9 @@ public:
 		{
 			*Determinant = -*Determinant;
 		}
-		
-		if (heap_mem) delete []heap_mem;
+
+		if (heap_mem)
+		    delete[] heap_mem;
 
 		return true;
 	}

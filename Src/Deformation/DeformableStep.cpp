@@ -30,12 +30,17 @@ namespace Riemann
 	void DeformableStep::Validate(const std::vector<DeformableBody*>& Bodies)
 	{
 		std::unordered_set<DeformableBody*> Members;
-		for (auto* Body : Bodies)
-			if (!Body || !Members.insert(Body).second || Body->m_CoupledStepActive) throw std::invalid_argument("Invalid coupled deformable group");
-		for (auto* Body : Bodies)
+		for (Riemann::DeformableBody* Body : Bodies)
+		    if (!Body || !Members.insert(Body).second || Body->m_CoupledStepActive)
+			throw std::invalid_argument("Invalid coupled deformable group");
+		for (Riemann::DeformableBody* Body : Bodies)
 		{
-			for (auto* User : Body->m_AttachmentUsers) if (!Members.count(User)) throw std::invalid_argument("Coupled step requires every attached deformable");
-			for (const auto& Link : Body->m_Attachments) if (Link.Other && !Members.count(Link.Other)) throw std::invalid_argument("Coupled step requires every attached deformable");
+		    for (Riemann::DeformableBody *User : Body->m_AttachmentUsers)
+			if (!Members.count(User))
+			    throw std::invalid_argument("Coupled step requires every attached deformable");
+		    for (const Riemann::DeformableBody::Attachment &Link : Body->m_Attachments)
+			if (Link.Other && !Members.count(Link.Other))
+			    throw std::invalid_argument("Coupled step requires every attached deformable");
 		}
 	}
 	DeformableStep::DeformableStep(const std::vector<DeformableBody*>& Bodies, std::vector<RigidDeformableAttachment>& Attachments,
@@ -47,24 +52,46 @@ namespace Riemann
 		Validate(Bodies);
 		m_Collision.reset(new DeformableCollision(Bodies));
 		m_RigidCollision.reset(new DeformableRigidCollision(Bodies, Colliders, Filter));
-		auto Bind = [](DeformableBody* Body, const BarycentricPoint& Point, SurfaceContactParticle* Out)
+		struct BindCallable
 		{
-			for (int I = 0; I < Point.Count; ++I) Out[I] = { &Body->m_Particles[Point.Indices[I]].Position, Body->GetInverseMass(Point.Indices[I]) };
+
+			void operator()(DeformableBody *Body, const BarycentricPoint &Point, SurfaceContactParticle *Out) const
+			{
+			    for (int I = 0; I < Point.Count; ++I)
+				Out[I] = {&Body->m_Particles[Point.Indices[I]].Position, Body->GetInverseMass(Point.Indices[I])};
+			}
 		};
-		size_t SoftCount = 0; for (auto* Body : Bodies) SoftCount += Body->m_Attachments.size();
+		BindCallable Bind{};
+		size_t SoftCount = 0;
+		for (Riemann::DeformableBody *Body : Bodies)
+		    SoftCount += Body->m_Attachments.size();
 		m_SoftRows.reserve(SoftCount); m_RigidRows.reserve(Attachments.size());
-		for (auto* Body : Bodies) for (auto& Link : Body->m_Attachments)
-		{
+		for (Riemann::DeformableBody *Body : Bodies)
+		    for (Riemann::DeformableBody::Attachment &Link : Body->m_Attachments)
+		    {
+			if (Link.SlidingSurface)
+			{
+				Link.Skin.NormalLambda = Link.Skin.ShearLambda = 0.0f;
+				Link.Skin.Multiplier = Vector3::Zero();
+				m_SkinRows.push_back({Body, &Link});
+				continue;
+			}
 			SurfaceContactParticle A[BarycentricPoint::MaximumVertices], B[BarycentricPoint::MaximumVertices]; Bind(Body, Link.Point, A);
 			const double WorldWeight = 1; const double* Weights = &WorldWeight; int Count = 1;
-			if (Link.Other) { Bind(Link.Other, Link.OtherPoint, B); Weights = Link.OtherPoint.Weights.data(); Count = Link.OtherPoint.Count; }
-			else B[0] = { &Link.Target, 0 };
+			if (Link.Other)
+			{
+			    Bind(Link.Other, Link.OtherPoint, B);
+			    Weights = Link.OtherPoint.Weights.data();
+			    Count = Link.OtherPoint.Count;
+			}
+			else
+			    B[0] = { &Link.Target, 0 };
 			m_SoftRows.push_back({ &Link, BarycentricAttachmentConstraint(A, Link.Point.Weights.data(), Link.Point.Count, B, Weights, Count, Link.Compliance) });
 		}
-		for (auto& Link : Attachments)
+		for (Riemann::RigidDeformableAttachment& Link : Attachments)
 		{
 			SurfaceContactParticle A[BarycentricPoint::MaximumVertices]; Bind(Link.Soft, Link.Point, A);
-			auto* Dynamic = Link.Rigid->CastDynamic(); const bool Movable = Dynamic && !Dynamic->Freezing;
+			Riemann::RigidBodyDynamic* Dynamic = Link.Rigid->CastDynamic(); const bool Movable = Dynamic && !Dynamic->Freezing;
 			RigidConstraintBody Rigid{ &Link.Rigid->X, &Link.Rigid->Q, Movable ? Link.Rigid->InvMass : 0,
 				Movable ? Link.Rigid->InvInertia : Matrix3::Zero() };
 			m_RigidRows.push_back({ &Link, BarycentricAttachmentConstraint(A, Link.Point.Weights.data(), Link.Point.Count,
@@ -72,32 +99,45 @@ namespace Riemann
 		}
 		if (First)
 		{
-			for (auto* Body : Bodies) Body->m_CollisionStats = DeformableCollisionStats();
-			for (auto& Row : m_SoftRows) Row.Link->Force = Maths::TVector3<double>(0);
-			for (auto& Row : m_RigidRows) Row.Link->Force = Row.Link->Torque = Maths::TVector3<double>(0);
+		    for (Riemann::DeformableBody *Body : Bodies)
+			Body->m_CollisionStats = DeformableCollisionStats();
+		    for (Riemann::DeformableStep::SoftRow &Row : m_SoftRows)
+			Row.Link->Force = Maths::TVector3<double>(0);
+		    for (SkinRow& Row : m_SkinRows)
+		    {
+			Row.Link->Force = Maths::TVector3<double>(0);
+		    }
+		    for (Riemann::DeformableStep::RigidRow &Row : m_RigidRows)
+			Row.Link->Force = Row.Link->Torque = Maths::TVector3<double>(0);
 		}
 		try
 		{
-			for (auto* Body : Bodies) { Body->PrepareStep(Dt); Body->m_CoupledStepActive = true; }
+		    for (Riemann::DeformableBody *Body : Bodies)
+		    {
+			Body->PrepareStep(Dt);
+			Body->m_CoupledStepActive = true;
+		    }
 		}
 		catch (...)
 		{
 			// Construction failure does not invoke this stage's destructor. Release
 			// every earlier participant if a later material preparation fails.
-			for (auto* Body : Bodies)
+			for (Riemann::DeformableBody* Body : Bodies)
 			{
 				Body->m_CoupledStepActive = false;
-				if (Body->m_ProjectiveMaterials) Body->m_ProjectiveMaterials->Solver.End();
+				if (Body->m_ProjectiveMaterials)
+				    Body->m_ProjectiveMaterials->Solver.End();
 			}
 			throw;
 		}
 	}
 	DeformableStep::~DeformableStep()
 	{
-		for (auto* Body : m_Bodies)
+		for (Riemann::DeformableBody* Body : m_Bodies)
 		{
 			Body->m_CoupledStepActive = false;
-			if (Body->m_ProjectiveMaterials) Body->m_ProjectiveMaterials->Solver.End();
+			if (Body->m_ProjectiveMaterials)
+			    Body->m_ProjectiveMaterials->Solver.End();
 		}
 	}
 	void DeformableStep::Solve()
@@ -114,17 +154,38 @@ namespace Riemann
 	}
 	void DeformableStep::SolveConstraints()
 	{
-		for (auto* Body : m_Bodies) { Body->SolveMaterials(m_Dt); Body->SolveEdges(m_Dt); Body->SolveVolumes(m_Dt); Body->SolveGround(); }
-		for (auto& Row : m_SoftRows) Row.Constraint.Solve(m_Dt);
-		for (auto& Row : m_RigidRows) { Row.Constraint.Solve(m_Dt); Row.Link->Rigid->UpdateGeometries(); }
+	    for (Riemann::DeformableBody *Body : m_Bodies)
+	    {
+		Body->SolveMaterials(m_Dt);
+		Body->SolveEdges(m_Dt);
+		Body->SolveMuscleFibers(m_Dt);
+		Body->SolveVolumes(m_Dt);
+		Body->SolveGround();
+	    }
+	    for (Riemann::DeformableStep::SoftRow &Row : m_SoftRows)
+		Row.Constraint.Solve(m_Dt);
+	    for (SkinRow& Row : m_SkinRows)
+	    {
+		DeformableBody::Attachment& Link = *Row.Link;
+		Link.SlidingSurface->Project(Link.Skin, Row.Owner->m_Particles[Link.Point.Indices[0]], Link.Other->m_Particles, m_Dt);
+	    }
+	    for (Riemann::DeformableStep::RigidRow &Row : m_RigidRows)
+	    {
+		Row.Constraint.Solve(m_Dt);
+		Row.Link->Rigid->UpdateGeometries();
+	    }
 	}
 	void DeformableStep::CollectCollisionGeometries(std::vector<Geometry*>& Geometries)
 	{
-		for (auto* B : m_Bodies)
+		for (Riemann::DeformableBody* B : m_Bodies)
 		{
-			const auto& C = B->GetSettings().Collision;
-			if (!C.RigidCollision && !C.InterCollision) continue;
-			B->UpdateRenderGeometry(); auto* G = B->GetRenderGeometry(); if (!G) continue;
+			const Riemann::DeformableCollisionSettings& C = B->GetSettings().Collision;
+			if (!C.RigidCollision && !C.InterCollision)
+			    continue;
+			B->UpdateRenderGeometry();
+			Riemann::Geometry *G = B->GetRenderGeometry();
+			if (!G)
+			    continue;
 			G->SetFilterData(C.FilterData); G->SetContactOffsets(B->GetSettings().ParticleRadius + C.ContactTolerance, 0);
 			Geometries.push_back(G);
 		}
@@ -136,16 +197,24 @@ namespace Riemann
 	void DeformableStep::Finish()
 	{
 		const double Weight = (double)m_Dt / m_FrameDt;
-		for (auto& Row : m_SoftRows) Row.Link->Force += Row.Constraint.GetForce(m_Dt) * Weight;
-		for (auto& Row : m_RigidRows)
+		for (SkinRow& Row : m_SkinRows)
+		{
+			const Vector3 Reaction = Row.Link->Skin.Multiplier / (m_Dt * m_FrameDt);
+			Row.Link->Force += DeformationGradient::DVector(Reaction.x, Reaction.y, Reaction.z);
+		}
+		for (Riemann::DeformableStep::SoftRow &Row : m_SoftRows)
+		    Row.Link->Force += Row.Constraint.GetForce(m_Dt) * Weight;
+		for (Riemann::DeformableStep::RigidRow& Row : m_RigidRows)
 		{
 			Row.Link->Force += Row.Constraint.GetForce(m_Dt) * Weight;
 			Row.Link->Torque += Row.Constraint.GetRigidTorque(m_Dt) * Weight;
 		}
-		for (auto* Body : m_Bodies)
+		for (Riemann::DeformableBody* Body : m_Bodies)
 		{
 			Body->FinishStep(m_Dt);
-			if (m_Last) for (auto& P : Body->m_Particles) P.Force = Vector3::Zero();
+			if (m_Last)
+			    for (Riemann::DeformableParticle &P : Body->m_Particles)
+				P.Force = Vector3::Zero();
 			Body->UpdateRenderGeometry();
 		}
 	}

@@ -87,7 +87,7 @@ namespace Riemann
 
 	void RenderThread::ThreadMain()
 	{
-		auto fpsTime = std::chrono::steady_clock::now();
+		std::chrono::steady_clock::time_point fpsTime = std::chrono::steady_clock::now();
 		int frameCount = 0;
 
 		while (true)
@@ -106,7 +106,7 @@ namespace Riemann
 				m_Renderer->Render();
 				++frameCount;
 
-				const auto curr = std::chrono::steady_clock::now();
+				const std::chrono::steady_clock::time_point curr = std::chrono::steady_clock::now();
 				const std::chrono::duration<double> elapsed = curr - fpsTime;
 				if (elapsed.count() >= 1.0)
 				{

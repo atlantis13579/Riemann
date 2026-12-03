@@ -16,7 +16,7 @@ namespace Riemann
         {
             std::unique_ptr<MetalDevice> m_Device;
             SharedBuffer m_Particles, m_Grid, m_Heads, m_Next, m_Stress;
-            SharedProgram m_Clear, m_Prepare, m_ToGrid, m_ToParticles;
+            SharedProgram m_Clear, m_Prepare, m_OrderCells, m_ToGrid, m_ToParticles;
             std::vector<SnowParticle> m_Readback;
 
           public:
@@ -32,6 +32,7 @@ namespace Riemann
                             throw std::runtime_error("Snow compute support was not built");
                         m_Clear = m_Device->CreateProgram(SnowKernels, "SnowClear");
                         m_Prepare = m_Device->CreateProgram(SnowKernels, "SnowPrepare");
+                        m_OrderCells = m_Device->CreateProgram(SnowKernels, "SnowOrderCells");
                         m_ToGrid = m_Device->CreateProgram(SnowKernels, "SnowGrid");
                         m_ToParticles = m_Device->CreateProgram(SnowKernels, "SnowParticles");
                     }
@@ -58,7 +59,7 @@ namespace Riemann
                     P.Float(7, S.CellSize);
                     P.Float(11, Dt);
                     P.Integer(15, (int)S.Transfer);
-                    const auto &M = S.Material;
+                    const MPM::Material &M = S.Material;
                     P.Float(16, M.YoungModulus);
                     P.Float(17, M.PoissonRatio);
                     P.Float(18, M.SnowFraction);
@@ -84,10 +85,11 @@ namespace Riemann
                     const Bindings B{m_Particles, m_Grid, m_Heads, m_Next, m_Stress};
                     m_Device->Dispatch(m_Clear, B, P, Cells);
                     m_Device->Dispatch(m_Prepare, B, P, Count);
+                    m_Device->Dispatch(m_OrderCells, B, P, Cells);
                     m_Device->Dispatch(m_ToGrid, B, P, Cells);
                     m_Device->Dispatch(m_ToParticles, B, P, Count);
                     m_Device->Download({{m_Particles, m_Readback.data(), Count * sizeof(SnowParticle)}});
-                    for (const auto &Particle : m_Readback)
+                    for (const SnowParticle &Particle : m_Readback)
                         if (!std::isfinite(Particle.Position.x + Particle.Position.y + Particle.Position.z +
                                            Particle.Velocity.x + Particle.Velocity.y + Particle.Velocity.z +
                                            Particle.Elastic.Determinant() + Particle.PlasticVolume))

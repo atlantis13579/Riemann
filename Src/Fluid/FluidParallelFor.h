@@ -22,11 +22,13 @@ namespace Riemann
 			concurrency::parallel_for(0, (Count + BatchSize - 1) / BatchSize, [&](int Batch)
 			{
 				const int End = std::min(Count, (Batch + 1) * BatchSize);
-				for (int Index = Batch * BatchSize; Index < End; ++Index) Execute(Index);
+				for (int Index = Batch * BatchSize; Index < End; ++Index)
+				    Execute(Index);
 			});
 			return;
 		}
 #endif
-		for (int Index = 0; Index < Count; ++Index) Execute(Index);
+		for (int Index = 0; Index < Count; ++Index)
+		    Execute(Index);
 	}
 }

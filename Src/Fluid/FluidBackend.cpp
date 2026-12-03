@@ -121,21 +121,26 @@ namespace Riemann
 		LocalResult.Backend = Backend;
 		if (Count == 0)
 		{
-			if (Result) *Result = LocalResult;
-			return true;
+		    if (Result)
+			*Result = LocalResult;
+		    return true;
 		}
-		if (Velocity == nullptr || Delta == nullptr || Output == nullptr) return false;
+		if (Velocity == nullptr || Delta == nullptr || Output == nullptr)
+		    return false;
 		if (IsFluidBackendAvailable(Backend)
 			&& Execute(Backend, Velocity, Delta, Count, Output))
 		{
-			if (Result) *Result = LocalResult;
-			return true;
+		    if (Result)
+			*Result = LocalResult;
+		    return true;
 		}
-		if (!AllowFallback || Backend == FluidBackend::CPU) return false;
+		if (!AllowFallback || Backend == FluidBackend::CPU)
+		    return false;
 		ApplyCPU(Velocity, Delta, Count, Output);
 		LocalResult.Backend = FluidBackend::CPU;
 		LocalResult.UsedFallback = true;
-		if (Result) *Result = LocalResult;
+		if (Result)
+		    *Result = LocalResult;
 		return true;
 	}
 }

@@ -1,0 +1,30 @@
+{
+  "name": "Melting Bunny",
+  "physics": { "gravity": [0, -9.81, 0] },
+  "fieldSimulation": {
+    "type": "phaseChange",
+    "mesh": "../TestData/bunny.obj",
+    "dropHeight": 1.1
+  },
+  "camera": {
+    "center": [0, 0.97, 0],
+    "orbit": [-0.43, 0.23, 4.15],
+    "sidebarPadding": 200,
+    "fovY": 0.73,
+    "near": 0.04,
+    "far": 60,
+    "backgroundColor": [0.83, 0.90, 0.97, 1]
+  },
+  "light": {
+    "direction": [0.45, -0.80, -0.40],
+    "color": [1.0, 0.98, 0.93],
+    "ambient": 0.68,
+    "shadowsEnabled": true,
+    "shadowCenter": [0, 0.8, 0],
+    "shadowSize": 5,
+    "shadowDistance": 9
+  },
+  "objects": [
+    {"id": "floor", "type": "box", "body": "static", "position": [0, -0.10, 0], "halfExtent": [40, 0.10, 40], "color": [0.55, 0.60, 0.63, 1]}
+  ]
+}

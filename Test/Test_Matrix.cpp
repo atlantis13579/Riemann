@@ -532,15 +532,20 @@ void TestLCPSolverPerformance()
 	};
 	const int backendCount = (int)(sizeof(backends) / sizeof(backends[0]));
 
-	auto PairHash = [](int row, int column) -> uint32_t
+	struct PairHashCallable
 	{
-		uint32_t value = (uint32_t)(row + 1) * 0x9e3779b9u
-			^ (uint32_t)(column + 1) * 0x85ebca6bu;
-		value ^= value >> 16;
-		value *= 0x7feb352du;
-		value ^= value >> 15;
-		return value;
+
+		uint32_t operator()(int row, int column) const
+		{
+			uint32_t value = (uint32_t)(row + 1) * 0x9e3779b9u
+				^ (uint32_t)(column + 1) * 0x85ebca6bu;
+			value ^= value >> 16;
+			value *= 0x7feb352du;
+			value ^= value >> 15;
+			return value;
+		}
 	};
+	PairHashCallable PairHash{};
 
 	for (bool sparsePattern : sparsePatterns)
 	{
@@ -610,7 +615,7 @@ void TestLCPSolverPerformance()
 				double elapsedMilliseconds = 0.0;
 				do
 				{
-					const auto begin = std::chrono::steady_clock::now();
+					const std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
 					for (int repeat = 0; repeat < repeatCount; ++repeat)
 					{
 						std::fill(timing.Lambda.begin(), timing.Lambda.end(), 0.0f);

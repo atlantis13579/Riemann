@@ -707,7 +707,7 @@ namespace
 		return;
 	}
 
-	const auto current = std::chrono::steady_clock::now();
+	const std::chrono::steady_clock::time_point current = std::chrono::steady_clock::now();
 	double elapsed = std::chrono::duration<double>(current - lastTick_).count();
 	lastTick_ = current;
 	if (elapsed < 0.0)

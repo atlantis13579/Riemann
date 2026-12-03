@@ -45,38 +45,9 @@ endif()
 
 get_filename_component(RIEMANN_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
-if(WIN32)
-    set(RIEMANN_PLATFORM_NAME "Win64")
-elseif(APPLE)
-    set(RIEMANN_PLATFORM_NAME "Mac")
-elseif(UNIX)
-    set(RIEMANN_PLATFORM_NAME "Linux")
-else()
-    set(RIEMANN_PLATFORM_NAME "${CMAKE_SYSTEM_NAME}")
-endif()
-
-if(RIEMANN_CUDA_AVAILABLE)
-    set(RIEMANN_DEFAULT_OUTPUT_DIRECTORY "${RIEMANN_ROOT_DIR}/Binaries/${RIEMANN_PLATFORM_NAME}")
-else()
-    set(RIEMANN_DEFAULT_OUTPUT_DIRECTORY "${RIEMANN_ROOT_DIR}/Binaries/${RIEMANN_PLATFORM_NAME}-NoCUDA")
-endif()
-set(RIEMANN_OUTPUT_DIRECTORY "${RIEMANN_DEFAULT_OUTPUT_DIRECTORY}"
-    CACHE PATH "Build output directory")
-if(WIN32 AND NOT RIEMANN_CUDA_AVAILABLE
-    AND RIEMANN_OUTPUT_DIRECTORY STREQUAL "${RIEMANN_ROOT_DIR}/Binaries/Win64")
-    message(FATAL_ERROR "A no-CUDA build cannot use the default CUDA output directory. Set RIEMANN_OUTPUT_DIRECTORY to a separate path.")
-endif()
-
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${RIEMANN_OUTPUT_DIRECTORY}")
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${RIEMANN_OUTPUT_DIRECTORY}")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RIEMANN_OUTPUT_DIRECTORY}")
-
-foreach(OUTPUT_CONFIG Debug Release RelWithDebInfo MinSizeRel)
-    string(TOUPPER "${OUTPUT_CONFIG}" OUTPUT_CONFIG_UPPER)
-    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${OUTPUT_CONFIG_UPPER} "${RIEMANN_OUTPUT_DIRECTORY}/${OUTPUT_CONFIG}")
-    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_${OUTPUT_CONFIG_UPPER} "${RIEMANN_OUTPUT_DIRECTORY}/${OUTPUT_CONFIG}")
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${OUTPUT_CONFIG_UPPER} "${RIEMANN_OUTPUT_DIRECTORY}/${OUTPUT_CONFIG}")
-endforeach()
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${RIEMANN_ROOT_DIR}/Binaries/$<CONFIG>")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${RIEMANN_ROOT_DIR}/Binaries/$<CONFIG>")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RIEMANN_ROOT_DIR}/Binaries/$<CONFIG>")
 
 if(MSVC)
     add_compile_options("$<$<NOT:$<COMPILE_LANGUAGE:CUDA>>:/W3>")
@@ -94,6 +65,10 @@ file(GLOB_RECURSE RIEMANN_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/../Src/*.cc"
     "${CMAKE_SOURCE_DIR}/../Src/*.c"
 )
+if(MSVC)
+    # Debug instantiations of the world checkpoint records exceed the standard COFF section limit.
+    set_property(SOURCE "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/PhysicsWorld.cpp" APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+endif()
 # These methods are implemented in PhysicsWorld.cpp, as in the native projects.
 list(REMOVE_ITEM RIEMANN_SOURCES
     "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/AerodynamicsWorld.cpp")
@@ -111,11 +86,15 @@ if(RIEMANN_CUDA_AVAILABLE AND NOT RIEMANN_CUDA_TOOLKIT_ONLY)
         "${CMAKE_SOURCE_DIR}/../Src/Solver/PBDBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SnowBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SandBackendCUDA.cu"
+        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidSweepCUDA.cu"
+        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidBatchCUDA.cu"
     )
     # Keep contact projection arithmetic consistent with the scalar/SIMD paths.
     set_source_files_properties("${CMAKE_SOURCE_DIR}/../Src/Solver/PBDBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SnowBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SandBackendCUDA.cu"
+        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidSweepCUDA.cu"
+        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidBatchCUDA.cu"
         PROPERTIES COMPILE_OPTIONS "--fmad=false")
 endif()
 
@@ -123,6 +102,7 @@ file(GLOB_RECURSE RIEMANN_HEADERS CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/../Src/*.h"
     "${CMAKE_SOURCE_DIR}/../Src/*.hpp"
     "${CMAKE_SOURCE_DIR}/../Src/*.cuh"
+    "${CMAKE_SOURCE_DIR}/../Src/*.inl"
 )
 list(REMOVE_ITEM RIEMANN_HEADERS
     "${RIEMANN_ROBOTICS_DIR}/RoboticsTraining.h"
@@ -146,7 +126,9 @@ if(APPLE AND RIEMANN_ENABLE_METAL)
         "${RIEMANN_ROOT_DIR}/Src/Fluid/FluidBackendMetal.mm"
         "${RIEMANN_ROOT_DIR}/Src/Fluid/AerodynamicsMetal.mm"
         "${RIEMANN_ROOT_DIR}/Src/Continuum/SnowBackendMetal.mm"
-        "${RIEMANN_ROOT_DIR}/Src/Continuum/SandBackendMetal.mm")
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/SandBackendMetal.mm"
+        "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidSweepMetal.mm"
+        "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidBatchMetal.mm")
     target_sources(Riemann PRIVATE ${RIEMANN_METAL_SOURCES})
     set_source_files_properties(${RIEMANN_METAL_SOURCES} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     set_property(TARGET Riemann PROPERTY OBJCXX_STANDARD 14)
@@ -177,7 +159,7 @@ if(RIEMANN_CUDA_AVAILABLE)
         else()
             list(APPEND cuda_host_flags "-Xcompiler=-fPIC")
         endif()
-        foreach(cuda_path Solver/LCPSolverCUDA Fluid/FluidBackendCUDA Fluid/AerodynamicsBackendCUDA Solver/PBDBackendCUDA Continuum/SnowBackendCUDA Continuum/SandBackendCUDA)
+        foreach(cuda_path Solver/LCPSolverCUDA Fluid/FluidBackendCUDA Fluid/AerodynamicsBackendCUDA Solver/PBDBackendCUDA Continuum/SnowBackendCUDA Continuum/SandBackendCUDA RigidBodyDynamics/RigidSweepCUDA RigidBodyDynamics/RigidBatchCUDA)
             get_filename_component(cuda_name "${cuda_path}" NAME)
             set(cuda_object "${CMAKE_CURRENT_BINARY_DIR}/Cuda/$<CONFIG>/${cuda_name}${CMAKE_CXX_OUTPUT_EXTENSION}")
             add_custom_command(OUTPUT "${cuda_object}"
@@ -273,6 +255,7 @@ set(RIEMANN_VIEWER_CORE_SOURCES
     "${CMAKE_SOURCE_DIR}/../Viewer/MeshSimplificationPanel.cpp"
     "${CMAKE_SOURCE_DIR}/../Viewer/RenderThread.cpp"
     "${CMAKE_SOURCE_DIR}/../Viewer/SceneWorld.cpp"
+    "${CMAKE_SOURCE_DIR}/../Viewer/BunnyPressDemo.cpp"
     "${CMAKE_SOURCE_DIR}/../Viewer/Viewer.cpp"
 )
 
@@ -300,7 +283,7 @@ set(RIEMANN_TEST_GROUPS
     AerodynamicsInterface AerodynamicsBarotropic AerodynamicsSurfaceCoupling ConstraintGraph FrictionPatches JointDrives
     SupportStabilization TemporalSubsteps CCDContinuation JointReactions DistanceFieldMargins DistanceFieldCCD
     DistanceFieldSweeps DistanceFieldMesh DistanceFieldMeshSimulation DistanceFieldCollision RuntimeDistanceField ContactOffsets
-    CollisionFiltering MeshContacts ContactPersistence FluidOptimization AerodynamicsIncompressible AerodynamicsBackends
+    CollisionFiltering MeshContacts ContactPersistence RigidPrimitiveContacts FluidOptimization AerodynamicsIncompressible AerodynamicsBackends
     AerodynamicsMovingObstacles AerodynamicsBoundaryCoupling BackendAvailability PBDBackends VehicleDeformation XPBD PBDScene
     PBD VoxelMesh TerrainEditing GEMM StressIntegration Stress
     Deformation RopeRegression Constraints ConstraintRegression Rope Cloth

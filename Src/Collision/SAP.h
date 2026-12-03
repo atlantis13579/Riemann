@@ -43,7 +43,7 @@ namespace Riemann
 			std::map<OverlapKey, int> overlaps_count;
 
 			int axis_filter = 0;
-			for (auto k = 0; k < m_AxisList.size(); ++k)
+			for (int k = 0; k < m_AxisList.size(); ++k)
 			{
 				InitAxis(k, m_AxisList[k]);
 				std::sort(m_Axis[k].begin(), m_Axis[k].end(), Less);
@@ -52,7 +52,7 @@ namespace Riemann
 			}
 
 			overlaps->clear();
-			for (auto it : overlaps_count)
+			for (std::pair<const OverlapKey, int> it : overlaps_count)
 			{
 				if (it.second == axis_filter)
 				{

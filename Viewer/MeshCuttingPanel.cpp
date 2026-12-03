@@ -120,7 +120,7 @@ namespace Riemann
 
 		bool BuildIslandMesh(const DynamicMesh& source, const std::vector<int>& triangles, MeshCuttingPiece& piece)
 		{
-			auto& mesh = piece.Mesh;
+			Riemann::StaticMesh& mesh = piece.Mesh;
 			std::vector<int> remap(source.GetVertexCount(), -1);
 			bool closed = true;
 			for (int id : triangles)
@@ -128,17 +128,20 @@ namespace Riemann
 				const Index3 tri = source.GetTriangle(id);
 				for (int corner = 0; corner < 3; ++corner)
 				{
-					if (source.IsBoundaryEdge(source.GetTriEdges(id, corner))) closed = false;
-					const int vertex = tri[corner];
-					if (remap[vertex] >= 0) continue;
-					remap[vertex] = (int)mesh.GetVertexCount();
-					mesh.AddVertex(source.GetVertex(vertex));
+				    if (source.IsBoundaryEdge(source.GetTriEdges(id, corner)))
+					closed = false;
+				    const int vertex = tri[corner];
+				    if (remap[vertex] >= 0)
+					continue;
+				    remap[vertex] = (int)mesh.GetVertexCount();
+				    mesh.AddVertex(source.GetVertex(vertex));
 				}
 				mesh.AddTriangle(remap[tri.a], remap[tri.b], remap[tri.c]);
 			}
 			mesh.CalculateBoundingBox();
 			piece.Center = mesh.BoundingVolume.GetCenter();
-			for (uint32_t v = 0; v < mesh.NumVertices; ++v) mesh.Vertices[v] -= piece.Center;
+			for (uint32_t v = 0; v < mesh.NumVertices; ++v)
+			    mesh.Vertices[v] -= piece.Center;
 			mesh.CalculateBoundingBox();
 			mesh.CalculateWeightAverageNormals();
 			return closed;
@@ -185,7 +188,7 @@ namespace Riemann
 
 		void BuildSeparatedLayout(MeshCuttingResult& result, const MeshCuttingParams& params)
 		{
-			auto& pieces = result.Pieces;
+			std::vector<Riemann::MeshCuttingPiece>& pieces = result.Pieces;
 			const int count = (int)pieces.size();
 			const Vector3 right = params.ViewRight, up = params.ViewUp;
 			std::vector<float> widths(count), heights(count);
@@ -251,8 +254,9 @@ namespace Riemann
 			MeshSimplificationSource source;
 			if (!LoadMeshSimplificationSource(meshPath, &source))
 			{
-				if (status) *status = source.Status;
-				return false;
+			    if (status)
+				*status = source.Status;
+			    return false;
 			}
 			*mesh = std::move(source.Mesh);
 			RefreshStaticMeshPointers(mesh);
@@ -422,10 +426,11 @@ namespace Riemann
 		{
 			std::vector<std::vector<int>> islands;
 			dynamicPiece.Mesh.BuildIslands(islands);
-			for (const auto& triangles : islands)
+			for (const std::vector<int>& triangles : islands)
 			{
 				MeshCuttingPiece piece;
-				if (!BuildIslandMesh(dynamicPiece.Mesh, triangles, piece)) ++openPieces;
+				if (!BuildIslandMesh(dynamicPiece.Mesh, triangles, piece))
+				    ++openPieces;
 				if (parallelCut)
 				{
 					// Islands in the same slab travel together along its normal.
@@ -443,10 +448,12 @@ namespace Riemann
 			return false;
 		}
 
-		if (!parallelCut) BuildSeparatedLayout(*result, params);
+		if (!parallelCut)
+		    BuildSeparatedLayout(*result, params);
 		std::ostringstream status;
 		status << "Pieces: " << result->Pieces.size();
-		if (params.CapCutFaces && openPieces) status << " (" << openPieces << " open)";
+		if (params.CapCutFaces && openPieces)
+		    status << " (" << openPieces << " open)";
 		result->Status = status.str();
 		return true;
 	}

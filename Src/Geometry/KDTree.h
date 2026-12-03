@@ -105,22 +105,23 @@ namespace Riemann
 
 		int _Build(int* indices, int l, int r, int dim, float eps)
 		{
-			if (l >= r) return 0;
-			int mid = (l + r) >> 1;
-			std::nth_element(indices + l, indices + mid, indices + r, Vector3Cmp(dim, m_vb.data()));
-			int tIndex = m_offset;
-			++m_offset;
-			int midIndex = indices[mid];
-			m_nodes[tIndex].index = midIndex;
-			m_nodes[tIndex].dim = dim;
-			m_nodes[tIndex].maxBound = m_vb[midIndex] + eps;
-			m_nodes[tIndex].minBound = m_vb[midIndex] - eps;
-			m_nodes[tIndex].left = _Build(indices, l, mid, (dim + 1) % 3, eps);
-			if (m_nodes[tIndex].left)
-			{
-				m_nodes[tIndex].maxBound = ElementMax(m_nodes[m_nodes[tIndex].left].maxBound, m_nodes[tIndex].maxBound);
-				m_nodes[tIndex].minBound = ElementMin(m_nodes[m_nodes[tIndex].left].minBound, m_nodes[tIndex].minBound);
-			}
+		    if (l >= r)
+			return 0;
+		    int mid = (l + r) >> 1;
+		    std::nth_element(indices + l, indices + mid, indices + r, Vector3Cmp(dim, m_vb.data()));
+		    int tIndex = m_offset;
+		    ++m_offset;
+		    int midIndex = indices[mid];
+		    m_nodes[tIndex].index = midIndex;
+		    m_nodes[tIndex].dim = dim;
+		    m_nodes[tIndex].maxBound = m_vb[midIndex] + eps;
+		    m_nodes[tIndex].minBound = m_vb[midIndex] - eps;
+		    m_nodes[tIndex].left = _Build(indices, l, mid, (dim + 1) % 3, eps);
+		    if (m_nodes[tIndex].left)
+		    {
+			m_nodes[tIndex].maxBound = ElementMax(m_nodes[m_nodes[tIndex].left].maxBound, m_nodes[tIndex].maxBound);
+			m_nodes[tIndex].minBound = ElementMin(m_nodes[m_nodes[tIndex].left].minBound, m_nodes[tIndex].minBound);
+		    }
 			m_nodes[tIndex].right = _Build(indices, mid + 1, r, (dim + 1) % 3, eps);
 			if (m_nodes[tIndex].right)
 			{

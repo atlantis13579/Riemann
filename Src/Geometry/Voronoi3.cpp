@@ -142,8 +142,10 @@ namespace voro
 			while (*fmp != 0) {
 				if (*fmp == '%') {
 					fmp++;
-					if (*fmp == 'n') return true;
-					else if (*fmp == 0) return false;
+					if (*fmp == 'n')
+					    return true;
+					else if (*fmp == 0)
+					    return false;
 				}
 				fmp++;
 			}
@@ -170,19 +172,25 @@ namespace voro
 							k = (f >> 14 & 127) - 64;
 							if ((f & b2) == b2) {
 								compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i - 1, j, k);
-								if ((f & b1) == 0) compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i + 1, j, k);
+								if ((f & b1) == 0)
+								    compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i + 1, j, k);
 							}
-							else if ((f & b1) == b1) compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i + 1, j, k);
+							else if ((f & b1) == b1)
+							    compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i + 1, j, k);
 							if ((f & b4) == b4) {
 								compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j - 1, k);
-								if ((f & b3) == 0) compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j + 1, k);
+								if ((f & b3) == 0)
+								    compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j + 1, k);
 							}
-							else if ((f & b3) == b3) compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j + 1, k);
+							else if ((f & b3) == b3)
+							    compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j + 1, k);
 							if ((f & b6) == b6) {
 								compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j, k - 1);
-								if ((f & b5) == 0) compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j, k + 1);
+								if ((f & b5) == 0)
+								    compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j, k + 1);
 							}
-							else if ((f & b5) == b5) compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j, k + 1);
+							else if ((f & b5) == b5)
+							    compute_minimum(minr, xlo, xhi, ylo, yhi, zlo, zhi, i, j, k + 1);
 						}
 						q--;
 						while (q > 0) {
@@ -238,17 +246,43 @@ namespace voro
 		void compute_minimum(double& minr, double& xlo, double& xhi, double& ylo, double& yhi, double& zlo, double& zhi, int ti, int tj, int tk)
 		{
 			double radsq, temp;
-			if (ti > 0) { temp = boxx * ti - xhi; radsq = temp * temp; }
-			else if (ti < 0) { temp = xlo - boxx * (1 + ti); radsq = temp * temp; }
-			else radsq = 0;
+			if (ti > 0)
+			{
+			    temp = boxx * ti - xhi;
+			    radsq = temp * temp;
+			}
+			else if (ti < 0)
+			{
+			    temp = xlo - boxx * (1 + ti);
+			    radsq = temp * temp;
+			}
+			else
+			    radsq = 0;
 
-			if (tj > 0) { temp = boxy * tj - yhi; radsq += temp * temp; }
-			else if (tj < 0) { temp = ylo - boxy * (1 + tj); radsq += temp * temp; }
+			if (tj > 0)
+			{
+			    temp = boxy * tj - yhi;
+			    radsq += temp * temp;
+			}
+			else if (tj < 0)
+			{
+			    temp = ylo - boxy * (1 + tj);
+			    radsq += temp * temp;
+			}
 
-			if (tk > 0) { temp = boxz * tk - zhi; radsq += temp * temp; }
-			else if (tk < 0) { temp = zlo - boxz * (1 + tk); radsq += temp * temp; }
+			if (tk > 0)
+			{
+			    temp = boxz * tk - zhi;
+			    radsq += temp * temp;
+			}
+			else if (tk < 0)
+			{
+			    temp = zlo - boxz * (1 + tk);
+			    radsq += temp * temp;
+			}
 
-			if (radsq < minr) minr = radsq;
+			if (radsq < minr)
+			    minr = radsq;
 		}
 	};
 
@@ -409,76 +443,265 @@ namespace voro
 
 		virtual ~voronoicell_base()
 		{
-			for (int i = current_vertex_order - 1; i >= 0; i--) if (mem[i] > 0) delete[] mep[i];
-			delete[] marg;
-			delete[] ds2; delete[] ds;
-			delete[] mep; delete[] mec;
-			delete[] mem; delete[] pts;
-			delete[] nu; delete[] ed;
+		    for (int i = current_vertex_order - 1; i >= 0; i--)
+			if (mem[i] > 0)
+			    delete[] mep[i];
+		    delete[] marg;
+		    delete[] ds2;
+		    delete[] ds;
+		    delete[] mep;
+		    delete[] mec;
+		    delete[] mem;
+		    delete[] pts;
+		    delete[] nu;
+		    delete[] ed;
 		}
 
 		void init_base(double xmin, double xmax, double ymin, double ymax, double zmin, double zmax)
 		{
-			for (int i = 0; i < current_vertex_order; i++) mec[i] = 0; up = 0;
-			mec[3] = p = 8; xmin *= 2; xmax *= 2; ymin *= 2; ymax *= 2; zmin *= 2; zmax *= 2;
-			*pts = xmin; pts[1] = ymin; pts[2] = zmin;
-			pts[3] = xmax; pts[4] = ymin; pts[5] = zmin;
-			pts[6] = xmin; pts[7] = ymax; pts[8] = zmin;
-			pts[9] = xmax; pts[10] = ymax; pts[11] = zmin;
-			pts[12] = xmin; pts[13] = ymin; pts[14] = zmax;
-			pts[15] = xmax; pts[16] = ymin; pts[17] = zmax;
-			pts[18] = xmin; pts[19] = ymax; pts[20] = zmax;
-			pts[21] = xmax; pts[22] = ymax; pts[23] = zmax;
-			int* q = mep[3];
-			*q = 1; q[1] = 4; q[2] = 2; q[3] = 2; q[4] = 1; q[5] = 0; q[6] = 0;
-			q[7] = 3; q[8] = 5; q[9] = 0; q[10] = 2; q[11] = 1; q[12] = 0; q[13] = 1;
-			q[14] = 0; q[15] = 6; q[16] = 3; q[17] = 2; q[18] = 1; q[19] = 0; q[20] = 2;
-			q[21] = 2; q[22] = 7; q[23] = 1; q[24] = 2; q[25] = 1; q[26] = 0; q[27] = 3;
-			q[28] = 6; q[29] = 0; q[30] = 5; q[31] = 2; q[32] = 1; q[33] = 0; q[34] = 4;
-			q[35] = 4; q[36] = 1; q[37] = 7; q[38] = 2; q[39] = 1; q[40] = 0; q[41] = 5;
-			q[42] = 7; q[43] = 2; q[44] = 4; q[45] = 2; q[46] = 1; q[47] = 0; q[48] = 6;
-			q[49] = 5; q[50] = 3; q[51] = 6; q[52] = 2; q[53] = 1; q[54] = 0; q[55] = 7;
-			*ed = q; ed[1] = q + 7; ed[2] = q + 14; ed[3] = q + 21;
-			ed[4] = q + 28; ed[5] = q + 35; ed[6] = q + 42; ed[7] = q + 49;
-			*nu = nu[1] = nu[2] = nu[3] = nu[4] = nu[5] = nu[6] = nu[7] = 3;
+		    for (int i = 0; i < current_vertex_order; i++)
+			mec[i] = 0;
+		    up = 0;
+		    mec[3] = p = 8;
+		    xmin *= 2;
+		    xmax *= 2;
+		    ymin *= 2;
+		    ymax *= 2;
+		    zmin *= 2;
+		    zmax *= 2;
+		    *pts = xmin;
+		    pts[1] = ymin;
+		    pts[2] = zmin;
+		    pts[3] = xmax;
+		    pts[4] = ymin;
+		    pts[5] = zmin;
+		    pts[6] = xmin;
+		    pts[7] = ymax;
+		    pts[8] = zmin;
+		    pts[9] = xmax;
+		    pts[10] = ymax;
+		    pts[11] = zmin;
+		    pts[12] = xmin;
+		    pts[13] = ymin;
+		    pts[14] = zmax;
+		    pts[15] = xmax;
+		    pts[16] = ymin;
+		    pts[17] = zmax;
+		    pts[18] = xmin;
+		    pts[19] = ymax;
+		    pts[20] = zmax;
+		    pts[21] = xmax;
+		    pts[22] = ymax;
+		    pts[23] = zmax;
+		    int *q = mep[3];
+		    *q = 1;
+		    q[1] = 4;
+		    q[2] = 2;
+		    q[3] = 2;
+		    q[4] = 1;
+		    q[5] = 0;
+		    q[6] = 0;
+		    q[7] = 3;
+		    q[8] = 5;
+		    q[9] = 0;
+		    q[10] = 2;
+		    q[11] = 1;
+		    q[12] = 0;
+		    q[13] = 1;
+		    q[14] = 0;
+		    q[15] = 6;
+		    q[16] = 3;
+		    q[17] = 2;
+		    q[18] = 1;
+		    q[19] = 0;
+		    q[20] = 2;
+		    q[21] = 2;
+		    q[22] = 7;
+		    q[23] = 1;
+		    q[24] = 2;
+		    q[25] = 1;
+		    q[26] = 0;
+		    q[27] = 3;
+		    q[28] = 6;
+		    q[29] = 0;
+		    q[30] = 5;
+		    q[31] = 2;
+		    q[32] = 1;
+		    q[33] = 0;
+		    q[34] = 4;
+		    q[35] = 4;
+		    q[36] = 1;
+		    q[37] = 7;
+		    q[38] = 2;
+		    q[39] = 1;
+		    q[40] = 0;
+		    q[41] = 5;
+		    q[42] = 7;
+		    q[43] = 2;
+		    q[44] = 4;
+		    q[45] = 2;
+		    q[46] = 1;
+		    q[47] = 0;
+		    q[48] = 6;
+		    q[49] = 5;
+		    q[50] = 3;
+		    q[51] = 6;
+		    q[52] = 2;
+		    q[53] = 1;
+		    q[54] = 0;
+		    q[55] = 7;
+		    *ed = q;
+		    ed[1] = q + 7;
+		    ed[2] = q + 14;
+		    ed[3] = q + 21;
+		    ed[4] = q + 28;
+		    ed[5] = q + 35;
+		    ed[6] = q + 42;
+		    ed[7] = q + 49;
+		    *nu = nu[1] = nu[2] = nu[3] = nu[4] = nu[5] = nu[6] = nu[7] = 3;
 		}
 
 		void init_octahedron_base(double l)
 		{
-			for (int i = 0; i < current_vertex_order; i++) mec[i] = 0; up = 0;
-			mec[4] = p = 6; l *= 2;
-			*pts = -l; pts[1] = 0; pts[2] = 0;
-			pts[3] = l; pts[4] = 0; pts[5] = 0;
-			pts[6] = 0; pts[7] = -l; pts[8] = 0;
-			pts[9] = 0; pts[10] = l; pts[11] = 0;
-			pts[12] = 0; pts[13] = 0; pts[14] = -l;
-			pts[15] = 0; pts[16] = 0; pts[17] = l;
-			int* q = mep[4];
-			*q = 2; q[1] = 5; q[2] = 3; q[3] = 4; q[4] = 0; q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 0;
-			q[9] = 2; q[10] = 4; q[11] = 3; q[12] = 5; q[13] = 2; q[14] = 2; q[15] = 2; q[16] = 2; q[17] = 1;
-			q[18] = 0; q[19] = 4; q[20] = 1; q[21] = 5; q[22] = 0; q[23] = 3; q[24] = 0; q[25] = 1; q[26] = 2;
-			q[27] = 0; q[28] = 5; q[29] = 1; q[30] = 4; q[31] = 2; q[32] = 3; q[33] = 2; q[34] = 1; q[35] = 3;
-			q[36] = 0; q[37] = 3; q[38] = 1; q[39] = 2; q[40] = 3; q[41] = 3; q[42] = 1; q[43] = 1; q[44] = 4;
-			q[45] = 0; q[46] = 2; q[47] = 1; q[48] = 3; q[49] = 1; q[50] = 3; q[51] = 3; q[52] = 1; q[53] = 5;
-			*ed = q; ed[1] = q + 9; ed[2] = q + 18; ed[3] = q + 27; ed[4] = q + 36; ed[5] = q + 45;
-			*nu = nu[1] = nu[2] = nu[3] = nu[4] = nu[5] = 4;
+		    for (int i = 0; i < current_vertex_order; i++)
+			mec[i] = 0;
+		    up = 0;
+		    mec[4] = p = 6;
+		    l *= 2;
+		    *pts = -l;
+		    pts[1] = 0;
+		    pts[2] = 0;
+		    pts[3] = l;
+		    pts[4] = 0;
+		    pts[5] = 0;
+		    pts[6] = 0;
+		    pts[7] = -l;
+		    pts[8] = 0;
+		    pts[9] = 0;
+		    pts[10] = l;
+		    pts[11] = 0;
+		    pts[12] = 0;
+		    pts[13] = 0;
+		    pts[14] = -l;
+		    pts[15] = 0;
+		    pts[16] = 0;
+		    pts[17] = l;
+		    int *q = mep[4];
+		    *q = 2;
+		    q[1] = 5;
+		    q[2] = 3;
+		    q[3] = 4;
+		    q[4] = 0;
+		    q[5] = 0;
+		    q[6] = 0;
+		    q[7] = 0;
+		    q[8] = 0;
+		    q[9] = 2;
+		    q[10] = 4;
+		    q[11] = 3;
+		    q[12] = 5;
+		    q[13] = 2;
+		    q[14] = 2;
+		    q[15] = 2;
+		    q[16] = 2;
+		    q[17] = 1;
+		    q[18] = 0;
+		    q[19] = 4;
+		    q[20] = 1;
+		    q[21] = 5;
+		    q[22] = 0;
+		    q[23] = 3;
+		    q[24] = 0;
+		    q[25] = 1;
+		    q[26] = 2;
+		    q[27] = 0;
+		    q[28] = 5;
+		    q[29] = 1;
+		    q[30] = 4;
+		    q[31] = 2;
+		    q[32] = 3;
+		    q[33] = 2;
+		    q[34] = 1;
+		    q[35] = 3;
+		    q[36] = 0;
+		    q[37] = 3;
+		    q[38] = 1;
+		    q[39] = 2;
+		    q[40] = 3;
+		    q[41] = 3;
+		    q[42] = 1;
+		    q[43] = 1;
+		    q[44] = 4;
+		    q[45] = 0;
+		    q[46] = 2;
+		    q[47] = 1;
+		    q[48] = 3;
+		    q[49] = 1;
+		    q[50] = 3;
+		    q[51] = 3;
+		    q[52] = 1;
+		    q[53] = 5;
+		    *ed = q;
+		    ed[1] = q + 9;
+		    ed[2] = q + 18;
+		    ed[3] = q + 27;
+		    ed[4] = q + 36;
+		    ed[5] = q + 45;
+		    *nu = nu[1] = nu[2] = nu[3] = nu[4] = nu[5] = 4;
 		}
 
 		void init_tetrahedron_base(double x0, double y0, double z0, double x1, double y1, double z1, double x2, double y2, double z2, double x3, double y3, double z3)
 		{
-			for (int i = 0; i < current_vertex_order; i++) mec[i] = 0; up = 0;
-			mec[3] = p = 4;
-			*pts = x0 * 2; pts[1] = y0 * 2; pts[2] = z0 * 2;
-			pts[3] = x1 * 2; pts[4] = y1 * 2; pts[5] = z1 * 2;
-			pts[6] = x2 * 2; pts[7] = y2 * 2; pts[8] = z2 * 2;
-			pts[9] = x3 * 2; pts[10] = y3 * 2; pts[11] = z3 * 2;
-			int* q = mep[3];
-			*q = 1; q[1] = 3; q[2] = 2; q[3] = 0; q[4] = 0; q[5] = 0; q[6] = 0;
-			q[7] = 0; q[8] = 2; q[9] = 3; q[10] = 0; q[11] = 2; q[12] = 1; q[13] = 1;
-			q[14] = 0; q[15] = 3; q[16] = 1; q[17] = 2; q[18] = 2; q[19] = 1; q[20] = 2;
-			q[21] = 0; q[22] = 1; q[23] = 2; q[24] = 1; q[25] = 2; q[26] = 1; q[27] = 3;
-			*ed = q; ed[1] = q + 7; ed[2] = q + 14; ed[3] = q + 21;
-			*nu = nu[1] = nu[2] = nu[3] = 3;
+		    for (int i = 0; i < current_vertex_order; i++)
+			mec[i] = 0;
+		    up = 0;
+		    mec[3] = p = 4;
+		    *pts = x0 * 2;
+		    pts[1] = y0 * 2;
+		    pts[2] = z0 * 2;
+		    pts[3] = x1 * 2;
+		    pts[4] = y1 * 2;
+		    pts[5] = z1 * 2;
+		    pts[6] = x2 * 2;
+		    pts[7] = y2 * 2;
+		    pts[8] = z2 * 2;
+		    pts[9] = x3 * 2;
+		    pts[10] = y3 * 2;
+		    pts[11] = z3 * 2;
+		    int *q = mep[3];
+		    *q = 1;
+		    q[1] = 3;
+		    q[2] = 2;
+		    q[3] = 0;
+		    q[4] = 0;
+		    q[5] = 0;
+		    q[6] = 0;
+		    q[7] = 0;
+		    q[8] = 2;
+		    q[9] = 3;
+		    q[10] = 0;
+		    q[11] = 2;
+		    q[12] = 1;
+		    q[13] = 1;
+		    q[14] = 0;
+		    q[15] = 3;
+		    q[16] = 1;
+		    q[17] = 2;
+		    q[18] = 2;
+		    q[19] = 1;
+		    q[20] = 2;
+		    q[21] = 0;
+		    q[22] = 1;
+		    q[23] = 2;
+		    q[24] = 1;
+		    q[25] = 2;
+		    q[26] = 1;
+		    q[27] = 3;
+		    *ed = q;
+		    ed[1] = q + 7;
+		    ed[2] = q + 14;
+		    ed[3] = q + 21;
+		    *nu = nu[1] = nu[2] = nu[3] = 3;
 		}
 
 		void translate(double x, double y, double z)
@@ -533,7 +756,8 @@ namespace voro
 				s = *ptsp * (*ptsp); ptsp++;
 				s += *ptsp * (*ptsp); ptsp++;
 				s += *ptsp * (*ptsp); ptsp++;
-				if (s > r) r = s;
+				if (s > r)
+				    r = s;
 			}
 			return r;
 		}
@@ -542,7 +766,9 @@ namespace voro
 		{
 			int i, j, k;
 			double dis = 0, dx, dy, dz;
-			for (i = 0; i < p - 1; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 0; i < p - 1; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k > i) {
 					dx = pts[3 * k] - pts[3 * i];
@@ -550,7 +776,7 @@ namespace voro
 					dz = pts[3 * k + 2] - pts[3 * i + 2];
 					dis += sqrt(dx * dx + dy * dy + dz * dz);
 				}
-			}
+			    }
 			return 0.5 * dis;
 		}
 
@@ -559,7 +785,9 @@ namespace voro
 			double area = 0;
 			int i, j, k, l, m, n;
 			double ux, uy, uz, vx, vy, vz, wx, wy, wz;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					ed[i][j] = -1 - k;
@@ -581,7 +809,7 @@ namespace voro
 						m = ed[k][l]; ed[k][l] = -1 - m;
 					}
 				}
-			}
+			    }
 			reset_edges();
 			return 0.125 * area;
 		}
@@ -627,13 +855,16 @@ namespace voro
 				cy = cy * vol + 0.5 * pts[1];
 				cz = cz * vol + 0.5 * pts[2];
 			}
-			else cx = cy = cz = 0;
+			else
+				cx = cy = cz = 0;
 		}
 
 		int number_of_faces()
 		{
 			int i, j, k, l, m, s = 0;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					s++;
@@ -645,9 +876,8 @@ namespace voro
 						l = cycle_up(ed[k][nu[k] + l], m);
 						k = m;
 					} while (k != i);
-
 				}
-			}
+			    }
 			reset_edges();
 			return s;
 		}
@@ -656,7 +886,8 @@ namespace voro
 		void vertex_orders(std::vector<int>& v)
 		{
 			v.resize(p);
-			for (int i = 0; i < p; i++) v[i] = nu[i];
+			for (int i = 0; i < p; i++)
+			    v[i] = nu[i];
 		}
 
 		void vertices(std::vector<double>& v)
@@ -687,7 +918,9 @@ namespace voro
 			v.clear();
 			int i, j, k, l, m, n;
 			double ux, uy, uz, vx, vy, vz, wx, wy, wz;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					area = 0;
@@ -711,14 +944,16 @@ namespace voro
 					}
 					v.push_back(0.125 * area);
 				}
-			}
+			    }
 			reset_edges();
 		}
 		void face_orders(std::vector<int>& v)
 		{
 			int i, j, k, l, m, q;
 			v.clear();
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					q = 1;
@@ -733,7 +968,7 @@ namespace voro
 					} while (k != i);
 					v.push_back(q);;
 				}
-			}
+			    }
 			reset_edges();
 		}
 
@@ -741,7 +976,9 @@ namespace voro
 		{
 			int i, j, k, l, m, q;
 			v.clear();
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					q = 1;
@@ -754,10 +991,11 @@ namespace voro
 						l = cycle_up(ed[k][nu[k] + l], m);
 						k = m;
 					} while (k != i);
-					if ((unsigned int)q >= v.size()) v.resize(q + 1, 0);
+					if ((unsigned int)q >= v.size())
+					    v.resize(q + 1, 0);
 					v[q]++;
 				}
-			}
+			    }
 			reset_edges();
 		}
 
@@ -765,7 +1003,9 @@ namespace voro
 		{
 			int i, j, k, l, m, vp(0), vn;
 			v.clear();
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					v.push_back(0);
@@ -783,7 +1023,7 @@ namespace voro
 					v[vp] = vn - vp - 1;
 					vp = vn;
 				}
-			}
+			    }
 			reset_edges();
 		}
 
@@ -792,7 +1032,9 @@ namespace voro
 			v.clear();
 			int i, j, k, l, m;
 			double dx, dy, dz, perim;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					dx = pts[3 * k] - pts[3 * i];
@@ -813,7 +1055,7 @@ namespace voro
 					} while (k != i);
 					v.push_back(0.5 * perim);
 				}
-			}
+			    }
 			reset_edges();
 		}
 
@@ -821,10 +1063,13 @@ namespace voro
 		{
 			int i, j, k;
 			v.clear();
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
-				if (k >= 0) normals_search(v, i, j, k);
-			}
+				if (k >= 0)
+				    normals_search(v, i, j, k);
+			    }
 			reset_edges();
 		}
 
@@ -854,7 +1099,8 @@ namespace voro
 				do {
 					lp = ed[up][us];
 					lw = m_test(lp, l);
-					if (l < u) break;
+					if (l < u)
+					    break;
 					us++;
 				} while (us < nu[up]);
 
@@ -872,14 +1118,16 @@ namespace voro
 					for (us = 0; us < ls; us++) {
 						lp = ed[up][us];
 						lw = m_test(lp, l);
-						if (l < u) break;
+						if (l < u)
+						    break;
 					}
 					if (us == ls) {
 						us++;
 						while (us < nu[up]) {
 							lp = ed[up][us];
 							lw = m_test(lp, l);
-							if (l < u) break;
+							if (l < u)
+							    break;
 							us++;
 						}
 						if (us == nu[up]) {
@@ -897,7 +1145,8 @@ namespace voro
 						up = lp;
 						complicated_setup = true;
 					}
-					else complicated_setup = false;
+					else
+						complicated_setup = false;
 				}
 			}
 			else if (uw == -1) {
@@ -905,10 +1154,12 @@ namespace voro
 				do {
 					qp = ed[up][us];
 					qw = m_test(qp, q);
-					if (u < q) break;
+					if (u < q)
+					    break;
 					us++;
 				} while (us < nu[up]);
-				if (us == nu[up]) return true;
+				if (us == nu[up])
+				    return true;
 
 				while (qw == -1) {
 					qs = ed[up][nu[up] + us];
@@ -920,17 +1171,20 @@ namespace voro
 					for (us = 0; us < qs; us++) {
 						qp = ed[up][us];
 						qw = m_test(qp, q);
-						if (u < q) break;
+						if (u < q)
+						    break;
 					}
 					if (us == qs) {
 						us++;
 						while (us < nu[up]) {
 							qp = ed[up][us];
 							qw = m_test(qp, q);
-							if (u < q) break;
+							if (u < q)
+							    break;
 							us++;
 						}
-						if (us == nu[up]) return true;
+						if (us == nu[up])
+						    return true;
 					}
 				}
 				if (!failed) {
@@ -969,7 +1223,8 @@ namespace voro
 							lp = ed[qp][us];
 							if (lp < qp) {
 								lw = m_test(lp, l);
-								if (lw != 1) break;
+								if (lw != 1)
+								    break;
 							}
 						}
 						if (us < nu[qp]) {
@@ -993,7 +1248,8 @@ namespace voro
 							up = ed[qp][ls];
 							if (up < qp) {
 								uw = m_test(up, u);
-								if (uw != -1) break;
+								if (uw != -1)
+								    break;
 							}
 						}
 						if (ls < nu[qp]) {
@@ -1018,13 +1274,15 @@ namespace voro
 						break;
 					}
 				}
-				if (qp == p) return qw == -1 ? true : false;
+				if (qp == p)
+				    return qw == -1 ? true : false;
 			}
 
 			// We're about to add the first point of the new facet. In either
 			// routine, we have to add a point, so first check there's space for
 			// it.
-			if (p == current_vertices) add_memory_vertices(vc);
+			if (p == current_vertices)
+			    add_memory_vertices(vc);
 
 			if (complicated_setup) {
 
@@ -1033,7 +1291,8 @@ namespace voro
 				// to find a vertex that has edges which are all inside or on
 				// the plane. If the vertex has neighbors that are also on the
 				// plane, we should check those too.
-				if (!search_for_outside_edge(vc, up)) return false;
+				if (!search_for_outside_edge(vc, up))
+				    return false;
 
 				// The search algorithm found a point which is on the cutting
 				// plane. We leave that point in place, and create a new one at
@@ -1061,7 +1320,8 @@ namespace voro
 						// then all of the vertices are inside
 						// or on the plane, so the cell is completely
 						// deleted
-						if (i == nu[up]) return false;
+						if (i == nu[up])
+						    return false;
 						lp = ed[up][i];
 						lw = m_test(lp, l);
 					} while (lw != -1);
@@ -1073,7 +1333,8 @@ namespace voro
 					while (j < nu[up]) {
 						lp = ed[up][j];
 						lw = m_test(lp, l);
-						if (lw != -1) break;
+						if (lw != -1)
+						    break;
 						j++;
 					}
 
@@ -1088,13 +1349,16 @@ namespace voro
 						nu[p] = nu[up];
 						double_edge = true;
 					}
-					else nu[p] = j - i + 2;
+					else
+						nu[p] = j - i + 2;
 					k = 1;
 
 					// Add memory for the new vertex if needed, and
 					// initialize
-					while (nu[p] >= current_vertex_order) add_memory_vorder(vc);
-					if (mec[nu[p]] == mem[nu[p]]) add_memory(vc, nu[p], stackp2);
+					while (nu[p] >= current_vertex_order)
+					    add_memory_vorder(vc);
+					if (mec[nu[p]] == mem[nu[p]])
+					    add_memory(vc, nu[p], stackp2);
 					vc.n_set_pointer(p, nu[p]);
 					ed[p] = mep[nu[p]] + ((nu[p] << 1) + 1) * mec[nu[p]]++;
 					ed[p][nu[p] << 1] = p;
@@ -1130,7 +1394,8 @@ namespace voro
 						// If i reaches zero, then we have a point in
 						// the plane all of whose edges are outside
 						// the cutting space, so we just exit
-						if (i == 0) return true;
+						if (i == 0)
+						    return true;
 						lp = ed[up][i];
 						lw = m_test(lp, l);
 					}
@@ -1163,8 +1428,10 @@ namespace voro
 					// Add memory to store the vertex if it doesn't exist
 					// already
 					k = 1;
-					while (nu[p] >= current_vertex_order) add_memory_vorder(vc);
-					if (mec[nu[p]] == mem[nu[p]]) add_memory(vc, nu[p], stackp2);
+					while (nu[p] >= current_vertex_order)
+					    add_memory_vorder(vc);
+					if (mec[nu[p]] == mem[nu[p]])
+					    add_memory(vc, nu[p], stackp2);
 
 					// Copy the edges of the original vertex into the new
 					// one. Delete the edges of the original vertex, and
@@ -1202,10 +1469,12 @@ namespace voro
 					vc.n_copy(p, k, up, qs);
 					vc.n_set(p, 0, p_id);
 				}
-				else vc.n_copy(p, 0, up, qs);
+				else
+					vc.n_copy(p, 0, up, qs);
 
 				// Add this point to the auxiliary delete stack
-				if (stackp2 == stacke2) add_memory_ds2(stackp2);
+				if (stackp2 == stacke2)
+				    add_memory_ds2(stackp2);
 				*(stackp2++) = up;
 
 				// Look at the edges on either side of the group that was
@@ -1226,7 +1495,8 @@ namespace voro
 				// points lp and up. Create a new vertex between them which
 				// lies on the cutting plane. Since u and l differ by at least
 				// the tolerance, this division should never screw up.
-				if (stackp == stacke) add_memory_ds(stackp);
+				if (stackp == stacke)
+				    add_memory_ds(stackp);
 				*(stackp++) = up;
 				r = u / (u - l); l = 1 - r;
 				pts[3 * p] = pts[3 * lp] * r + pts[3 * up] * l;
@@ -1236,7 +1506,8 @@ namespace voro
 				// This point will always have three edges. Connect one of them
 				// to lp.
 				nu[p] = 3;
-				if (mec[3] == mem[3]) add_memory(vc, 3, stackp2);
+				if (mec[3] == mem[3])
+				    add_memory(vc, 3, stackp2);
 				vc.n_set_pointer(p, 3);
 				vc.n_set(p, 0, p_id);
 				vc.n_copy(p, 1, up, us);
@@ -1273,7 +1544,8 @@ namespace voro
 					qs = cycle_up(ed[qp][nu[qp] + qs], lp);
 					qp = lp;
 					q = l;
-					if (stackp == stacke) add_memory_ds(stackp);
+					if (stackp == stacke)
+					    add_memory_ds(stackp);
 					*(stackp++) = qp;
 
 				}
@@ -1284,13 +1556,15 @@ namespace voro
 					// at the point of intersection. Connect it to the
 					// point we just tested. Also connect it to the previous
 					// new point in the facet we're constructing.
-					if (p == current_vertices) add_memory_vertices(vc);
+					if (p == current_vertices)
+					    add_memory_vertices(vc);
 					r = q / (q - l); l = 1 - r;
 					pts[3 * p] = pts[3 * lp] * r + pts[3 * qp] * l;
 					pts[3 * p + 1] = pts[3 * lp + 1] * r + pts[3 * qp + 1] * l;
 					pts[3 * p + 2] = pts[3 * lp + 2] * r + pts[3 * qp + 2] * l;
 					nu[p] = 3;
-					if (mec[3] == mem[3]) add_memory(vc, 3, stackp2);
+					if (mec[3] == mem[3])
+					    add_memory(vc, 3, stackp2);
 					ls = ed[qp][qs + nu[qp]];
 					vc.n_set_pointer(p, 3);
 					vc.n_set(p, 0, p_id);
@@ -1317,7 +1591,8 @@ namespace voro
 					// We're going to introduce a new point right here, but
 					// first we need to figure out the number of edges it
 					// has.
-					if (p == current_vertices) add_memory_vertices(vc);
+					if (p == current_vertices)
+					    add_memory_vertices(vc);
 
 					// If the previous vertex detected a double edge, our
 					// new vertex will have one less edge.
@@ -1348,7 +1623,8 @@ namespace voro
 						// new facet, then we never worry about the
 						// duplicate edge calculation.
 						new_double_edge = false;
-						if (j > 0) k += nu[j];
+						if (j > 0)
+						    k += nu[j];
 					}
 					else {
 						if (j > 0) {
@@ -1376,7 +1652,8 @@ namespace voro
 										new_double_edge = true;
 										k -= 1;
 									}
-									else new_double_edge = false;
+									else
+										new_double_edge = false;
 								}
 								else {
 
@@ -1390,10 +1667,12 @@ namespace voro
 										new_double_edge = true;
 										k -= 1;
 									}
-									else new_double_edge = false;
+									else
+										new_double_edge = false;
 								}
 							}
-							else new_double_edge = false;
+							else
+								new_double_edge = false;
 						}
 						else {
 
@@ -1412,17 +1691,21 @@ namespace voro
 									new_double_edge = true;
 									k -= 1;
 								}
-								else new_double_edge = false;
+								else
+									new_double_edge = false;
 							}
-							else new_double_edge = false;
+							else
+								new_double_edge = false;
 						}
 					}
 
 					// k now holds the number of edges of the new vertex
 					// we are forming. Add memory for it if it doesn't exist
 					// already.
-					while (k >= current_vertex_order) add_memory_vorder(vc);
-					if (mec[k] == mem[k]) add_memory(vc, k, stackp2);
+					while (k >= current_vertex_order)
+					    add_memory_vorder(vc);
+					if (mec[k] == mem[k])
+					    add_memory(vc, k, stackp2);
 
 					// Now create a new vertex with order k, or augment
 					// the existing one
@@ -1450,15 +1733,17 @@ namespace voro
 							// structure
 							edd = mep[nu[j]] + ((nu[j] << 1) + 1) * --mec[nu[j]];
 							if (edd != ed[j]) {
-								for (lw = 0; lw <= (nu[j] << 1); lw++) ed[j][lw] = edd[lw];
-								vc.n_set_aux2_copy(j, nu[j]);
-								vc.n_copy_pointer(edd[nu[j] << 1], j);
-								ed[edd[nu[j] << 1]] = ed[j];
+							    for (lw = 0; lw <= (nu[j] << 1); lw++)
+								ed[j][lw] = edd[lw];
+							    vc.n_set_aux2_copy(j, nu[j]);
+							    vc.n_copy_pointer(edd[nu[j] << 1], j);
+							    ed[edd[nu[j] << 1]] = ed[j];
 							}
 							vc.n_set_to_aux1(j);
 							ed[j] = edp;
 						}
-						else i = nu[j];
+						else
+							i = nu[j];
 					}
 					else {
 
@@ -1466,7 +1751,8 @@ namespace voro
 						vc.n_set_pointer(p, k);
 						ed[p] = mep[k] + ((k << 1) + 1) * mec[k]++;
 						ed[p][k << 1] = p;
-						if (stackp2 == stacke2) add_memory_ds2(stackp2);
+						if (stackp2 == stacke2)
+						    add_memory_ds2(stackp2);
 						*(stackp2++) = qp;
 						pts[3 * p] = pts[3 * qp];
 						pts[3 * p + 1] = pts[3 * qp + 1];
@@ -1528,7 +1814,8 @@ namespace voro
 					ed[j][nu[j]] = -1;
 					dsp++;
 				}
-				else *dsp = *(--stackp);
+				else
+					*dsp = *(--stackp);
 			}
 
 			// Add the points in the auxiliary delete stack,
@@ -1538,7 +1825,8 @@ namespace voro
 				ed[j][nu[j] << 1] = j;
 				if (ed[j][nu[j]] != -1) {
 					ed[j][nu[j]] = -1;
-					if (stackp == stacke) add_memory_ds(stackp);
+					if (stackp == stacke)
+					    add_memory_ds(stackp);
 					*(stackp++) = j;
 				}
 			}
@@ -1567,7 +1855,8 @@ namespace voro
 				while (ed[p][nu[p]] == -1) {
 					j = nu[p];
 					edp = ed[p]; edd = (mep[j] + ((j << 1) + 1) * --mec[j]);
-					while (edp < ed[p] + (size_t(j) << 1) + 1) *(edp++) = *(edd++);
+					while (edp < ed[p] + (size_t(j) << 1) + 1)
+					    *(edp++) = *(edd++);
 					vc.n_set_aux2_copy(p, j);
 					vc.n_copy_pointer(ed[p][(j << 1)], p);
 					ed[ed[p][(j << 1)]] = ed[p];
@@ -1584,7 +1873,8 @@ namespace voro
 					// Memory management
 					j = nu[up];
 					edp = ed[up]; edd = (mep[j] + ((j << 1) + 1) * --mec[j]);
-					while (edp < ed[up] + (size_t(j) << 1) + 1) *(edp++) = *(edd++);
+					while (edp < ed[up] + (size_t(j) << 1) + 1)
+					    *(edp++) = *(edd++);
 					vc.n_set_aux2_copy(up, j);
 					vc.n_copy_pointer(ed[up][j << 1], up);
 					vc.n_copy_pointer(up, p);
@@ -1593,10 +1883,12 @@ namespace voro
 					// Edge management
 					ed[up] = ed[p];
 					nu[up] = nu[p];
-					for (i = 0; i < nu[up]; i++) ed[ed[up][i]][ed[up][nu[up] + i]] = up;
+					for (i = 0; i < nu[up]; i++)
+					    ed[ed[up][i]][ed[up][nu[up] + i]] = up;
 					ed[up][nu[up] << 1] = up;
 				}
-				else up = p++;
+				else
+					up = p++;
 			}
 
 			// Check for any vertices of zero order
@@ -1613,7 +1905,8 @@ namespace voro
 		bool plane_intersects(double x, double y, double z, double rsq)
 		{
 			double g = x * pts[3 * up] + y * pts[3 * up + 1] + z * pts[3 * up + 2];
-			if (g < rsq) return plane_intersects_track(x, y, z, rsq, g);
+			if (g < rsq)
+			    return plane_intersects_track(x, y, z, rsq, g);
 			return true;
 		}
 
@@ -1627,8 +1920,10 @@ namespace voro
 				while (ca < cc) {
 					m = x * pts[3 * mp] + y * pts[3 * mp + 1] + z * pts[3 * mp + 2];
 					if (m > g) {
-						if (m > rsq) return true;
-						g = m; up = mp;
+					    if (m > rsq)
+						return true;
+					    g = m;
+					    up = mp;
 					}
 					ca += mp++;
 				}
@@ -1640,7 +1935,9 @@ namespace voro
 		void construct_relations()
 		{
 			int i, j, k, l;
-			for (i = 0; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 0; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				l = 0;
 				while (ed[k][l] != i) {
@@ -1651,21 +1948,26 @@ namespace voro
 					}
 				}
 				ed[i][nu[i] + j] = l;
-			}
+			    }
 		}
 
 		void check_relations()
 		{
 			int i, j;
-			for (i = 0; i < p; i++) for (j = 0; j < nu[i]; j++) if (ed[ed[i][j]][ed[i][nu[i] + j]] != i)
-				printf("Relational error at point %d, edge %d.\n", i, j);
+			for (i = 0; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+				if (ed[ed[i][j]][ed[i][nu[i] + j]] != i)
+				    printf("Relational error at point %d, edge %d.\n", i, j);
 		}
 
 		void check_duplicates()
 		{
 			int i, j, k;
-			for (i = 0; i < p; i++) for (j = 1; j < nu[i]; j++) for (k = 0; k < j; k++) if (ed[i][j] == ed[i][k])
-				printf("Duplicate edges: (%d,%d) and (%d,%d) [%d]\n", i, j, i, k, ed[i][j]);
+			for (i = 0; i < p; i++)
+			    for (j = 1; j < nu[i]; j++)
+				for (k = 0; k < j; k++)
+				    if (ed[i][j] == ed[i][k])
+					printf("Duplicate edges: (%d,%d) and (%d,%d) [%d]\n", i, j, i, k, ed[i][j]);
 		}
 
 		void print_edges();
@@ -1712,22 +2014,28 @@ namespace voro
 		inline void reset_edges()
 		{
 			int i, j;
-			for (i = 0; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 0; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				if (ed[i][j] >= 0)
 				{
 					assert(false);
 					// voro_fatal_error("Edge reset routine found a previously untested edge", VOROPP_INTERNAL_ERROR);
 				}
 				ed[i][j] = -1 - ed[i][j];
-			}
+			    }
 		}
 
 		template<class vc_class>
 		void check_memory_for_copy(vc_class& vc, voronoicell_base* vb)
 		{
-			while (current_vertex_order < vb->current_vertex_order) add_memory_vorder(vc);
-			for (int i = 0; i < current_vertex_order; i++) while (mem[i] < vb->mec[i]) add_memory(vc, i, ds2);
-			while (current_vertices < vb->p) add_memory_vertices(vc);
+		    while (current_vertex_order < vb->current_vertex_order)
+			add_memory_vorder(vc);
+		    for (int i = 0; i < current_vertex_order; i++)
+			while (mem[i] < vb->mec[i])
+			    add_memory(vc, i, ds2);
+		    while (current_vertices < vb->p)
+			add_memory_vertices(vc);
 		}
 
 		void copy(voronoicell_base* vb)
@@ -1736,11 +2044,15 @@ namespace voro
 			p = vb->p; up = 0;
 			for (i = 0; i < current_vertex_order; i++) {
 				mec[i] = vb->mec[i];
-				for (j = 0; j < mec[i] * (2 * i + 1); j++) mep[i][j] = vb->mep[i][j];
-				for (j = 0; j < mec[i] * (2 * i + 1); j += 2 * i + 1) ed[mep[i][j + 2 * i]] = mep[i] + j;
+				for (j = 0; j < mec[i] * (2 * i + 1); j++)
+				    mep[i][j] = vb->mep[i][j];
+				for (j = 0; j < mec[i] * (2 * i + 1); j += 2 * i + 1)
+				    ed[mep[i][j + 2 * i]] = mep[i] + j;
 			}
-			for (i = 0; i < p; i++) nu[i] = vb->nu[i];
-			for (i = 0; i < 3 * p; i++) pts[i] = vb->pts[i];
+			for (i = 0; i < p; i++)
+			    nu[i] = vb->nu[i];
+			for (i = 0; i < 3 * p; i++)
+			    pts[i] = vb->pts[i];
 		}
 	private:
 		/* This is the delete stack, used to store the vertices which
@@ -1818,8 +2130,10 @@ namespace voro
 						fputs("Relocated dangling pointer", stderr);
 #endif
 					}
-					for (k = 0; k < s; k++, j++) l[j] = mep[i][j];
-					for (k = 0; k < i; k++, m++) vc.n_copy_to_aux1(i, m);
+					for (k = 0; k < s; k++, j++)
+					    l[j] = mep[i][j];
+					for (k = 0; k < i; k++, m++)
+					    vc.n_copy_to_aux1(i, m);
 				}
 				delete[] mep[i];
 				mep[i] = l;
@@ -1841,14 +2155,17 @@ namespace voro
 #endif
 			double* ppts;
 			pp = new int* [i];
-			for (j = 0; j < current_vertices; j++) pp[j] = ed[j];
+			for (j = 0; j < current_vertices; j++)
+			    pp[j] = ed[j];
 			delete[] ed; ed = pp;
 			vc.n_add_memory_vertices(i);
 			pnu = new int[i];
-			for (j = 0; j < current_vertices; j++) pnu[j] = nu[j];
+			for (j = 0; j < current_vertices; j++)
+			    pnu[j] = nu[j];
 			delete[] nu; nu = pnu;
 			ppts = new double[3 * i];
-			for (j = 0; j < 3 * current_vertices; j++) ppts[j] = pts[j];
+			for (j = 0; j < 3 * current_vertices; j++)
+			    ppts[j] = pts[j];
 			delete[] pts; pts = ppts;
 			current_vertices = i;
 		}
@@ -1866,13 +2183,20 @@ namespace voro
 			fprintf(stderr, "Vertex order memory scaled up to %d\n", i);
 #endif
 			p1 = new int[i];
-			for (j = 0; j < current_vertex_order; j++) p1[j] = mem[j]; while (j < i) p1[j++] = 0;
+			for (j = 0; j < current_vertex_order; j++)
+			    p1[j] = mem[j];
+			while (j < i)
+			    p1[j++] = 0;
 			delete[] mem; mem = p1;
 			p2 = new int* [i];
-			for (j = 0; j < current_vertex_order; j++) p2[j] = mep[j];
+			for (j = 0; j < current_vertex_order; j++)
+			    p2[j] = mep[j];
 			delete[] mep; mep = p2;
 			p1 = new int[i];
-			for (j = 0; j < current_vertex_order; j++) p1[j] = mec[j]; while (j < i) p1[j++] = 0;
+			for (j = 0; j < current_vertex_order; j++)
+			    p1[j] = mec[j];
+			while (j < i)
+			    p1[j++] = 0;
 			delete[] mec; mec = p1;
 			vc.n_add_memory_vorder(i);
 			current_vertex_order = i;
@@ -1890,7 +2214,8 @@ namespace voro
 			fprintf(stderr, "Delete stack 1 memory scaled up to %d\n", current_delete_size);
 #endif
 			int* dsn = new int[current_delete_size], * dsnp = dsn, * dsp = ds;
-			while (dsp < stackp) *(dsnp++) = *(dsp++);
+			while (dsp < stackp)
+			    *(dsnp++) = *(dsp++);
 			delete[] ds; ds = dsn; stackp = dsnp;
 			stacke = ds + current_delete_size;
 		}
@@ -1906,7 +2231,8 @@ namespace voro
 			fprintf(stderr, "Delete stack 2 memory scaled up to %d\n", current_delete2_size);
 #endif
 			int* dsn = new int[current_delete2_size], * dsnp = dsn, * dsp = ds2;
-			while (dsp < stackp2) *(dsnp++) = *(dsp++);
+			while (dsp < stackp2)
+			    *(dsnp++) = *(dsp++);
 			delete[] ds2; ds2 = dsn; stackp2 = dsnp;
 			stacke2 = ds2 + current_delete2_size;
 		}
@@ -1920,19 +2246,23 @@ namespace voro
 				i = --mec[1];
 				j = mep[1][3 * i]; k = mep[1][3 * i + 1];
 				i = mep[1][3 * i + 2];
-				if (!delete_connection(vc, j, k, false)) return false;
+				if (!delete_connection(vc, j, k, false))
+				    return false;
 				--p;
-				if (up == i) up = 0;
+				if (up == i)
+				    up = 0;
 				if (p != i) {
-					if (up == p) up = i;
-					pts[3 * i] = pts[3 * p];
-					pts[3 * i + 1] = pts[3 * p + 1];
-					pts[3 * i + 2] = pts[3 * p + 2];
-					for (k = 0; k < nu[p]; k++) ed[ed[p][k]][ed[p][nu[p] + k]] = i;
-					vc.n_copy_pointer(i, p);
-					ed[i] = ed[p];
-					nu[i] = nu[p];
-					ed[i][nu[i] << 1] = i;
+				    if (up == p)
+					up = i;
+				    pts[3 * i] = pts[3 * p];
+				    pts[3 * i + 1] = pts[3 * p + 1];
+				    pts[3 * i + 2] = pts[3 * p + 2];
+				    for (k = 0; k < nu[p]; k++)
+					ed[ed[p][k]][ed[p][nu[p] + k]] = i;
+				    vc.n_copy_pointer(i, p);
+				    ed[i] = ed[p];
+				    nu[i] = nu[p];
+				    ed[i][nu[i] << 1] = i;
 				}
 			}
 			return true;
@@ -1941,55 +2271,72 @@ namespace voro
 		template<class vc_class>
 		inline bool collapse_order2(vc_class& vc)
 		{
-			if (!collapse_order1(vc)) return false;
-			int a, b, i, j, k, l;
-			while (mec[2] > 0) {
+		    if (!collapse_order1(vc))
+			return false;
+		    int a, b, i, j, k, l;
+		    while (mec[2] > 0)
+		    {
 
-				// Pick a order 2 vertex and read in its edges
-				i = --mec[2];
-				j = mep[2][5 * i]; k = mep[2][5 * i + 1];
-				if (j == k) {
-					return false;
-				}
-
-				// Scan the edges of j to see if joins k
-				for (l = 0; l < nu[j]; l++) {
-					if (ed[j][l] == k) break;
-				}
-
-				// If j doesn't already join k, join them together.
-				// Otherwise delete the connection to the current
-				// vertex from j and k.
-				a = mep[2][5 * i + 2]; b = mep[2][5 * i + 3]; i = mep[2][5 * i + 4];
-				if (l == nu[j]) {
-					ed[j][a] = k;
-					ed[k][b] = j;
-					ed[j][nu[j] + a] = b;
-					ed[k][nu[k] + b] = a;
-				}
-				else {
-					if (!delete_connection(vc, j, a, false)) return false;
-					if (!delete_connection(vc, k, b, true)) return false;
-				}
-
-				// Compact the memory
-				--p;
-				if (up == i) up = 0;
-				if (p != i) {
-					if (up == p) up = i;
-					pts[3 * i] = pts[3 * p];
-					pts[3 * i + 1] = pts[3 * p + 1];
-					pts[3 * i + 2] = pts[3 * p + 2];
-					for (k = 0; k < nu[p]; k++) ed[ed[p][k]][ed[p][nu[p] + k]] = i;
-					vc.n_copy_pointer(i, p);
-					ed[i] = ed[p];
-					nu[i] = nu[p];
-					ed[i][nu[i] << 1] = i;
-				}
-
-				// Collapse any order 1 vertices if they were created
-				if (!collapse_order1(vc)) return false;
+			// Pick a order 2 vertex and read in its edges
+			i = --mec[2];
+			j = mep[2][5 * i];
+			k = mep[2][5 * i + 1];
+			if (j == k)
+			{
+			    return false;
 			}
+
+			// Scan the edges of j to see if joins k
+			for (l = 0; l < nu[j]; l++)
+			{
+			    if (ed[j][l] == k)
+				break;
+			}
+
+			// If j doesn't already join k, join them together.
+			// Otherwise delete the connection to the current
+			// vertex from j and k.
+			a = mep[2][5 * i + 2];
+			b = mep[2][5 * i + 3];
+			i = mep[2][5 * i + 4];
+			if (l == nu[j])
+			{
+			    ed[j][a] = k;
+			    ed[k][b] = j;
+			    ed[j][nu[j] + a] = b;
+			    ed[k][nu[k] + b] = a;
+			}
+			else
+			{
+			    if (!delete_connection(vc, j, a, false))
+				return false;
+			    if (!delete_connection(vc, k, b, true))
+				return false;
+			}
+
+			// Compact the memory
+			--p;
+			if (up == i)
+			    up = 0;
+			if (p != i)
+			{
+			    if (up == p)
+				up = i;
+			    pts[3 * i] = pts[3 * p];
+			    pts[3 * i + 1] = pts[3 * p + 1];
+			    pts[3 * i + 2] = pts[3 * p + 2];
+			    for (k = 0; k < nu[p]; k++)
+				ed[ed[p][k]][ed[p][nu[p] + k]] = i;
+			    vc.n_copy_pointer(i, p);
+			    ed[i] = ed[p];
+			    nu[i] = nu[p];
+			    ed[i][nu[i] << 1] = i;
+			}
+
+			// Collapse any order 1 vertices if they were created
+			if (!collapse_order1(vc))
+			    return false;
+		    }
 			return true;
 		}
 
@@ -2001,9 +2348,11 @@ namespace voro
 			if (i < 1) {
 				return false;
 			}
-			if (mec[i] == mem[i]) add_memory(vc, i, ds2);
+			if (mec[i] == mem[i])
+			    add_memory(vc, i, ds2);
 			vc.n_set_aux1(i);
-			for (l = 0; l < q; l++) vc.n_copy_aux1(j, l);
+			for (l = 0; l < q; l++)
+			    vc.n_copy_aux1(j, l);
 			while (l < i) {
 				vc.n_copy_aux1_shift(j, l);
 				l++;
@@ -2024,7 +2373,8 @@ namespace voro
 			}
 
 			edd = mep[nu[j]] + ((nu[j] << 1) + 1) * --mec[nu[j]];
-			for (l = 0; l <= (nu[j] << 1); l++) ed[j][l] = edd[l];
+			for (l = 0; l <= (nu[j] << 1); l++)
+			    ed[j][l] = edd[l];
 			vc.n_set_aux2_copy(j, nu[j]);
 			vc.n_set_to_aux2(edd[nu[j] << 1]);
 			vc.n_set_to_aux1(j);
@@ -2046,8 +2396,10 @@ namespace voro
 				for (i = 0; i < nu[upRef]; i++) {
 					lp = ed[upRef][i];
 					lw = m_test(lp, l);
-					if (lw == -1) return true;
-					else if (lw == 0) add_to_stack(vc, lp, stackp2);
+					if (lw == -1)
+					    return true;
+					else if (lw == 0)
+					    add_to_stack(vc, lp, stackp2);
 				}
 			}
 			return false;
@@ -2056,9 +2408,12 @@ namespace voro
 		template<class vc_class>
 		inline void add_to_stack(vc_class& vc, int lp, int*& stackp2)
 		{
-			for (int* k(ds2); k < stackp2; k++) if (*k == lp) return;
-			if (stackp2 == stacke2) add_memory_ds2(stackp2);
-			*(stackp2++) = lp;
+		    for (int *k(ds2); k < stackp2; k++)
+			if (*k == lp)
+			    return;
+		    if (stackp2 == stacke2)
+			add_memory_ds2(stackp2);
+		    *(stackp2++) = lp;
 		}
 
 		inline bool plane_intersects_track(double x, double y, double z, double rsq, double g)
@@ -2078,7 +2433,9 @@ namespace voro
 #if VOROPP_VERBOSE >=1
 							fputs("Bailed out of convex calculation", stderr);
 #endif
-							for (tp = 0; tp < p; tp++) if (x * pts[3 * tp] + y * pts[3 * tp + 1] + z * pts[3 * tp + 2] > rsq) return true;
+							for (tp = 0; tp < p; tp++)
+							    if (x * pts[3 * tp] + y * pts[3 * tp + 1] + z * pts[3 * tp + 2] > rsq)
+								return true;
 							return false;
 						}
 
@@ -2089,17 +2446,20 @@ namespace voro
 						for (usInner = 0; usInner < ls; usInner++) {
 							tp = ed[up][usInner];
 							g = x * pts[3 * tp] + y * pts[3 * tp + 1] + z * pts[3 * tp + 2];
-							if (g > t) break;
+							if (g > t)
+							    break;
 						}
 						if (usInner == ls) {
 							usInner++;
 							while (usInner < nu[up]) {
 								tp = ed[up][usInner];
 								g = x * pts[3 * tp] + y * pts[3 * tp + 1] + z * pts[3 * tp + 2];
-								if (g > t) break;
+								if (g > t)
+								    break;
 								usInner++;
 							}
-							if (usInner == nu[up]) return false;
+							if (usInner == nu[up])
+							    return false;
 						}
 						ls = ed[up][nu[up] + usInner]; up = tp; t = g;
 					}
@@ -2172,7 +2532,8 @@ namespace voro
 		{
 			for (m = 0; m < nu[l]; m++) {
 				k = ed[l][m];
-				if (k >= 0) return true;
+				if (k >= 0)
+				    return true;
 			}
 			return false;
 		}
@@ -2195,7 +2556,9 @@ namespace voro
 		int check_marginal(int n, double& ans)
 		{
 			int i;
-			for (i = 0; i < n_marg; i += 2) if (marg[i] == n) return marg[i + 1];
+			for (i = 0; i < n_marg; i += 2)
+			    if (marg[i] == n)
+				return marg[i + 1];
 			if (n_marg == current_marginal) {
 				current_marginal <<= 1;
 				if (current_marginal > max_marginal)
@@ -2207,7 +2570,8 @@ namespace voro
 				fprintf(stderr, "Marginal cases buffer scaled up to %d\n", i);
 #endif
 				int* pmarg = new int[current_marginal];
-				for (int j = 0; j < n_marg; j++) pmarg[j] = marg[j];
+				for (int j = 0; j < n_marg; j++)
+				    pmarg[j] = marg[j];
 				delete[] marg;
 				marg = pmarg;
 			}
@@ -2315,7 +2679,9 @@ namespace voro
 
 			// Vertex indices code (face_vertices)
 			int i, j, k, l, m, vp(0), vn;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) { // on a new face
 					FaceVertexIndices.push_back(0); // placeholder for face vertex count
@@ -2336,7 +2702,7 @@ namespace voro
 					FaceVertexIndices[vp] = vn - vp - 1;
 					vp = vn;
 				}
-			}
+			    }
 			reset_edges();
 		}
 	private:
@@ -2389,16 +2755,20 @@ namespace voro
 			assert(current_vertex_order >= 4);
 			mne = new int* [current_vertex_order];
 			ne = new int* [current_vertices];
-			for (i = 0; i < 3; i++) mne[i] = new int[init_n_vertices * i];
+			for (i = 0; i < 3; i++)
+			    mne[i] = new int[init_n_vertices * i];
 			mne[3] = new int[init_3_vertices * 3];
-			for (i = 4; i < current_vertex_order; i++) mne[i] = new int[init_n_vertices * i];
+			for (i = 4; i < current_vertex_order; i++)
+			    mne[i] = new int[init_n_vertices * i];
 		}
 
 		virtual ~voronoicell_neighbor()
 		{
-			for (int i = current_vertex_order - 1; i >= 0; i--) if (mem[i] > 0) delete[] mne[i];
-			delete[] mne;
-			delete[] ne;
+		    for (int i = current_vertex_order - 1; i >= 0; i--)
+			if (mem[i] > 0)
+			    delete[] mne[i];
+		    delete[] mne;
+		    delete[] ne;
 		}
 
 		void operator=(voronoicell& c)
@@ -2407,8 +2777,10 @@ namespace voro
 			check_memory_for_copy(*this, vb); copy(vb);
 			int i, j;
 			for (i = 0; i < c.current_vertex_order; i++) {
-				for (j = 0; j < c.mec[i] * i; j++) mne[i][j] = 0;
-				for (j = 0; j < c.mec[i]; j++) ne[c.mep[i][(2 * i + 1) * j + 2 * i]] = mne[i] + (j * i);
+			    for (j = 0; j < c.mec[i] * i; j++)
+				mne[i][j] = 0;
+			    for (j = 0; j < c.mec[i]; j++)
+				ne[c.mep[i][(2 * i + 1) * j + 2 * i]] = mne[i] + (j * i);
 			}
 		}
 
@@ -2418,8 +2790,10 @@ namespace voro
 			check_memory_for_copy(*this, vb); copy(vb);
 			int i, j;
 			for (i = 0; i < c.current_vertex_order; i++) {
-				for (j = 0; j < c.mec[i] * i; j++) mne[i][j] = c.mne[i][j];
-				for (j = 0; j < c.mec[i]; j++) ne[c.mep[i][(2 * i + 1) * j + 2 * i]] = mne[i] + (j * i);
+			    for (j = 0; j < c.mec[i] * i; j++)
+				mne[i][j] = c.mne[i][j];
+			    for (j = 0; j < c.mec[i]; j++)
+				ne[c.mep[i][(2 * i + 1) * j + 2 * i]] = mne[i] + (j * i);
 			}
 		}
 		/* Cuts the Voronoi cell by a particle whose center is at a
@@ -2509,7 +2883,9 @@ namespace voro
 		void check_facets()
 		{
 			int i, j, k, l, m, q;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					ed[i][j] = -1 - k;
@@ -2518,19 +2894,22 @@ namespace voro
 					do {
 						m = ed[k][l];
 						ed[k][l] = -1 - m;
-						if (ne[k][l] != q) fprintf(stderr, "Facet error at (%d,%d)=%d, started from (%d,%d)=%d\n", k, l, ne[k][l], i, j, q);
+						if (ne[k][l] != q)
+						    fprintf(stderr, "Facet error at (%d,%d)=%d, started from (%d,%d)=%d\n", k, l, ne[k][l], i, j, q);
 						l = cycle_up(ed[k][nu[k] + l], m);
 						k = m;
 					} while (k != i);
 				}
-			}
+			    }
 			reset_edges();
 		}
 		virtual void neighbors(std::vector<int>& v)
 		{
 			v.clear();
 			int i, j, k, l, m;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					v.push_back(ne[i][j]);
@@ -2543,7 +2922,7 @@ namespace voro
 						k = m;
 					} while (k != i);
 				}
-			}
+			    }
 			reset_edges();
 		}
 		
@@ -2551,7 +2930,9 @@ namespace voro
 		{
 			nbrs.clear();
 			int i, j, k, l, m;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) {
 					if (!excludeBounds || ne[i][j] >= 0) {
@@ -2566,7 +2947,7 @@ namespace voro
 						k = m;
 					} while (k != i);
 				}
-			}
+			    }
 			reset_edges();
 		}
 
@@ -2585,7 +2966,9 @@ namespace voro
 
 			// Vertex indices code (face_vertices)
 			int i, j, k, l, m, vp(0), vn;
-			for (i = 1; i < p; i++) for (j = 0; j < nu[i]; j++) {
+			for (i = 1; i < p; i++)
+			    for (j = 0; j < nu[i]; j++)
+			    {
 				k = ed[i][j];
 				if (k >= 0) { // on a new face
 					Nbrs.push_back(ne[i][j]);
@@ -2645,7 +3028,7 @@ namespace voro
 					FaceVertexIndices[vp] = vn - vp - 1;
 					vp = vn;
 				}
-			}
+			    }
 			reset_edges();
 		}
 
@@ -2654,10 +3037,12 @@ namespace voro
 			if (nu[i] > 0) {
 				int j = 0;
 				printf("     (");
-				while (j < nu[i] - 1) printf("%d,", ne[i][j++]);
+				while (j < nu[i] - 1)
+				    printf("%d,", ne[i][j++]);
 				printf("%d)", ne[i][j]);
 			}
-			else printf("     ()");
+			else
+				printf("     ()");
 		}
 
 	private:
@@ -2667,13 +3052,15 @@ namespace voro
 		inline void n_add_memory_vertices(int i) {
 			int** pp = new int* [i];
 			assert(current_vertices <= i);
-			for (int j = 0; j < current_vertices; j++) pp[j] = ne[j];
+			for (int j = 0; j < current_vertices; j++)
+			    pp[j] = ne[j];
 			delete[] ne; ne = pp;
 		}
 		inline void n_add_memory_vorder(int i) {
 			int** p2 = new int* [i];
 			assert(current_vertex_order <= i);
-			for (int j = 0; j < current_vertex_order; j++) p2[j] = mne[j];
+			for (int j = 0; j < current_vertex_order; j++)
+			    p2[j] = mne[j];
 			delete[] mne; mne = p2;
 		}
 		inline void n_set_pointer(int neIndex, int n) {
@@ -2686,7 +3073,8 @@ namespace voro
 		inline void n_copy_aux1_shift(int a, int b) { paux1[b] = ne[a][b + 1]; }
 		inline void n_set_aux2_copy(int a, int b) {
 			paux2 = mne[b] + b * mec[b];
-			for (int i = 0; i < b; i++) ne[a][i] = paux2[i];
+			for (int i = 0; i < b; i++)
+			    ne[a][i] = paux2[i];
 		}
 		inline void n_copy_pointer(int a, int b) { ne[a] = ne[b]; }
 		inline void n_set_to_aux1(int j) { ne[j] = paux1; }
@@ -2956,7 +3344,8 @@ namespace voro
 			double fx, fy, fz, gxs, gys, gzs, * radp;
 			unsigned int q, * e, * mijk;
 
-			if (!con.initialize_voronoicell(c, ijk, s, ci, cj, ck, i, j, k, x, y, z, disp)) return false;
+			if (!con.initialize_voronoicell(c, ijk, s, ci, cj, ck, i, j, k, x, y, z, disp))
+			    return false;
 			typename c_class::radius_info radi;
 			con.r_init(ijk, s, radi);
 
@@ -2971,7 +3360,8 @@ namespace voro
 				y1 = p[ijk][ps * l + 1] - y;
 				z1 = p[ijk][ps * l + 2] - z;
 				rs = con.r_scale(x1 * x1 + y1 * y1 + z1 * z1, ijk, l, radi);
-				if (!c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+				if (!c.nplane(x1, y1, z1, rs, id[ijk][l]))
+				    return false;
 			}
 			l++;
 			while (l < co[ijk]) {
@@ -2979,7 +3369,8 @@ namespace voro
 				y1 = p[ijk][ps * l + 1] - y;
 				z1 = p[ijk][ps * l + 2] - z;
 				rs = con.r_scale(x1 * x1 + y1 * y1 + z1 * z1, ijk, l, radi);
-				if (!c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+				if (!c.nplane(x1, y1, z1, rs, id[ijk][l]))
+				    return false;
 				l++;
 			}
 
@@ -3004,19 +3395,37 @@ namespace voro
 			// which is used to flip the worklist information when it is loaded.
 			if (di >= wl_hgrid) {
 				gxs = fx;
-				m1 = 127 + (3 << 21); m2 = 1 + (1 << 21); di = wl_fgrid - 1 - di; if (di < 0) di = 0;
+				m1 = 127 + (3 << 21);
+				m2 = 1 + (1 << 21);
+				di = wl_fgrid - 1 - di;
+				if (di < 0)
+				    di = 0;
 			}
-			else { m1 = m2 = 0; gxs = boxx - fx; }
+			else
+			{
+			    m1 = m2 = 0;
+			    gxs = boxx - fx;
+			}
 			if (dj >= wl_hgrid) {
 				gys = fy;
-				m1 |= (127 << 7) + (3 << 24); m2 |= (1 << 7) + (1 << 24); dj = wl_fgrid - 1 - dj; if (dj < 0) dj = 0;
+				m1 |= (127 << 7) + (3 << 24);
+				m2 |= (1 << 7) + (1 << 24);
+				dj = wl_fgrid - 1 - dj;
+				if (dj < 0)
+				    dj = 0;
 			}
-			else gys = boxy - fy;
+			else
+				gys = boxy - fy;
 			if (dk >= wl_hgrid) {
 				gzs = fz;
-				m1 |= (127 << 14) + (3 << 27); m2 |= (1 << 14) + (1 << 27); dk = wl_fgrid - 1 - dk; if (dk < 0) dk = 0;
+				m1 |= (127 << 14) + (3 << 27);
+				m2 |= (1 << 14) + (1 << 27);
+				dk = wl_fgrid - 1 - dk;
+				if (dk < 0)
+				    dk = 0;
 			}
-			else gzs = boxz - fz;
+			else
+				gzs = boxz - fz;
 			gxs *= gxs; gys *= gys; gzs *= gzs;
 
 			// Now compute which worklist we are going to use, and set radp and e to
@@ -3034,12 +3443,14 @@ namespace voro
 				// maximum radius squared
 				if (g == next_count) {
 					mrs = c.max_radius_squared();
-					if (count_p != count_e) next_count = *(count_p++);
+					if (count_p != count_e)
+					    next_count = *(count_p++);
 				}
 
 				// If mrs is less than the minimum distance to any untested
 				// block, then we are done
-				if (con.r_ctest(radp[g], mrs, radi)) return true;
+				if (con.r_ctest(radp[g], mrs, radi))
+				    return true;
 				g++;
 
 				// Load in a block off the worklist, permute it with the
@@ -3051,16 +3462,23 @@ namespace voro
 				dk = (q >> 14) & 127; dk -= 64;
 
 				// Check that the worklist position is in range
-				ei = di + i; if (ei < 0 || ei >= hx) continue;
-				ej = dj + j; if (ej < 0 || ej >= hy) continue;
-				ek = dk + k; if (ek < 0 || ek >= hz) continue;
+				ei = di + i;
+				if (ei < 0 || ei >= hx)
+				    continue;
+				ej = dj + j;
+				if (ej < 0 || ej >= hy)
+				    continue;
+				ek = dk + k;
+				if (ek < 0 || ek >= hz)
+				    continue;
 
 				// Call the compute_min_max_radius() function. This returns
 				// true if the minimum distance to the block is bigger than the
 				// current mrs, in which case we skip this block and move on.
 				// Otherwise, it computes the maximum distance to the block and
 				// returns it in crs.
-				if (compute_min_max_radius(di, dj, dk, fx, fy, fz, gxs, gys, gzs, crs, mrs, radi)) continue;
+				if (compute_min_max_radius(di, dj, dk, fx, fy, fz, gxs, gys, gzs, crs, mrs, radi))
+				    continue;
 
 				// Now compute which region we are going to loop over, adding a
 				// displacement for the periodic cases
@@ -3078,7 +3496,8 @@ namespace voro
 							y1 = p[ijk][ps * l + 1] - y2;
 							z1 = p[ijk][ps * l + 2] - z2;
 							rs = con.r_scale(x1 * x1 + y1 * y1 + z1 * z1, ijk, l, radi);
-							if (!c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+							if (!c.nplane(x1, y1, z1, rs, id[ijk][l]))
+							    return false;
 							l++;
 						} while (l < co[ijk]);
 					}
@@ -3088,7 +3507,8 @@ namespace voro
 							y1 = p[ijk][ps * l + 1] - y2;
 							z1 = p[ijk][ps * l + 2] - z2;
 							rs = x1 * x1 + y1 * y1 + z1 * z1;
-							if (con.r_scale_check(rs, mrs, ijk, l, radi) && !c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+							if (con.r_scale_check(rs, mrs, ijk, l, radi) && !c.nplane(x1, y1, z1, rs, id[ijk][l]))
+							    return false;
 							l++;
 						} while (l < co[ijk]);
 					}
@@ -3106,7 +3526,11 @@ namespace voro
 			// mask counter, and if it wraps around then reset the whole mask; that
 			// will only happen once every 2^32 tries.
 			mv++;
-			if (mv == 0) { reset_mask(); mv = 1; }
+			if (mv == 0)
+			{
+			    reset_mask();
+			    mv = 1;
+			}
 
 			// Set the queue pointers
 			int* qu_s = qu, * qu_e = qu;
@@ -3117,12 +3541,14 @@ namespace voro
 				// maximum radius squared
 				if (g == next_count) {
 					mrs = c.max_radius_squared();
-					if (count_p != count_e) next_count = *(count_p++);
+					if (count_p != count_e)
+					    next_count = *(count_p++);
 				}
 
 				// If mrs is less than the minimum distance to any untested
 				// block, then we are done
-				if (con.r_ctest(radp[g], mrs, radi)) return true;
+				if (con.r_ctest(radp[g], mrs, radi))
+				    return true;
 				g++;
 
 				// Load in a block off the worklist, permute it with the
@@ -3136,9 +3562,15 @@ namespace voro
 				// Compute the position in the mask of the current block. If
 				// this lies outside the mask, then skip it. Otherwise, mark
 				// it.
-				ei = di + i; if (ei < 0 || ei >= hx) continue;
-				ej = dj + j; if (ej < 0 || ej >= hy) continue;
-				ek = dk + k; if (ek < 0 || ek >= hz) continue;
+				ei = di + i;
+				if (ei < 0 || ei >= hx)
+				    continue;
+				ej = dj + j;
+				if (ej < 0 || ej >= hy)
+				    continue;
+				ek = dk + k;
+				if (ek < 0 || ek >= hz)
+				    continue;
 				mijk = mask + ei + hx * (ej + hy * ek);
 				*mijk = mv;
 
@@ -3147,7 +3579,8 @@ namespace voro
 				// current mrs, in which case we skip this block and move on.
 				// Otherwise, it computes the maximum distance to the block and
 				// returns it in crs.
-				if (compute_min_max_radius(di, dj, dk, fx, fy, fz, gxs, gys, gzs, crs, mrs, radi)) continue;
+				if (compute_min_max_radius(di, dj, dk, fx, fy, fz, gxs, gys, gzs, crs, mrs, radi))
+				    continue;
 
 				// Now compute which region we are going to loop over, adding a
 				// displacement for the periodic cases
@@ -3165,7 +3598,8 @@ namespace voro
 							y1 = p[ijk][ps * l + 1] - y2;
 							z1 = p[ijk][ps * l + 2] - z2;
 							rs = con.r_scale(x1 * x1 + y1 * y1 + z1 * z1, ijk, l, radi);
-							if (!c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+							if (!c.nplane(x1, y1, z1, rs, id[ijk][l]))
+							    return false;
 							l++;
 						} while (l < co[ijk]);
 					}
@@ -3175,7 +3609,8 @@ namespace voro
 							y1 = p[ijk][ps * l + 1] - y2;
 							z1 = p[ijk][ps * l + 2] - z2;
 							rs = x1 * x1 + y1 * y1 + z1 * z1;
-							if (con.r_scale_check(rs, mrs, ijk, l, radi) && !c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+							if (con.r_scale_check(rs, mrs, ijk, l, radi) && !c.nplane(x1, y1, z1, rs, id[ijk][l]))
+							    return false;
 							l++;
 						} while (l < co[ijk]);
 					}
@@ -3183,7 +3618,8 @@ namespace voro
 
 				// If there might not be enough memory on the list for these
 				// additions, then add more
-				if (qu_e > qu_l - 18) add_list_memory(qu_s, qu_e);
+				if (qu_e > qu_l - 18)
+				    add_list_memory(qu_s, qu_e);
 
 				// Test the parts of the worklist element which tell us what
 				// neighbors of this block are not on the worklist. Store them
@@ -3192,7 +3628,8 @@ namespace voro
 			}
 
 			// Do a check to see if we've reached the radius cutoff
-			if (con.r_ctest(radp[g], mrs, radi)) return true;
+			if (con.r_ctest(radp[g], mrs, radi))
+			    return true;
 
 			// We were unable to completely compute the cell based on the blocks in
 			// the worklist, so now we have to go block by block, reading in items
@@ -3201,7 +3638,8 @@ namespace voro
 
 				// If we reached the end of the list memory loop back to the
 				// start
-				if (qu_s == qu_l) qu_s = qu;
+				if (qu_s == qu_l)
+				    qu_s = qu;
 
 				// Read in a block off the list, and compute the upper and lower
 				// coordinates in each of the three dimensions
@@ -3214,53 +3652,158 @@ namespace voro
 				// could possibly intersect the cell
 				if (ei > i) {
 					if (ej > j) {
-						if (ek > k) { if (corner_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi)) continue; }
-						else if (ek < k) { if (corner_test(c, xlo, ylo, zhi, xhi, yhi, zlo, radi)) continue; }
-						else { if (edge_z_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (corner_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (corner_test(c, xlo, ylo, zhi, xhi, yhi, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (edge_z_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi))
+						    continue;
+					    }
 					}
 					else if (ej < j) {
-						if (ek > k) { if (corner_test(c, xlo, yhi, zlo, xhi, ylo, zhi, radi)) continue; }
-						else if (ek < k) { if (corner_test(c, xlo, yhi, zhi, xhi, ylo, zlo, radi)) continue; }
-						else { if (edge_z_test(c, xlo, yhi, zlo, xhi, ylo, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (corner_test(c, xlo, yhi, zlo, xhi, ylo, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (corner_test(c, xlo, yhi, zhi, xhi, ylo, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (edge_z_test(c, xlo, yhi, zlo, xhi, ylo, zhi, radi))
+						    continue;
+					    }
 					}
 					else {
-						if (ek > k) { if (edge_y_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi)) continue; }
-						else if (ek < k) { if (edge_y_test(c, xlo, ylo, zhi, xhi, yhi, zlo, radi)) continue; }
-						else { if (face_x_test(c, xlo, ylo, zlo, yhi, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (edge_y_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (edge_y_test(c, xlo, ylo, zhi, xhi, yhi, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (face_x_test(c, xlo, ylo, zlo, yhi, zhi, radi))
+						    continue;
+					    }
 					}
 				}
 				else if (ei < i) {
 					if (ej > j) {
-						if (ek > k) { if (corner_test(c, xhi, ylo, zlo, xlo, yhi, zhi, radi)) continue; }
-						else if (ek < k) { if (corner_test(c, xhi, ylo, zhi, xlo, yhi, zlo, radi)) continue; }
-						else { if (edge_z_test(c, xhi, ylo, zlo, xlo, yhi, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (corner_test(c, xhi, ylo, zlo, xlo, yhi, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (corner_test(c, xhi, ylo, zhi, xlo, yhi, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (edge_z_test(c, xhi, ylo, zlo, xlo, yhi, zhi, radi))
+						    continue;
+					    }
 					}
 					else if (ej < j) {
-						if (ek > k) { if (corner_test(c, xhi, yhi, zlo, xlo, ylo, zhi, radi)) continue; }
-						else if (ek < k) { if (corner_test(c, xhi, yhi, zhi, xlo, ylo, zlo, radi)) continue; }
-						else { if (edge_z_test(c, xhi, yhi, zlo, xlo, ylo, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (corner_test(c, xhi, yhi, zlo, xlo, ylo, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (corner_test(c, xhi, yhi, zhi, xlo, ylo, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (edge_z_test(c, xhi, yhi, zlo, xlo, ylo, zhi, radi))
+						    continue;
+					    }
 					}
 					else {
-						if (ek > k) { if (edge_y_test(c, xhi, ylo, zlo, xlo, yhi, zhi, radi)) continue; }
-						else if (ek < k) { if (edge_y_test(c, xhi, ylo, zhi, xlo, yhi, zlo, radi)) continue; }
-						else { if (face_x_test(c, xhi, ylo, zlo, yhi, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (edge_y_test(c, xhi, ylo, zlo, xlo, yhi, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (edge_y_test(c, xhi, ylo, zhi, xlo, yhi, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (face_x_test(c, xhi, ylo, zlo, yhi, zhi, radi))
+						    continue;
+					    }
 					}
 				}
 				else {
 					if (ej > j) {
-						if (ek > k) { if (edge_x_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi)) continue; }
-						else if (ek < k) { if (edge_x_test(c, xlo, ylo, zhi, xhi, yhi, zlo, radi)) continue; }
-						else { if (face_y_test(c, xlo, ylo, zlo, xhi, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (edge_x_test(c, xlo, ylo, zlo, xhi, yhi, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (edge_x_test(c, xlo, ylo, zhi, xhi, yhi, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (face_y_test(c, xlo, ylo, zlo, xhi, zhi, radi))
+						    continue;
+					    }
 					}
 					else if (ej < j) {
-						if (ek > k) { if (edge_x_test(c, xlo, yhi, zlo, xhi, ylo, zhi, radi)) continue; }
-						else if (ek < k) { if (edge_x_test(c, xlo, yhi, zhi, xhi, ylo, zlo, radi)) continue; }
-						else { if (face_y_test(c, xlo, yhi, zlo, xhi, zhi, radi)) continue; }
+					    if (ek > k)
+					    {
+						if (edge_x_test(c, xlo, yhi, zlo, xhi, ylo, zhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (edge_x_test(c, xlo, yhi, zhi, xhi, ylo, zlo, radi))
+						    continue;
+					    }
+					    else
+					    {
+						if (face_y_test(c, xlo, yhi, zlo, xhi, zhi, radi))
+						    continue;
+					    }
 					}
 					else {
-						if (ek > k) { if (face_z_test(c, xlo, ylo, zlo, xhi, yhi, radi)) continue; }
-						else if (ek < k) { if (face_z_test(c, xlo, ylo, zhi, xhi, yhi, radi)) continue; }
-						else assert(false);
+					    if (ek > k)
+					    {
+						if (face_z_test(c, xlo, ylo, zlo, xhi, yhi, radi))
+						    continue;
+					    }
+					    else if (ek < k)
+					    {
+						if (face_z_test(c, xlo, ylo, zhi, xhi, yhi, radi))
+						    continue;
+					    }
+						else
+						    assert(false);
 					}
 				}
 
@@ -3278,13 +3821,15 @@ namespace voro
 						y1 = p[ijk][ps * l + 1] - y2;
 						z1 = p[ijk][ps * l + 2] - z2;
 						rs = con.r_scale(x1 * x1 + y1 * y1 + z1 * z1, ijk, l, radi);
-						if (!c.nplane(x1, y1, z1, rs, id[ijk][l])) return false;
+						if (!c.nplane(x1, y1, z1, rs, id[ijk][l]))
+						    return false;
 						l++;
 					} while (l < co[ijk]);
 				}
 
 				// If there's not much memory on the block list then add more
-				if ((qu_s <= qu_e ? (qu_l - qu_e) + (qu_s - qu) : qu_s - qu_e) < 18) add_list_memory(qu_s, qu_e);
+				if ((qu_s <= qu_e ? (qu_l - qu_e) + (qu_s - qu) : qu_s - qu_e) < 18)
+				    add_list_memory(qu_s, qu_e);
 
 				// Test the neighbors of the current block, and add them to the
 				// block list if they haven't already been tested
@@ -3326,24 +3871,43 @@ namespace voro
 			// which is used to flip the worklist information when it is loaded.
 			if (di >= wl_hgrid) {
 				mxs = boxx - fx;
-				m1 = 127 + (3 << 21); m2 = 1 + (1 << 21); di = wl_fgrid - 1 - di; if (di < 0) di = 0;
+				m1 = 127 + (3 << 21);
+				m2 = 1 + (1 << 21);
+				di = wl_fgrid - 1 - di;
+				if (di < 0)
+				    di = 0;
 			}
-			else { m1 = m2 = 0; mxs = fx; }
+			else
+			{
+			    m1 = m2 = 0;
+			    mxs = fx;
+			}
 			if (dj >= wl_hgrid) {
 				mys = boxy - fy;
-				m1 |= (127 << 7) + (3 << 24); m2 |= (1 << 7) + (1 << 24); dj = wl_fgrid - 1 - dj; if (dj < 0) dj = 0;
+				m1 |= (127 << 7) + (3 << 24);
+				m2 |= (1 << 7) + (1 << 24);
+				dj = wl_fgrid - 1 - dj;
+				if (dj < 0)
+				    dj = 0;
 			}
-			else mys = fy;
+			else
+				mys = fy;
 			if (dk >= wl_hgrid) {
 				mzs = boxz - fz;
-				m1 |= (127 << 14) + (3 << 27); m2 |= (1 << 14) + (1 << 27); dk = wl_fgrid - 1 - dk; if (dk < 0) dk = 0;
+				m1 |= (127 << 14) + (3 << 27);
+				m2 |= (1 << 14) + (1 << 27);
+				dk = wl_fgrid - 1 - dk;
+				if (dk < 0)
+				    dk = 0;
 			}
-			else mzs = fz;
+			else
+				mzs = fz;
 
 			// Do a quick test to account for the case when the minimum radius is
 			// small enought that no other blocks need to be considered
 			rs = con.r_max_add(mrs);
-			if (mxs * mxs > rs && mys * mys > rs && mzs * mzs > rs) return;
+			if (mxs * mxs > rs && mys * mys > rs && mzs * mzs > rs)
+			    return;
 
 			// Now compute which worklist we are going to use, and set radp and e to
 			// point at the right offsets
@@ -3358,7 +3922,8 @@ namespace voro
 
 				// If mrs is less than the minimum distance to any untested
 				// block, then we are done
-				if (con.r_max_add(mrs) < radp[g]) return;
+				if (con.r_max_add(mrs) < radp[g])
+				    return;
 				g++;
 
 				// Load in a block off the worklist, permute it with the
@@ -3370,16 +3935,23 @@ namespace voro
 				dk = (q >> 14) & 127; dk -= 64;
 
 				// Check that the worklist position is in range
-				ei = di + i; if (ei < 0 || ei >= hx) continue;
-				ej = dj + j; if (ej < 0 || ej >= hy) continue;
-				ek = dk + k; if (ek < 0 || ek >= hz) continue;
+				ei = di + i;
+				if (ei < 0 || ei >= hx)
+				    continue;
+				ej = dj + j;
+				if (ej < 0 || ej >= hy)
+				    continue;
+				ek = dk + k;
+				if (ek < 0 || ek >= hz)
+				    continue;
 
 				// Call the compute_min_max_radius() function. This returns
 				// true if the minimum distance to the block is bigger than the
 				// current mrs, in which case we skip this block and move on.
 				// Otherwise, it computes the maximum distance to the block and
 				// returns it in crs.
-				if (compute_min_radius(di, dj, dk, fx, fy, fz, mrs)) continue;
+				if (compute_min_radius(di, dj, dk, fx, fy, fz, mrs))
+				    continue;
 
 				// Now compute which region we are going to loop over, adding a
 				// displacement for the periodic cases
@@ -3394,14 +3966,19 @@ namespace voro
 
 			// Update mask value and initialize queue
 			mv++;
-			if (mv == 0) { reset_mask(); mv = 1; }
+			if (mv == 0)
+			{
+			    reset_mask();
+			    mv = 1;
+			}
 			int* qu_s = qu, * qu_e = qu;
 
 			while (g < wl_seq_length - 1) {
 
 				// If mrs is less than the minimum distance to any untested
 				// block, then we are done
-				if (con.r_max_add(mrs) < radp[g]) return;
+				if (con.r_max_add(mrs) < radp[g])
+				    return;
 				g++;
 
 				// Load in a block off the worklist, permute it with the
@@ -3415,27 +3992,36 @@ namespace voro
 				// Compute the position in the mask of the current block. If
 				// this lies outside the mask, then skip it. Otherwise, mark
 				// it.
-				ei = di + i; if (ei < 0 || ei >= hx) continue;
-				ej = dj + j; if (ej < 0 || ej >= hy) continue;
-				ek = dk + k; if (ek < 0 || ek >= hz) continue;
+				ei = di + i;
+				if (ei < 0 || ei >= hx)
+				    continue;
+				ej = dj + j;
+				if (ej < 0 || ej >= hy)
+				    continue;
+				ek = dk + k;
+				if (ek < 0 || ek >= hz)
+				    continue;
 				mijk = mask + ei + hx * (ej + hy * ek);
 				*mijk = mv;
 
 				// Skip this block if it is further away than the current
 				// minimum radius
-				if (compute_min_radius(di, dj, dk, fx, fy, fz, mrs)) continue;
+				if (compute_min_radius(di, dj, dk, fx, fy, fz, mrs))
+				    continue;
 
 				// Now compute which region we are going to loop over, adding a
 				// displacement for the periodic cases
 				ijk = con.region_index(ci, cj, ck, ei, ej, ek, qx, qy, qz, disp);
 				scan_all(ijk, x - qx, y - qy, z - qz, di, dj, dk, w, mrs);
 
-				if (qu_e > qu_l - 18) add_list_memory(qu_s, qu_e);
+				if (qu_e > qu_l - 18)
+				    add_list_memory(qu_s, qu_e);
 				scan_bits_mask_add(q, mijk, ei, ej, ek, qu_e);
 			}
 
 			// Do a check to see if we've reached the radius cutoff
-			if (con.r_max_add(mrs) < radp[g]) return;
+			if (con.r_max_add(mrs) < radp[g])
+			    return;
 
 			// We were unable to completely compute the cell based on the blocks in
 			// the worklist, so now we have to go block by block, reading in items
@@ -3443,17 +4029,20 @@ namespace voro
 			while (qu_s != qu_e) {
 
 				// Read the next entry of the queue
-				if (qu_s == qu_l) qu_s = qu;
+				if (qu_s == qu_l)
+				    qu_s = qu;
 				ei = *(qu_s++); ej = *(qu_s++); ek = *(qu_s++);
 				di = ei - i; dj = ej - j; dk = ek - k;
-				if (compute_min_radius(di, dj, dk, fx, fy, fz, mrs)) continue;
+				if (compute_min_radius(di, dj, dk, fx, fy, fz, mrs))
+				    continue;
 
 				ijk = con.region_index(ci, cj, ck, ei, ej, ek, qx, qy, qz, disp);
 				scan_all(ijk, x - qx, y - qy, z - qz, di, dj, dk, w, mrs);
 
 				// Test the neighbors of the current block, and add them to the
 				// block list if they haven't already been tested
-				if ((qu_s <= qu_e ? (qu_l - qu_e) + (qu_s - qu) : qu_s - qu_e) < 18) add_list_memory(qu_s, qu_e);
+				if ((qu_s <= qu_e ? (qu_l - qu_e) + (qu_s - qu) : qu_s - qu_e) < 18)
+				    add_list_memory(qu_s, qu_e);
 				add_to_mask(ei, ej, ek, qu_e);
 			}
 		}
@@ -3486,12 +4075,18 @@ namespace voro
 		bool corner_test(v_cell& c, double xl, double yl, double zl, double xh, double yh, double zh, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(xl * xl + yl * yl + zl * zl, radi);
-			if (c.plane_intersects_guess(xh, yl, zl, con.r_cutoff(xl * xh + yl * yl + zl * zl, radi))) return false;
-			if (c.plane_intersects(xh, yh, zl, con.r_cutoff(xl * xh + yl * yh + zl * zl, radi))) return false;
-			if (c.plane_intersects(xl, yh, zl, con.r_cutoff(xl * xl + yl * yh + zl * zl, radi))) return false;
-			if (c.plane_intersects(xl, yh, zh, con.r_cutoff(xl * xl + yl * yh + zl * zh, radi))) return false;
-			if (c.plane_intersects(xl, yl, zh, con.r_cutoff(xl * xl + yl * yl + zl * zh, radi))) return false;
-			if (c.plane_intersects(xh, yl, zh, con.r_cutoff(xl * xh + yl * yl + zl * zh, radi))) return false;
+			if (c.plane_intersects_guess(xh, yl, zl, con.r_cutoff(xl * xh + yl * yl + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(xh, yh, zl, con.r_cutoff(xl * xh + yl * yh + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, yh, zl, con.r_cutoff(xl * xl + yl * yh + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, yh, zh, con.r_cutoff(xl * xl + yl * yh + zl * zh, radi)))
+			    return false;
+			if (c.plane_intersects(xl, yl, zh, con.r_cutoff(xl * xl + yl * yl + zl * zh, radi)))
+			    return false;
+			if (c.plane_intersects(xh, yl, zh, con.r_cutoff(xl * xh + yl * yl + zl * zh, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3499,12 +4094,18 @@ namespace voro
 		inline bool edge_x_test(v_cell& c, double x0, double yl, double zl, double x1, double yh, double zh, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(yl * yl + zl * zl, radi);
-			if (c.plane_intersects_guess(x0, yl, zh, con.r_cutoff(yl * yl + zl * zh, radi))) return false;
-			if (c.plane_intersects(x1, yl, zh, con.r_cutoff(yl * yl + zl * zh, radi))) return false;
-			if (c.plane_intersects(x1, yl, zl, con.r_cutoff(yl * yl + zl * zl, radi))) return false;
-			if (c.plane_intersects(x0, yl, zl, con.r_cutoff(yl * yl + zl * zl, radi))) return false;
-			if (c.plane_intersects(x0, yh, zl, con.r_cutoff(yl * yh + zl * zl, radi))) return false;
-			if (c.plane_intersects(x1, yh, zl, con.r_cutoff(yl * yh + zl * zl, radi))) return false;
+			if (c.plane_intersects_guess(x0, yl, zh, con.r_cutoff(yl * yl + zl * zh, radi)))
+			    return false;
+			if (c.plane_intersects(x1, yl, zh, con.r_cutoff(yl * yl + zl * zh, radi)))
+			    return false;
+			if (c.plane_intersects(x1, yl, zl, con.r_cutoff(yl * yl + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(x0, yl, zl, con.r_cutoff(yl * yl + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(x0, yh, zl, con.r_cutoff(yl * yh + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(x1, yh, zl, con.r_cutoff(yl * yh + zl * zl, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3512,12 +4113,18 @@ namespace voro
 		inline bool edge_y_test(v_cell& c, double xl, double y0, double zl, double xh, double y1, double zh, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(xl * xl + zl * zl, radi);
-			if (c.plane_intersects_guess(xl, y0, zh, con.r_cutoff(xl * xl + zl * zh, radi))) return false;
-			if (c.plane_intersects(xl, y1, zh, con.r_cutoff(xl * xl + zl * zh, radi))) return false;
-			if (c.plane_intersects(xl, y1, zl, con.r_cutoff(xl * xl + zl * zl, radi))) return false;
-			if (c.plane_intersects(xl, y0, zl, con.r_cutoff(xl * xl + zl * zl, radi))) return false;
-			if (c.plane_intersects(xh, y0, zl, con.r_cutoff(xl * xh + zl * zl, radi))) return false;
-			if (c.plane_intersects(xh, y1, zl, con.r_cutoff(xl * xh + zl * zl, radi))) return false;
+			if (c.plane_intersects_guess(xl, y0, zh, con.r_cutoff(xl * xl + zl * zh, radi)))
+			    return false;
+			if (c.plane_intersects(xl, y1, zh, con.r_cutoff(xl * xl + zl * zh, radi)))
+			    return false;
+			if (c.plane_intersects(xl, y1, zl, con.r_cutoff(xl * xl + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, y0, zl, con.r_cutoff(xl * xl + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(xh, y0, zl, con.r_cutoff(xl * xh + zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(xh, y1, zl, con.r_cutoff(xl * xh + zl * zl, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3525,12 +4132,18 @@ namespace voro
 		inline bool edge_z_test(v_cell& c, double xl, double yl, double z0, double xh, double yh, double z1, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(xl * xl + yl * yl, radi);
-			if (c.plane_intersects_guess(xl, yh, z0, con.r_cutoff(xl * xl + yl * yh, radi))) return false;
-			if (c.plane_intersects(xl, yh, z1, con.r_cutoff(xl * xl + yl * yh, radi))) return false;
-			if (c.plane_intersects(xl, yl, z1, con.r_cutoff(xl * xl + yl * yl, radi))) return false;
-			if (c.plane_intersects(xl, yl, z0, con.r_cutoff(xl * xl + yl * yl, radi))) return false;
-			if (c.plane_intersects(xh, yl, z0, con.r_cutoff(xl * xh + yl * yl, radi))) return false;
-			if (c.plane_intersects(xh, yl, z1, con.r_cutoff(xl * xh + yl * yl, radi))) return false;
+			if (c.plane_intersects_guess(xl, yh, z0, con.r_cutoff(xl * xl + yl * yh, radi)))
+			    return false;
+			if (c.plane_intersects(xl, yh, z1, con.r_cutoff(xl * xl + yl * yh, radi)))
+			    return false;
+			if (c.plane_intersects(xl, yl, z1, con.r_cutoff(xl * xl + yl * yl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, yl, z0, con.r_cutoff(xl * xl + yl * yl, radi)))
+			    return false;
+			if (c.plane_intersects(xh, yl, z0, con.r_cutoff(xl * xh + yl * yl, radi)))
+			    return false;
+			if (c.plane_intersects(xh, yl, z1, con.r_cutoff(xl * xh + yl * yl, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3538,10 +4151,14 @@ namespace voro
 		inline bool face_x_test(v_cell& c, double xl, double y0, double z0, double y1, double z1, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(xl * xl, radi);
-			if (c.plane_intersects_guess(xl, y0, z0, con.r_cutoff(xl * xl, radi))) return false;
-			if (c.plane_intersects(xl, y0, z1, con.r_cutoff(xl * xl, radi))) return false;
-			if (c.plane_intersects(xl, y1, z1, con.r_cutoff(xl * xl, radi))) return false;
-			if (c.plane_intersects(xl, y1, z0, con.r_cutoff(xl * xl, radi))) return false;
+			if (c.plane_intersects_guess(xl, y0, z0, con.r_cutoff(xl * xl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, y0, z1, con.r_cutoff(xl * xl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, y1, z1, con.r_cutoff(xl * xl, radi)))
+			    return false;
+			if (c.plane_intersects(xl, y1, z0, con.r_cutoff(xl * xl, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3549,10 +4166,14 @@ namespace voro
 		inline bool face_y_test(v_cell& c, double x0, double yl, double z0, double x1, double z1, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(yl * yl, radi);
-			if (c.plane_intersects_guess(x0, yl, z0, con.r_cutoff(yl * yl, radi))) return false;
-			if (c.plane_intersects(x0, yl, z1, con.r_cutoff(yl * yl, radi))) return false;
-			if (c.plane_intersects(x1, yl, z1, con.r_cutoff(yl * yl, radi))) return false;
-			if (c.plane_intersects(x1, yl, z0, con.r_cutoff(yl * yl, radi))) return false;
+			if (c.plane_intersects_guess(x0, yl, z0, con.r_cutoff(yl * yl, radi)))
+			    return false;
+			if (c.plane_intersects(x0, yl, z1, con.r_cutoff(yl * yl, radi)))
+			    return false;
+			if (c.plane_intersects(x1, yl, z1, con.r_cutoff(yl * yl, radi)))
+			    return false;
+			if (c.plane_intersects(x1, yl, z0, con.r_cutoff(yl * yl, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3560,10 +4181,14 @@ namespace voro
 		inline bool face_z_test(v_cell& c, double x0, double y0, double zl, double x1, double y1, typename c_class::radius_info& radi) const
 		{
 			con.r_prime(zl * zl, radi);
-			if (c.plane_intersects_guess(x0, y0, zl, con.r_cutoff(zl * zl, radi))) return false;
-			if (c.plane_intersects(x0, y1, zl, con.r_cutoff(zl * zl, radi))) return false;
-			if (c.plane_intersects(x1, y1, zl, con.r_cutoff(zl * zl, radi))) return false;
-			if (c.plane_intersects(x1, y0, zl, con.r_cutoff(zl * zl, radi))) return false;
+			if (c.plane_intersects_guess(x0, y0, zl, con.r_cutoff(zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(x0, y1, zl, con.r_cutoff(zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(x1, y1, zl, con.r_cutoff(zl * zl, radi)))
+			    return false;
+			if (c.plane_intersects(x1, y0, zl, con.r_cutoff(zl * zl, radi)))
+			    return false;
 			return true;
 		}
 
@@ -3578,17 +4203,22 @@ namespace voro
 					crs += ylo * ylo;
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (boxx * xlo + boxy * ylo + boxz * zlo);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (boxx * xlo + boxy * ylo - boxz * zlo);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += boxx * (2 * xlo + boxx) + boxy * (2 * ylo + boxy) + gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += boxx * (2 * xlo + boxx) + boxy * (2 * ylo + boxy) + gzs;
 					}
 				}
 				else if (dj < 0) {
@@ -3596,33 +4226,43 @@ namespace voro
 					crs += ylo * ylo;
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (boxx * xlo - boxy * ylo + boxz * zlo);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (boxx * xlo - boxy * ylo - boxz * zlo);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += boxx * (2 * xlo + boxx) + boxy * (-2 * ylo + boxy) + gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += boxx * (2 * xlo + boxx) + boxy * (-2 * ylo + boxy) + gzs;
 					}
 				}
 				else {
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (2 * zlo + boxz);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (-2 * zlo + boxz);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += gzs;
 					}
 					crs += gys + boxx * (2 * xlo + boxx);
 				}
@@ -3635,17 +4275,22 @@ namespace voro
 					crs += ylo * ylo;
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (-boxx * xlo + boxy * ylo + boxz * zlo);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (-boxx * xlo + boxy * ylo - boxz * zlo);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += boxx * (-2 * xlo + boxx) + boxy * (2 * ylo + boxy) + gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += boxx * (-2 * xlo + boxx) + boxy * (2 * ylo + boxy) + gzs;
 					}
 				}
 				else if (dj < 0) {
@@ -3653,33 +4298,43 @@ namespace voro
 					crs += ylo * ylo;
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (-boxx * xlo - boxy * ylo + boxz * zlo);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += bxsq + 2 * (-boxx * xlo - boxy * ylo - boxz * zlo);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += boxx * (-2 * xlo + boxx) + boxy * (-2 * ylo + boxy) + gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += boxx * (-2 * xlo + boxx) + boxy * (-2 * ylo + boxy) + gzs;
 					}
 				}
 				else {
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (2 * zlo + boxz);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (-2 * zlo + boxz);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += gzs;
 					}
 					crs += gys + boxx * (-2 * xlo + boxx);
 				}
@@ -3690,17 +4345,22 @@ namespace voro
 					crs = ylo * ylo;
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (2 * zlo + boxz);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (-2 * zlo + boxz);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += gzs;
 					}
 					crs += boxy * (2 * ylo + boxy);
 				}
@@ -3709,28 +4369,39 @@ namespace voro
 					crs = ylo * ylo;
 					if (dk > 0) {
 						zlo = dk * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (2 * zlo + boxz);
 					}
 					else if (dk < 0) {
 						zlo = (dk + 1) * boxz - fz;
-						crs += zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
+						crs += zlo * zlo;
+						if (con.r_ctest(crs, mrs, radi))
+						    return true;
 						crs += boxz * (-2 * zlo + boxz);
 					}
 					else {
-						if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += gzs;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += gzs;
 					}
 					crs += boxy * (-2 * ylo + boxy);
 				}
 				else {
 					if (dk > 0) {
-						zlo = dk * boxz - fz; crs = zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += boxz * (2 * zlo + boxz);
+					    zlo = dk * boxz - fz;
+					    crs = zlo * zlo;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += boxz * (2 * zlo + boxz);
 					}
 					else if (dk < 0) {
-						zlo = (dk + 1) * boxz - fz; crs = zlo * zlo; if (con.r_ctest(crs, mrs, radi)) return true;
-						crs += boxz * (-2 * zlo + boxz);
+					    zlo = (dk + 1) * boxz - fz;
+					    crs = zlo * zlo;
+					    if (con.r_ctest(crs, mrs, radi))
+						return true;
+					    crs += boxz * (-2 * zlo + boxz);
 					}
 					else {
 						crs = 0;
@@ -3747,15 +4418,40 @@ namespace voro
 		{
 			double t, crs;
 
-			if (di > 0) { t = di * boxx - fx; crs = t * t; }
-			else if (di < 0) { t = (di + 1) * boxx - fx; crs = t * t; }
-			else crs = 0;
+			if (di > 0)
+			{
+			    t = di * boxx - fx;
+			    crs = t * t;
+			}
+			else if (di < 0)
+			{
+			    t = (di + 1) * boxx - fx;
+			    crs = t * t;
+			}
+			else
+			    crs = 0;
 
-			if (dj > 0) { t = dj * boxy - fy; crs += t * t; }
-			else if (dj < 0) { t = (dj + 1) * boxy - fy; crs += t * t; }
+			if (dj > 0)
+			{
+			    t = dj * boxy - fy;
+			    crs += t * t;
+			}
+			else if (dj < 0)
+			{
+			    t = (dj + 1) * boxy - fy;
+			    crs += t * t;
+			}
 
-			if (dk > 0) { t = dk * boxz - fz; crs += t * t; }
-			else if (dk < 0) { t = (dk + 1) * boxz - fz; crs += t * t; }
+			if (dk > 0)
+			{
+			    t = dk * boxz - fz;
+			    crs += t * t;
+			}
+			else if (dk < 0)
+			{
+			    t = (dk + 1) * boxz - fz;
+			    crs += t * t;
+			}
 
 			return crs > con.r_max_add(mrs);
 		}
@@ -3763,32 +4459,140 @@ namespace voro
 		inline void add_to_mask(int ei, int ej, int ek, int*& qu_e)
 		{
 			unsigned int* mijk = mask + ei + hx * (ej + hy * ek);
-			if (ek > 0) if (*(mijk - hxy) != mv) { if (qu_e == qu_l) qu_e = qu; *(mijk - hxy) = mv; *(qu_e++) = ei; *(qu_e++) = ej; *(qu_e++) = ek - 1; }
-			if (ej > 0) if (*(mijk - hx) != mv) { if (qu_e == qu_l) qu_e = qu; *(mijk - hx) = mv; *(qu_e++) = ei; *(qu_e++) = ej - 1; *(qu_e++) = ek; }
-			if (ei > 0) if (*(mijk - 1) != mv) { if (qu_e == qu_l) qu_e = qu; *(mijk - 1) = mv; *(qu_e++) = ei - 1; *(qu_e++) = ej; *(qu_e++) = ek; }
-			if (ei < hx - 1) if (*(mijk + 1) != mv) { if (qu_e == qu_l) qu_e = qu; *(mijk + 1) = mv; *(qu_e++) = ei + 1; *(qu_e++) = ej; *(qu_e++) = ek; }
-			if (ej < hy - 1) if (*(mijk + hx) != mv) { if (qu_e == qu_l) qu_e = qu; *(mijk + hx) = mv; *(qu_e++) = ei; *(qu_e++) = ej + 1; *(qu_e++) = ek; }
-			if (ek < hz - 1) if (*(mijk + hxy) != mv) { if (qu_e == qu_l) qu_e = qu; *(mijk + hxy) = mv; *(qu_e++) = ei; *(qu_e++) = ej; *(qu_e++) = ek + 1; }
+			if (ek > 0)
+			    if (*(mijk - hxy) != mv)
+			    {
+				if (qu_e == qu_l)
+				    qu_e = qu;
+				*(mijk - hxy) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek - 1;
+			    }
+			if (ej > 0)
+			    if (*(mijk - hx) != mv)
+			    {
+				if (qu_e == qu_l)
+				    qu_e = qu;
+				*(mijk - hx) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej - 1;
+				*(qu_e++) = ek;
+			    }
+			if (ei > 0)
+			    if (*(mijk - 1) != mv)
+			    {
+				if (qu_e == qu_l)
+				    qu_e = qu;
+				*(mijk - 1) = mv;
+				*(qu_e++) = ei - 1;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek;
+			    }
+			if (ei < hx - 1)
+			    if (*(mijk + 1) != mv)
+			    {
+				if (qu_e == qu_l)
+				    qu_e = qu;
+				*(mijk + 1) = mv;
+				*(qu_e++) = ei + 1;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek;
+			    }
+			if (ej < hy - 1)
+			    if (*(mijk + hx) != mv)
+			    {
+				if (qu_e == qu_l)
+				    qu_e = qu;
+				*(mijk + hx) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej + 1;
+				*(qu_e++) = ek;
+			    }
+			if (ek < hz - 1)
+			    if (*(mijk + hxy) != mv)
+			    {
+				if (qu_e == qu_l)
+				    qu_e = qu;
+				*(mijk + hxy) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek + 1;
+			    }
 		}
 
 		inline void scan_bits_mask_add(unsigned int q, unsigned int* mijk, int ei, int ej, int ek, int*& qu_e)
 		{
 			const unsigned int b1 = 1 << 21, b2 = 1 << 22, b3 = 1 << 24, b4 = 1 << 25, b5 = 1 << 27, b6 = 1 << 28;
 			if ((q & b2) == b2) {
-				if (ei > 0) { *(mijk - 1) = mv; *(qu_e++) = ei - 1; *(qu_e++) = ej; *(qu_e++) = ek; }
-				if ((q & b1) == 0 && ei < hx - 1) { *(mijk + 1) = mv; *(qu_e++) = ei + 1; *(qu_e++) = ej; *(qu_e++) = ek; }
+			    if (ei > 0)
+			    {
+				*(mijk - 1) = mv;
+				*(qu_e++) = ei - 1;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek;
+			    }
+			    if ((q & b1) == 0 && ei < hx - 1)
+			    {
+				*(mijk + 1) = mv;
+				*(qu_e++) = ei + 1;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek;
+			    }
 			}
-			else if ((q & b1) == b1 && ei < hx - 1) { *(mijk + 1) = mv; *(qu_e++) = ei + 1; *(qu_e++) = ej; *(qu_e++) = ek; }
+			else if ((q & b1) == b1 && ei < hx - 1)
+			{
+			    *(mijk + 1) = mv;
+			    *(qu_e++) = ei + 1;
+			    *(qu_e++) = ej;
+			    *(qu_e++) = ek;
+			}
 			if ((q & b4) == b4) {
-				if (ej > 0) { *(mijk - hx) = mv; *(qu_e++) = ei; *(qu_e++) = ej - 1; *(qu_e++) = ek; }
-				if ((q & b3) == 0 && ej < hy - 1) { *(mijk + hx) = mv; *(qu_e++) = ei; *(qu_e++) = ej + 1; *(qu_e++) = ek; }
+			    if (ej > 0)
+			    {
+				*(mijk - hx) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej - 1;
+				*(qu_e++) = ek;
+			    }
+			    if ((q & b3) == 0 && ej < hy - 1)
+			    {
+				*(mijk + hx) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej + 1;
+				*(qu_e++) = ek;
+			    }
 			}
-			else if ((q & b3) == b3 && ej < hy - 1) { *(mijk + hx) = mv; *(qu_e++) = ei; *(qu_e++) = ej + 1; *(qu_e++) = ek; }
+			else if ((q & b3) == b3 && ej < hy - 1)
+			{
+			    *(mijk + hx) = mv;
+			    *(qu_e++) = ei;
+			    *(qu_e++) = ej + 1;
+			    *(qu_e++) = ek;
+			}
 			if ((q & b6) == b6) {
-				if (ek > 0) { *(mijk - hxy) = mv; *(qu_e++) = ei; *(qu_e++) = ej; *(qu_e++) = ek - 1; }
-				if ((q & b5) == 0 && ek < hz - 1) { *(mijk + hxy) = mv; *(qu_e++) = ei; *(qu_e++) = ej; *(qu_e++) = ek + 1; }
+			    if (ek > 0)
+			    {
+				*(mijk - hxy) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek - 1;
+			    }
+			    if ((q & b5) == 0 && ek < hz - 1)
+			    {
+				*(mijk + hxy) = mv;
+				*(qu_e++) = ei;
+				*(qu_e++) = ej;
+				*(qu_e++) = ek + 1;
+			    }
 			}
-			else if ((q & b5) == b5 && ek < hz - 1) { *(mijk + hxy) = mv; *(qu_e++) = ei; *(qu_e++) = ej; *(qu_e++) = ek + 1; }
+			else if ((q & b5) == b5 && ek < hz - 1)
+			{
+			    *(mijk + hxy) = mv;
+			    *(qu_e++) = ei;
+			    *(qu_e++) = ej;
+			    *(qu_e++) = ek + 1;
+			}
 		}
 
 		inline void scan_all(int ijk, double x, double y, double z, int di, int dj, int dk, particle_record& w, double& mrs)
@@ -3799,9 +4603,20 @@ namespace voro
 				y1 = p[ijk][ps * l + 1] - y;
 				z1 = p[ijk][ps * l + 2] - z;
 				rs = con.r_current_sub(x1 * x1 + y1 * y1 + z1 * z1, ijk, l);
-				if (rs < mrs) { mrs = rs; w.l = l; in_block = true; }
+				if (rs < mrs)
+				{
+				    mrs = rs;
+				    w.l = l;
+				    in_block = true;
+				}
 			}
-            if (in_block) { w.ijk = ijk; w.di = di; w.dj = dj; w.dk = dk; }
+			if (in_block)
+			{
+			    w.ijk = ijk;
+			    w.di = di;
+			    w.dj = dj;
+			    w.dk = dk;
+			}
 		}
 
 		void add_list_memory(int*& qu_s, int*& qu_e)
@@ -3809,11 +4624,15 @@ namespace voro
 			qu_size <<= 1;
 			int* qu_n = new int[qu_size], * qu_c = qu_n;
 			if (qu_s <= qu_e) {
-				while (qu_s < qu_e) *(qu_c++) = *(qu_s++);
+			    while (qu_s < qu_e)
+				*(qu_c++) = *(qu_s++);
 			}
 			else {
-				while (qu_s < qu_l) *(qu_c++) = *(qu_s++); qu_s = qu;
-				while (qu_s < qu_e) *(qu_c++) = *(qu_s++);
+			    while (qu_s < qu_l)
+				*(qu_c++) = *(qu_s++);
+			    qu_s = qu;
+			    while (qu_s < qu_e)
+				*(qu_c++) = *(qu_s++);
 			}
 			delete[] qu;
 			qu_s = qu = qu_n;
@@ -3824,7 +4643,8 @@ namespace voro
 		/* Resets the mask in cases where the mask counter wraps
 		 * around. */
 		inline void reset_mask() {
-			for (unsigned int* mp(mask); mp < mask + hxyz; mp++) *mp = 0;
+		    for (unsigned int *mp(mask); mp < mask + hxyz; mp++)
+			*mp = 0;
 		}
 	};
 
@@ -3875,14 +4695,17 @@ namespace voro
 		 * \param[in] q the position within the block where the
 		 * 		particle was placed. */
 		inline void add(int ijk, int q) {
-			if (op == o + size) add_ordering_memory();
-			*(op++) = ijk; *(op++) = q;
+		    if (op == o + size)
+			add_ordering_memory();
+		    *(op++) = ijk;
+		    *(op++) = q;
 		}
 	private:
 		void add_ordering_memory()
 		{
 			int* no = new int[size_t(size) << 2], * nop = no, * opp = o;
-			while (opp < op) *(nop++) = *(opp++);
+			while (opp < op)
+			    *(nop++) = *(opp++);
 			delete[] o;
 			size <<= 1; o = no; op = nop;
 		}
@@ -3987,7 +4810,9 @@ namespace voro
 		 * otherwise. */
 		inline bool start() {
 			i = j = k = ijk = q = 0;
-			while (co[ijk] == 0) if (!next_block()) return false;
+			while (co[ijk] == 0)
+			    if (!next_block())
+				return false;
 			return true;
 		}
 		/* Finds the next particle to test.
@@ -3998,7 +4823,8 @@ namespace voro
 			if (q >= co[ijk]) {
 				q = 0;
 				do {
-					if (!next_block()) return false;
+				    if (!next_block())
+					return false;
 				} while (co[ijk] == 0);
 			}
 			return true;
@@ -4015,7 +4841,8 @@ namespace voro
 				i = 0; j++;
 				if (j == ny) {
 					j = 0; k++;
-					if (ijk == nxyz) return false;
+					if (ijk == nxyz)
+					    return false;
 				}
 			}
 			return true;
@@ -4043,7 +4870,9 @@ namespace voro
 			j = ijkt / nx;
 			i = ijkt - j * nx;
 			q = 0;
-			while (co[ijk] == 0) if (!next_block()) return false;
+			while (co[ijk] == 0)
+			    if (!next_block())
+				return false;
 			return true;
 		}
 		void setup_range(int ijk_start_in, int ijk_stop_in)
@@ -4062,7 +4891,8 @@ namespace voro
 			if (q >= co[ijk]) {
 				q = 0;
 				do {
-					if (!next_block()) return false;
+				    if (!next_block())
+					return false;
 				} while (co[ijk] == 0);
 			}
 			return true;
@@ -4076,7 +4906,8 @@ namespace voro
 		 * no more blocks. */
 		inline bool next_block() {
 			ijk++;
-			if (ijk >= ijk_stop) return false;
+			if (ijk >= ijk_stop)
+			    return false;
 			i++;
 			if (i == nx) {
 				i = 0; j++;
@@ -4149,22 +4980,29 @@ namespace voro
 		/* Adds a wall to the list.
 		 * \param[in] w the wall to add. */
 		inline void add_wall(wall* w) {
-			if (wep == wel) increase_wall_memory();
-			*(wep++) = w;
+		    if (wep == wel)
+			increase_wall_memory();
+		    *(wep++) = w;
 		}
 		/* Adds a wall to the list.
 		 * \param[in] w a reference to the wall to add. */
 		inline void add_wall(wall& w) { add_wall(&w); }
 
-		void add_wall(wall_list& wl) { for (wall** wp = wl.walls; wp < wl.wep; wp++) add_wall(*wp); }
+		void add_wall(wall_list &wl)
+		{
+		    for (wall **wp = wl.walls; wp < wl.wep; wp++)
+			add_wall(*wp);
+		}
 
 		/* Determines whether a given position is inside all of the
 		 * walls on the list.
 		 * \param[in] (x,y,z) the position to test.
 		 * \return True if it is inside, false if it is outside. */
 		inline bool point_inside_walls(double x, double y, double z) const {
-			for (wall** wp = walls; wp < wep; wp++) if (!((*wp)->point_inside(x, y, z))) return false;
-			return true;
+		    for (wall **wp = walls; wp < wep; wp++)
+			if (!((*wp)->point_inside(x, y, z)))
+			    return false;
+		    return true;
 		}
 
 		/* Cuts a Voronoi cell by all of the walls currently on
@@ -4175,11 +5013,17 @@ namespace voro
 		 * deleted. */
 		template<class c_class>
 		bool apply_walls(c_class& c, double x, double y, double z) const {
-			for (wall** wp = walls; wp < wep; wp++) if (!((*wp)->cut_cell(c, x, y, z))) return false;
-			return true;
+		    for (wall **wp = walls; wp < wep; wp++)
+			if (!((*wp)->cut_cell(c, x, y, z)))
+			    return false;
+		    return true;
 		}
 
-		void deallocate() { for (wall** wp = walls; wp < wep; wp++) delete* wp; }
+		void deallocate()
+		{
+		    for (wall **wp = walls; wp < wep; wp++)
+			delete *wp;
+		}
 
 	protected:
 		void increase_wall_memory()
@@ -4190,7 +5034,8 @@ namespace voro
 				assert(false);
 			}
 			wall** nwalls = new wall * [current_wall_size], ** nwp = nwalls, ** wp = walls;
-			while (wp < wep) *(nwp++) = *(wp++);
+			while (wp < wep)
+			    *(nwp++) = *(wp++);
 			delete[] walls;
 			walls = nwalls; wel = walls + current_wall_size; wep = nwp;
 		}
@@ -4271,10 +5116,14 @@ namespace voro
 			xperiodic(xperiodic_), yperiodic(yperiodic_), zperiodic(zperiodic_),
 			id(new int* [nxyz]), p(new double* [nxyz]), co(new int[nxyz]), mem(new int[nxyz]), ps(ps_) {
 			int l;
-			for (l = 0; l < nxyz; l++) co[l] = 0;
-			for (l = 0; l < nxyz; l++) mem[l] = init_mem;
-			for (l = 0; l < nxyz; l++) id[l] = new int[init_mem];
-			for (l = 0; l < nxyz; l++) p[l] = new double[ps * init_mem];
+			for (l = 0; l < nxyz; l++)
+			    co[l] = 0;
+			for (l = 0; l < nxyz; l++)
+			    mem[l] = init_mem;
+			for (l = 0; l < nxyz; l++)
+			    id[l] = new int[init_mem];
+			for (l = 0; l < nxyz; l++)
+			    p[l] = new double[ps * init_mem];
 		}
 
 		container_base(container_base& Other) = delete;
@@ -4297,13 +5146,15 @@ namespace voro
 			int l;
 			if (p)
 			{
-				for (l = 0; l < nxyz; l++) delete[] p[l];
-				delete[] p;
+			    for (l = 0; l < nxyz; l++)
+				delete[] p[l];
+			    delete[] p;
 			}
 			if (id)
 			{
-				for (l = 0; l < nxyz; l++) delete[] id[l];
-				delete[] id;
+			    for (l = 0; l < nxyz; l++)
+				delete[] id[l];
+			    delete[] id;
 			}
 			delete[] co;
 			delete[] mem;
@@ -4311,15 +5162,18 @@ namespace voro
 
 		bool point_inside(double x, double y, double z) const
 		{
-			if (x<ax || x>bx || y<ay || y>by || z<az || z>bz) return false;
-			return point_inside_walls(x, y, z);
+		    if (x < ax || x > bx || y < ay || y > by || z < az || z > bz)
+			return false;
+		    return point_inside_walls(x, y, z);
 		}
 
 		void region_count() const
 		{
 			int i, j, k, * cop = co;
-			for (k = 0; k < nz; k++) for (j = 0; j < ny; j++) for (i = 0; i < nx; i++)
-				printf("Region (%d,%d,%d): %d particles\n", i, j, k, *(cop++));
+			for (k = 0; k < nz; k++)
+			    for (j = 0; j < ny; j++)
+				for (i = 0; i < nx; i++)
+				    printf("Region (%d,%d,%d): %d particles\n", i, j, k, *(cop++));
 		}
 
 		/* Initializes the Voronoi cell prior to a compute_cell
@@ -4348,14 +5202,42 @@ namespace voro
 			int& i, int& j, int& k, double& x, double& y, double& z, int& disp) const {
 			double x1, x2, y1, y2, z1, z2, * pp = p[ijk] + ps * q;
 			x = *(pp++); y = *(pp++); z = *pp;
-			if (xperiodic) { x1 = -(x2 = 0.5 * (bx - ax)); i = nx; }
-			else { x1 = ax - x; x2 = bx - x; i = ci; }
-			if (yperiodic) { y1 = -(y2 = 0.5 * (by - ay)); j = ny; }
-			else { y1 = ay - y; y2 = by - y; j = cj; }
-			if (zperiodic) { z1 = -(z2 = 0.5 * (bz - az)); k = nz; }
-			else { z1 = az - z; z2 = bz - z; k = ck; }
+			if (xperiodic)
+			{
+			    x1 = -(x2 = 0.5 * (bx - ax));
+			    i = nx;
+			}
+			else
+			{
+			    x1 = ax - x;
+			    x2 = bx - x;
+			    i = ci;
+			}
+			if (yperiodic)
+			{
+			    y1 = -(y2 = 0.5 * (by - ay));
+			    j = ny;
+			}
+			else
+			{
+			    y1 = ay - y;
+			    y2 = by - y;
+			    j = cj;
+			}
+			if (zperiodic)
+			{
+			    z1 = -(z2 = 0.5 * (bz - az));
+			    k = nz;
+			}
+			else
+			{
+			    z1 = az - z;
+			    z2 = bz - z;
+			    k = ck;
+			}
 			c.init(x1, x2, y1, y2, z1, z2);
-			if (!apply_walls(c, x, y, z)) return false;
+			if (!apply_walls(c, x, y, z))
+			    return false;
 			disp = ijk - i - nx * (j + ny * k);
 			return true;
 		}
@@ -4405,9 +5287,51 @@ namespace voro
 		 * 		    find_voronoi_cell and compute_cell routines.
 		 * \return The block index. */
 		inline int region_index(int ci, int cj, int ck, int ei, int ej, int ek, double& qx, double& qy, double& qz, int& disp) const {
-			if (xperiodic) { if (ci + ei < nx) { ei += nx; qx = -(bx - ax); } else if (ci + ei >= (nx << 1)) { ei -= nx; qx = bx - ax; } else qx = 0; }
-			if (yperiodic) { if (cj + ej < ny) { ej += ny; qy = -(by - ay); } else if (cj + ej >= (ny << 1)) { ej -= ny; qy = by - ay; } else qy = 0; }
-			if (zperiodic) { if (ck + ek < nz) { ek += nz; qz = -(bz - az); } else if (ck + ek >= (nz << 1)) { ek -= nz; qz = bz - az; } else qz = 0; }
+		    if (xperiodic)
+		    {
+			if (ci + ei < nx)
+			{
+			    ei += nx;
+			    qx = -(bx - ax);
+			}
+			else if (ci + ei >= (nx << 1))
+			{
+			    ei -= nx;
+			    qx = bx - ax;
+			}
+			else
+			    qx = 0;
+		    }
+		    if (yperiodic)
+		    {
+			if (cj + ej < ny)
+			{
+			    ej += ny;
+			    qy = -(by - ay);
+			}
+			else if (cj + ej >= (ny << 1))
+			{
+			    ej -= ny;
+			    qy = by - ay;
+			}
+			else
+			    qy = 0;
+		    }
+		    if (zperiodic)
+		    {
+			if (ck + ek < nz)
+			{
+			    ek += nz;
+			    qz = -(bz - az);
+			}
+			else if (ck + ek >= (nz << 1))
+			{
+			    ek -= nz;
+			    qz = bz - az;
+			}
+			else
+			    qz = 0;
+		    }
 			return disp + ei + nx * (ej + ny * ek);
 		}
 
@@ -4415,7 +5339,8 @@ namespace voro
 		 * \return The number of particles. */
 		inline int total_particles() const {
 			int tp = *co;
-			for (int* cop = co + 1; cop < co + nxyz; cop++) tp += *cop;
+			for (int *cop = co + 1; cop < co + nxyz; cop++)
+			    tp += *cop;
 			return tp;
 		}
 
@@ -4432,9 +5357,11 @@ namespace voro
 			}
 			// Allocate new memory and copy in the contents of the old arrays
 			int* idp = new int[nmem];
-			for (l = 0; l < co[i]; l++) idp[l] = id[i][l];
+			for (l = 0; l < co[i]; l++)
+			    idp[l] = id[i][l];
 			double* pp = new double[ps * nmem];
-			for (l = 0; l < ps * co[i]; l++) pp[l] = p[i][l];
+			for (l = 0; l < ps * co[i]; l++)
+			    pp[l] = p[i][l];
 
 			// Update pointers and delete old arrays
 			mem[i] = nmem;
@@ -4445,8 +5372,9 @@ namespace voro
 		bool put_locate_block(int& ijk, double& x, double& y, double& z)
 		{
 			if (put_remap(ijk, x, y, z)) {
-				if (co[ijk] == mem[ijk]) add_particle_memory(ijk);
-				return true;
+			    if (co[ijk] == mem[ijk])
+				add_particle_memory(ijk);
+			    return true;
 			}
 			return false;
 		}
@@ -4456,16 +5384,34 @@ namespace voro
 			int l;
 
 			ijk = step_int((x - ax) * xsp);
-			if (xperiodic) { l = step_mod(ijk, nx); x += boxx * (l - ijk); ijk = l; }
-			else if (ijk < 0 || ijk >= nx) return false;
+			if (xperiodic)
+			{
+			    l = step_mod(ijk, nx);
+			    x += boxx * (l - ijk);
+			    ijk = l;
+			}
+			else if (ijk < 0 || ijk >= nx)
+			    return false;
 
 			int j = step_int((y - ay) * ysp);
-			if (yperiodic) { l = step_mod(j, ny); y += boxy * (l - j); j = l; }
-			else if (j < 0 || j >= ny) return false;
+			if (yperiodic)
+			{
+			    l = step_mod(j, ny);
+			    y += boxy * (l - j);
+			    j = l;
+			}
+			else if (j < 0 || j >= ny)
+			    return false;
 
 			int k = step_int((z - az) * zsp);
-			if (zperiodic) { l = step_mod(k, nz); z += boxz * (l - k); k = l; }
-			else if (k < 0 || k >= nz) return false;
+			if (zperiodic)
+			{
+			    l = step_mod(k, nz);
+			    z += boxz * (l - k);
+			    k = l;
+			}
+			else if (k < 0 || k >= nz)
+			    return false;
 
 			ijk += nx * j + nxy * k;
 			return true;
@@ -4475,24 +5421,45 @@ namespace voro
 		{
 			ci = step_int((x - ax) * xsp);
 			if (ci < 0 || ci >= nx) {
-				if (xperiodic) { ai = step_div(ci, nx); x -= ai * (bx - ax); ci -= ai * nx; }
-				else return false;
+			    if (xperiodic)
+			    {
+				ai = step_div(ci, nx);
+				x -= ai * (bx - ax);
+				ci -= ai * nx;
+			    }
+				else
+				    return false;
 			}
-			else ai = 0;
+			else
+				ai = 0;
 
 			cj = step_int((y - ay) * ysp);
 			if (cj < 0 || cj >= ny) {
-				if (yperiodic) { aj = step_div(cj, ny); y -= aj * (by - ay); cj -= aj * ny; }
-				else return false;
+			    if (yperiodic)
+			    {
+				aj = step_div(cj, ny);
+				y -= aj * (by - ay);
+				cj -= aj * ny;
+			    }
+				else
+				    return false;
 			}
-			else aj = 0;
+			else
+				aj = 0;
 
 			ck = step_int((z - az) * zsp);
 			if (ck < 0 || ck >= nz) {
-				if (zperiodic) { ak = step_div(ck, nz); z -= ak * (bz - az); ck -= ak * nz; }
-				else return false;
+			    if (zperiodic)
+			    {
+				ak = step_div(ck, nz);
+				z -= ak * (bz - az);
+				ck -= ak * nz;
+			    }
+				else
+				    return false;
 			}
-			else ak = 0;
+			else
+				ak = 0;
 
 			ijk = ci + nx * cj + nxy * ck;
 			return true;
@@ -4517,7 +5484,8 @@ namespace voro
 
 		void clear()
 		{
-			for (int* cop = co; cop < co + nxyz; cop++) *cop = 0;
+		    for (int *cop = co; cop < co + nxyz; cop++)
+			*cop = 0;
 		}
 
 		void put(int n, double x, double y, double z)
@@ -4545,8 +5513,10 @@ namespace voro
 		{
 			voronoicell c;
 			c_loop_all vl(*this);
-			if (vl.start()) do compute_cell(c, vl, vc);
-			while (vl.inc());
+			if (vl.start())
+			    do
+				compute_cell(c, vl, vc);
+			    while (vl.inc());
 		}
 
 		double sum_cell_volumes(voro_compute<container>& vc)
@@ -4554,7 +5524,11 @@ namespace voro
 			voronoicell c;
 			double vol = 0;
 			c_loop_all vl(*this);
-			if (vl.start()) do if (compute_cell(c, vl, vc)) vol += c.volume(); while (vl.inc());
+			if (vl.start())
+			    do
+				if (compute_cell(c, vl, vc))
+				    vol += c.volume();
+			    while (vl.inc());
 			return vol;
 		}
 
@@ -4566,16 +5540,32 @@ namespace voro
 
 			// If the given vector lies outside the domain, but the container
 			// is periodic, then remap it back into the domain
-			if (!remap(ai, aj, ak, ci, cj, ck, x, y, z, ijk)) return false;
+			if (!remap(ai, aj, ak, ci, cj, ck, x, y, z, ijk))
+			    return false;
 			vc.find_voronoi_cell(x, y, z, ci, cj, ck, ijk, w, mrs);
 
 			if (w.ijk != -1) {
 
 				// Assemble the position vector of the particle to be returned,
 				// applying a periodic remapping if necessary
-				if (xperiodic) { ci += w.di; if (ci < 0 || ci >= nx) ai += step_div(ci, nx); }
-				if (yperiodic) { cj += w.dj; if (cj < 0 || cj >= ny) aj += step_div(cj, ny); }
-				if (zperiodic) { ck += w.dk; if (ck < 0 || ck >= nz) ak += step_div(ck, nz); }
+				if (xperiodic)
+				{
+				    ci += w.di;
+				    if (ci < 0 || ci >= nx)
+					ai += step_div(ci, nx);
+				}
+				if (yperiodic)
+				{
+				    cj += w.dj;
+				    if (cj < 0 || cj >= ny)
+					aj += step_div(cj, ny);
+				}
+				if (zperiodic)
+				{
+				    ck += w.dk;
+				    if (ck < 0 || ck >= nz)
+					ak += step_div(ck, nz);
+				}
 				rx = p[w.ijk][3 * w.l] + ai * (bx - ax);
 				ry = p[w.ijk][3 * w.l + 1] + aj * (by - ay);
 				rz = p[w.ijk][3 * w.l + 2] + ak * (bz - az);
@@ -4656,8 +5646,9 @@ namespace voro
 
 		void clear()
 		{
-			for (int* cop = co; cop < co + nxyz; cop++) *cop = 0;
-			max_radius = 0;
+		    for (int *cop = co; cop < co + nxyz; cop++)
+			*cop = 0;
+		    max_radius = 0;
 		}
 
 		void put(int n, double x, double y, double z, double r)
@@ -4667,7 +5658,8 @@ namespace voro
 				id[ijk][co[ijk]] = n;
 				double* pp = p[ijk] + 4 * co[ijk]++;
 				*(pp++) = x; *(pp++) = y; *(pp++) = z; *pp = r;
-				if (max_radius < r) max_radius = r;
+				if (max_radius < r)
+				    max_radius = r;
 			}
 		}
 
@@ -4679,7 +5671,8 @@ namespace voro
 				vo.add(ijk, co[ijk]);
 				double* pp = p[ijk] + 4 * co[ijk]++;
 				*(pp++) = x; *(pp++) = y; *(pp++) = z; *pp = r;
-				if (max_radius < r) max_radius = r;
+				if (max_radius < r)
+				    max_radius = r;
 			}
 		}
 
@@ -4687,7 +5680,10 @@ namespace voro
 		{
 			voronoicell c;
 			c_loop_all vl(*this);
-			if (vl.start()) do compute_cell(c, vl, vc); while (vl.inc());
+			if (vl.start())
+			    do
+				compute_cell(c, vl, vc);
+			    while (vl.inc());
 		}
 
 		double sum_cell_volumes(voro_compute<container>& vc)
@@ -4695,7 +5691,11 @@ namespace voro
 			voronoicell c;
 			double vol = 0;
 			c_loop_all vl(*this);
-			if (vl.start()) do if (compute_cell(c, vl, vc)) vol += c.volume(); while (vl.inc());
+			if (vl.start())
+			    do
+				if (compute_cell(c, vl, vc))
+				    vol += c.volume();
+			    while (vl.inc());
 			return vol;
 		}
 		/* Computes the Voronoi cell for a particle currently being
@@ -4738,7 +5738,8 @@ namespace voro
 			if (put_locate_block(ijk, x, y, z)) {
 				double* pp = p[ijk] + 4 * co[ijk]++, tm = max_radius;
 				*(pp++) = x; *(pp++) = y; *(pp++) = z; *pp = r;
-				if (r > max_radius) max_radius = r;
+				if (r > max_radius)
+				    max_radius = r;
 				bool q = compute_cell(c, ijk, co[ijk] - 1);
 				co[ijk]--; max_radius = tm;
 				return q;
@@ -4754,16 +5755,32 @@ namespace voro
 
 			// If the given vector lies outside the domain, but the container
 			// is periodic, then remap it back into the domain
-			if (!remap(ai, aj, ak, ci, cj, ck, x, y, z, ijk)) return false;
+			if (!remap(ai, aj, ak, ci, cj, ck, x, y, z, ijk))
+			    return false;
 			vc.find_voronoi_cell(x, y, z, ci, cj, ck, ijk, w, mrs);
 
 			if (w.ijk != -1) {
 
 				// Assemble the position vector of the particle to be returned,
 				// applying a periodic remapping if necessary
-				if (xperiodic) { ci += w.di; if (ci < 0 || ci >= nx) ai += step_div(ci, nx); }
-				if (yperiodic) { cj += w.dj; if (cj < 0 || cj >= ny) aj += step_div(cj, ny); }
-				if (zperiodic) { ck += w.dk; if (ck < 0 || ck >= nz) ak += step_div(ck, nz); }
+				if (xperiodic)
+				{
+				    ci += w.di;
+				    if (ci < 0 || ci >= nx)
+					ai += step_div(ci, nx);
+				}
+				if (yperiodic)
+				{
+				    cj += w.dj;
+				    if (cj < 0 || cj >= ny)
+					aj += step_div(cj, ny);
+				}
+				if (zperiodic)
+				{
+				    ck += w.dk;
+				    if (ck < 0 || ck >= nz)
+					ak += step_div(ck, nz);
+				}
 				rx = p[w.ijk][4 * w.l] + ai * (bx - ax);
 				ry = p[w.ijk][4 * w.l + 1] + aj * (by - ay);
 				rz = p[w.ijk][4 * w.l + 2] + ak * (bz - az);

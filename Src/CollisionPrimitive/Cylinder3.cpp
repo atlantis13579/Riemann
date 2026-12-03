@@ -389,17 +389,17 @@ static void ComputeCylinderTriangleSweepResult(const Cylinder3& cylinder, const 
 	}
 }
 
-static void TestCylinderTriangleForBestSweep(const Cylinder3& cylinder, const Vector3& direction, const Vector3& unitDir, const Vector3& A, const Vector3& B, const Vector3& C, float& bestDistance, float& bestAlignment, Vector3 bestTri[3], bool& hit)
+static bool TestCylinderTriangleForBestSweep(const Cylinder3& cylinder, const Vector3& direction, const Vector3& unitDir, const Vector3& A, const Vector3& B, const Vector3& C, float& bestDistance, float& bestAlignment, Vector3 bestTri[3], bool& hit)
 {
 	Vector3 unusedP, unusedN;
 	float currentDistance;
 	if (!cylinder.SweepTriangle(direction, A, B, C, &unusedP, &unusedN, &currentDistance))
 	{
-		return;
+		return false;
 	}
 	if (currentDistance > bestDistance)
 	{
-		return;
+		return false;
 	}
 
 	Vector3 triNormal = (B - A).Cross(C - A);
@@ -417,7 +417,9 @@ static void TestCylinderTriangleForBestSweep(const Cylinder3& cylinder, const Ve
 		bestTri[1] = B;
 		bestTri[2] = C;
 		hit = true;
+		return true;
 	}
+	return false;
 }
 
 struct CylinderMeshSweepContext
@@ -428,13 +430,15 @@ struct CylinderMeshSweepContext
 	float BestAlignment;
 	Vector3 BestTriangle[3];
 	bool Hit;
+	uint32_t FaceIndex;
 };
 
-static void TestCylinderMeshSweepTriangle(void* Context, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
+static void TestCylinderMeshSweepTriangle(void* Context, uint32_t TriangleIndex, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
 {
 	CylinderMeshSweepContext* Sweep = static_cast<CylinderMeshSweepContext*>(Context);
-	TestCylinderTriangleForBestSweep(*Sweep->Shape, *Sweep->Direction, Sweep->UnitDirection,
-		A, B, C, BestDistance, Sweep->BestAlignment, Sweep->BestTriangle, Sweep->Hit);
+	if (TestCylinderTriangleForBestSweep(*Sweep->Shape, *Sweep->Direction, Sweep->UnitDirection,
+		A, B, C, BestDistance, Sweep->BestAlignment, Sweep->BestTriangle, Sweep->Hit))
+		Sweep->FaceIndex = TriangleIndex;
 }
 
 bool Cylinder3::SweepTriangle(const Vector3& Direction, const Vector3 &A, const Vector3 &B, const Vector3 &C, Vector3* p, Vector3* n, float* t) const
@@ -471,7 +475,7 @@ bool Cylinder3::SweepTriangle(const Vector3& Direction, const Vector3 &A, const 
 	return true;
 }
 
-bool Cylinder3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t) const
+bool Cylinder3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (hf == nullptr || hf->Cells == nullptr || hf->nX < 2 || hf->nZ < 2 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -532,7 +536,8 @@ bool Cylinder3::SweepHeightField(const Vector3& Direction, const HeightField3* h
 			const int numTriVerts = hf->GetCellTriangle(i, j, tris);
 			for (int k = 0; k < numTriVerts; k += 3)
 			{
-				TestCylinderTriangleForBestSweep(*this, Direction, unitDir, tris[k], tris[k + 1], tris[k + 2], bestDistance, bestAlignment, bestTri, hit);
+				if (TestCylinderTriangleForBestSweep(*this, Direction, unitDir, tris[k], tris[k + 1], tris[k + 2], bestDistance, bestAlignment, bestTri, hit) && FaceIndex)
+					*FaceIndex = hf->GetTriangleFaceIndex(i, j, k / 3);
 			}
 		}
 	}
@@ -546,7 +551,7 @@ bool Cylinder3::SweepHeightField(const Vector3& Direction, const HeightField3* h
 	return true;
 }
 
-bool Cylinder3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t) const
+bool Cylinder3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (trimesh == nullptr || trimesh->NumTriangles == 0 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -568,6 +573,8 @@ bool Cylinder3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* 
 	{
 		return false;
 	}
+	if (FaceIndex)
+		*FaceIndex = Context.FaceIndex;
 
 	ComputeCylinderTriangleSweepResult(*this, Direction, bestDistance,
 		Context.BestTriangle[0], Context.BestTriangle[1], Context.BestTriangle[2], p, n, t);
@@ -576,7 +583,7 @@ bool Cylinder3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* 
 
 int Cylinder3::GetSupportFace(const Vector3& Direction, Vector3* FacePoints) const
 {
-	const auto& CylinderFaces = GetCylinderFaces();
+	const std::array<Maths::TVector3<float>, 8>& CylinderFaces = GetCylinderFaces();
 
 	const float HalfHeight = Height * 0.5f;
 	const float o = sqrtf(Direction.x * Direction.x + Direction.z * Direction.z);
@@ -601,7 +608,7 @@ int Cylinder3::GetSupportFace(const Vector3& Direction, Vector3* FacePoints) con
 
 void Cylinder3::GetMesh(std::vector<Vector3>& Vertices, std::vector<uint16_t>& Indices, std::vector<Vector3>& Normals)
 {
-    const auto& CylinderFaces = GetCylinderFaces();
+    const std::array<Maths::TVector3<float>, 8>& CylinderFaces = GetCylinderFaces();
 
 	int nPts = (int)CylinderFaces.size();
 	Vector3 s = Vector3(Radius, Height * 0.5f, Radius);
@@ -641,7 +648,13 @@ void Cylinder3::GetMesh(std::vector<Vector3>& Vertices, std::vector<uint16_t>& I
 	}
 
 	Indices.resize(3 * 4 * nPts);
-	const auto u16 = [](int value) { return static_cast<uint16_t>(value); };
+	struct U16Callable
+	{
+
+		uint16_t operator()(int value) const
+		{ return static_cast<uint16_t>(value); }
+	};
+	const U16Callable u16{};
 	for (int i = 0; i < nPts; ++i)
 	{
 		int j = (i + 1) % nPts;
@@ -665,7 +678,7 @@ void Cylinder3::GetMesh(std::vector<Vector3>& Vertices, std::vector<uint16_t>& I
 
 void Cylinder3::GetWireframe(std::vector<Vector3>& Vertices, std::vector<uint16_t>& Indices)
 {
-    const auto& CylinderFaces = GetCylinderFaces();
+    const std::array<Maths::TVector3<float>, 8>& CylinderFaces = GetCylinderFaces();
 
 	int nPts = (int)CylinderFaces.size();
 	Vector3 s = Vector3(Radius, Height * 0.5f, Radius);

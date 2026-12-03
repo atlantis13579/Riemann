@@ -46,6 +46,8 @@
 #include "../Src/Fluid/AerodynamicsRigidCoupling.h"
 #include "../Src/Fluid/AerodynamicsSimulation.h"
 #include "../Renderer/AerodynamicsVolume.h"
+#include "../Src/Continuum/PhaseChangeMPM.h"
+#include "../Src/Fluid/MarchingCubes.h"
 #include "../Src/Fluid/FluidRigidCoupling.h"
 #include "../Src/Fluid/FluidSimulation.h"
 #include "../Src/Modules/Tools/PhysxBinaryParser.h"
@@ -84,14 +86,16 @@ namespace Riemann
 		int GetSolverPanelIndex(ResolutionPhaseSolver Solver)
 		{
 			for (int Index = 0; Index < 4; ++Index)
-				if (SolverPanelAlgorithms[Index] == Solver) return Index;
+			    if (SolverPanelAlgorithms[Index] == Solver)
+				return Index;
 			return 0;
 		}
 
 		int GetBackendPanelIndex(SolverBackend Backend)
 		{
 			for (int Index = 0; Index < 5; ++Index)
-				if (SolverPanelBackends[Index] == Backend) return Index;
+			    if (SolverPanelBackends[Index] == Backend)
+				return Index;
 			return 0;
 		}
 
@@ -518,18 +522,23 @@ namespace Riemann
 				if (std::fabs(Ray.Dir[Axis]) <= 1.0e-7f)
 				{
 					if (Ray.Origin[Axis] < BoundsMin[Axis]
-						|| Ray.Origin[Axis] > BoundsMax[Axis]) return false;
+						|| Ray.Origin[Axis] > BoundsMax[Axis])
+						return false;
 					continue;
 				}
 				float T0 = (BoundsMin[Axis] - Ray.Origin[Axis]) / Ray.Dir[Axis];
 				float T1 = (BoundsMax[Axis] - Ray.Origin[Axis]) / Ray.Dir[Axis];
-				if (T1 < T0) std::swap(T0, T1);
+				if (T1 < T0)
+				    std::swap(T0, T1);
 				NearTime = std::max(NearTime, T0);
 				FarTime = std::min(FarTime, T1);
-				if (FarTime < NearTime) return false;
+				if (FarTime < NearTime)
+				    return false;
 			}
-			if (NearHitTime) *NearHitTime = NearTime;
-			if (FarHitTime) *FarHitTime = FarTime;
+			if (NearHitTime)
+			    *NearHitTime = NearTime;
+			if (FarHitTime)
+			    *FarHitTime = FarTime;
 			return FarTime >= 0.0f;
 		}
 
@@ -573,7 +582,8 @@ namespace Riemann
 					*HitPoint = Ray.Origin + Ray.Dir * HighTime;
 					return true;
 				}
-				if (SampleTime >= FarTime) break;
+				if (SampleTime >= FarTime)
+				    break;
 				PreviousTime = SampleTime;
 			}
 			return false;
@@ -616,40 +626,58 @@ namespace Riemann
 
 		FluidBackend ParseFluidBackend(const std::string& Name)
 		{
-			if (Name == "simd") return FluidBackend::SIMD;
-			if (Name == "cuda") return FluidBackend::CUDA;
-			if (Name == "metal") return FluidBackend::Metal;
-			if (Name == "compute" || Name == "compute_shader")
-				return FluidBackend::ComputeShader;
-			return FluidBackend::CPU;
+		    if (Name == "simd")
+			return FluidBackend::SIMD;
+		    if (Name == "cuda")
+			return FluidBackend::CUDA;
+		    if (Name == "metal")
+			return FluidBackend::Metal;
+		    if (Name == "compute" || Name == "compute_shader")
+			return FluidBackend::ComputeShader;
+		    return FluidBackend::CPU;
 		}
 
 		AerodynamicsSimulation* CreateSmokeWithFallback(PhysicsWorld* world,
 			const AerodynamicsSimulationSettings& requested,
 			const AerodynamicsRigidCouplingSettings& coupling, bool coupleRigids)
 		{
-			auto attempt = [&](FluidBackend backend, bool interactiveCPU) -> AerodynamicsSimulation*
+			struct AttemptCallable
 			{
-				AerodynamicsSimulationSettings settings = requested;
-				settings.Backend = backend;
-				settings.AllowBackendFallback = false;
-				if (interactiveCPU)
+				const AerodynamicsSimulationSettings& requested;
+				PhysicsWorld *& world;
+				const AerodynamicsRigidCouplingSettings& coupling;
+				bool& coupleRigids;
+
+				AerodynamicsSimulation * operator()(FluidBackend backend, bool interactiveCPU) const
 				{
-					settings.Resolution = Vector3i(std::min(settings.Resolution.x, 48),
-						std::min(settings.Resolution.y, 80), std::min(settings.Resolution.z, 48));
-					settings.PressureIterations = std::min(settings.PressureIterations, 24);
+					AerodynamicsSimulationSettings settings = requested;
+					settings.Backend = backend;
+					settings.AllowBackendFallback = false;
+					if (interactiveCPU)
+					{
+						settings.Resolution = Vector3i(std::min(settings.Resolution.x, 48),
+							std::min(settings.Resolution.y, 80), std::min(settings.Resolution.z, 48));
+						settings.PressureIterations = std::min(settings.PressureIterations, 24);
+					}
+					return world->CreateAerodynamics(settings, coupling, coupleRigids, true);
 				}
-				return world->CreateAerodynamics(settings, coupling, coupleRigids, true);
 			};
-			if (AerodynamicsSimulation* simulation = attempt(requested.Backend, false)) return simulation;
-			if (!requested.AllowBackendFallback) return nullptr;
+			AttemptCallable attempt{requested, world, coupling, coupleRigids};
+			if (AerodynamicsSimulation *simulation = attempt(requested.Backend, false))
+			    return simulation;
+			if (!requested.AllowBackendFallback)
+			    return nullptr;
 			if (requested.Backend != FluidBackend::Metal)
-				if (AerodynamicsSimulation* simulation = attempt(FluidBackend::Metal, false)) return simulation;
+			    if (AerodynamicsSimulation *simulation = attempt(FluidBackend::Metal, false))
+				return simulation;
 			if (requested.Backend != FluidBackend::ComputeShader)
-				if (AerodynamicsSimulation* simulation = attempt(FluidBackend::ComputeShader, false)) return simulation;
+			    if (AerodynamicsSimulation *simulation = attempt(FluidBackend::ComputeShader, false))
+				return simulation;
 			if (requested.Backend != FluidBackend::CUDA)
-				if (AerodynamicsSimulation* simulation = attempt(FluidBackend::CUDA, false)) return simulation;
-			if (requested.Backend != FluidBackend::CPU) return attempt(FluidBackend::CPU, true);
+			    if (AerodynamicsSimulation *simulation = attempt(FluidBackend::CUDA, false))
+				return simulation;
+			if (requested.Backend != FluidBackend::CPU)
+			    return attempt(FluidBackend::CPU, true);
 			return nullptr;
 		}
 	}
@@ -781,7 +809,8 @@ namespace Riemann
 			}
 			{
 				std::lock_guard<std::mutex> Lock(m_ImguiMutex);
-				if (m_CharacterInputActive) return;
+				if (m_CharacterInputActive)
+				    return;
 			}
 			if (m_CuttingPanelActive || m_MeshSimplificationPanelActive)
 			{
@@ -802,10 +831,10 @@ namespace Riemann
 	WorldViewer::~WorldViewer()
 	{
 #ifdef RIEMANN_ROBOTICS_TRAINING
-		if (m_RoboticsTraining) m_RoboticsTraining->stop();
+	    if (m_RoboticsTraining)
+		m_RoboticsTraining->stop();
 #endif
-		DeactivateGasDemo();
-		DeactivateFluidDemo();
+		DeactivateFieldSimulation();
 		if (m_RenderThread)
 		{
 			m_RenderThread->Submit([](Renderer& renderer) {
@@ -818,8 +847,25 @@ namespace Riemann
 	bool WorldViewer::ActivateConfiguredFieldSimulation()
 	{
 		const SceneFieldSimulationDesc& desc = m_World->GetFieldSimulation();
-		if (desc.Type == "snow_simulation_3d") return ActivateSnowDemo();
-		if (desc.Type == "sand_simulation_3d") return ActivateSnowDemo(true);
+		if (desc.Type == "snow_simulation_3d")
+		    return ActivateSnowDemo();
+		if (desc.Type == "sand_simulation_3d")
+		    return ActivateSnowDemo(true);
+		if (desc.Type == "phasechange")
+		{
+			StaticMesh shape;
+			if (!shape.LoadObj(desc.MaterialMesh.c_str()))
+			{
+				return false;
+			}
+			std::unique_ptr<PhaseChangeMPM> wax(new PhaseChangeMPM());
+			if (!wax->Initialize(shape, desc.DropHeight, desc.BoundsMin.y))
+			{
+				return false;
+			}
+			m_Wax = std::move(wax);
+			return true;
+		}
 		if (!desc.IsConfigured())
 		{
 			return true;
@@ -878,21 +924,25 @@ namespace Riemann
 
 		if (desc.Type == "aerodynamics3d")
 		{
-			const auto& Settings = desc.Aerodynamics;
+			const Riemann::AerodynamicsSimulationSettings& Settings = desc.Aerodynamics;
 			if (Settings.Algorithm == AerodynamicsAlgorithm::Incompressible
-				&& (!m_RenderThread || !m_RenderThread->SupportsDensityVolume() || !desc.Regions.empty())) return false;
+				&& (!m_RenderThread || (!m_RenderThread->SupportsDensityVolume() && Settings.Combustion.Rate == 0.0f) || !desc.Regions.empty()))
+				return false;
 			AerodynamicsRigidCouplingSettings Coupling;
 			Coupling.SurfaceSamplesPerAxis = desc.SurfaceSamplesPerAxis; Coupling.DragCoefficient = desc.DragCoefficient;
 			Coupling.MaxLinearAcceleration = desc.MaxLinearAcceleration; Coupling.MaxAngularAcceleration = desc.MaxAngularAcceleration;
 			m_AerodynamicsSimulation = Settings.Algorithm == AerodynamicsAlgorithm::Incompressible
 				? CreateSmokeWithFallback(m_World->GetSimulation(), Settings, Coupling, desc.RigidCoupling)
 				: m_World->GetSimulation()->CreateAerodynamics(Settings, Coupling, desc.RigidCoupling, true);
-			if (!m_AerodynamicsSimulation) return false;
+			if (!m_AerodynamicsSimulation)
+			    return false;
 			m_AerodynamicsCoupling = m_World->GetSimulation()->GetAerodynamicsCoupling();
-			for (const auto& Region : desc.Regions)
+			for (const Riemann::SceneFieldRegion& Region : desc.Regions)
 			{
-				if (Region.SetDensity) m_AerodynamicsSimulation->SetDensityBox(Region.Min, Region.Max, Region.Density);
-				if (Region.SetVelocity) m_AerodynamicsSimulation->SetVelocityBox(Region.Min, Region.Max, Region.Velocity);
+			    if (Region.SetDensity)
+				m_AerodynamicsSimulation->SetDensityBox(Region.Min, Region.Max, Region.Density);
+			    if (Region.SetVelocity)
+				m_AerodynamicsSimulation->SetVelocityBox(Region.Min, Region.Max, Region.Velocity);
 			}
 			m_GasDemoActive = true; m_GasRenderFrame = 0; m_AerodynamicsPaused = false;
 			return true;
@@ -924,38 +974,60 @@ namespace Riemann
 
 	void WorldViewer::UpdateFluidDemo()
 	{
-		if (!m_FluidDemoActive || m_FluidSimulation == nullptr) return;
-		m_FluidSimulation->Step(1.0f / 60.0f);
-		if ((++m_FluidRenderFrame & 1) == 0) SubmitFluidSurface();
+	    if (!m_FluidDemoActive || m_FluidSimulation == nullptr)
+		return;
+	    m_FluidSimulation->Step(1.0f / 60.0f);
+	    if ((++m_FluidRenderFrame & 1) == 0 || m_ViewerPaused)
+		{
+			SubmitFluidSurface();
+		}
 	}
 
 	void WorldViewer::SubmitFluidSurface()
 	{
-		if (!m_FluidDemoActive || m_FluidSimulation == nullptr || m_RenderThread == nullptr) return;
-		std::shared_ptr<RenderMeshDesc> surface(new RenderMeshDesc());
-		if (!BuildWaterSurfaceMesh(*m_FluidSimulation, "fluid_demo.water", surface.get())) return;
-		surface->WorldTransform = m_FluidSimulation->GetContainerTransform()
-			* surface->WorldTransform;
-		if (surface->Vertices.size() > (size_t)std::numeric_limits<int>::max()
-			|| surface->Indices.size() > (size_t)std::numeric_limits<int>::max()) return;
-		m_RenderThread->Submit([surface](Renderer& renderer) {
-			RenderTransformUpdate transform;
-			transform.Id = surface->Id;
-			transform.WorldTransform = surface->WorldTransform;
-			renderer.UpdateTransform(transform);
-			renderer.UpdateMeshGeometry(surface->Id.c_str(),
-				surface->Vertices.empty() ? nullptr : surface->Vertices.data(),
-				(int)surface->Vertices.size(),
-				surface->Indices.empty() ? nullptr : surface->Indices.data(),
-				(int)surface->Indices.size());
-		});
+	    if (!m_FluidDemoActive || m_FluidSimulation == nullptr || m_RenderThread == nullptr)
+		return;
+	    std::shared_ptr<RenderMeshDesc> surface(new RenderMeshDesc());
+	    if (!BuildWaterSurfaceMesh(*m_FluidSimulation, "fluid_demo.water", surface.get()))
+		return;
+	    surface->WorldTransform = m_FluidSimulation->GetContainerTransform() * surface->WorldTransform;
+	    if (surface->Vertices.size() > (size_t)std::numeric_limits<int>::max() || surface->Indices.size() > (size_t)std::numeric_limits<int>::max())
+		return;
+	    m_RenderThread->Submit([surface](Renderer &renderer)
+				   {
+				       RenderTransformUpdate transform;
+				       transform.Id = surface->Id;
+				       transform.WorldTransform = surface->WorldTransform;
+				       renderer.UpdateTransform(transform);
+				       renderer.UpdateMeshGeometry(surface->Id.c_str(),
+								   surface->Vertices.empty() ? nullptr : surface->Vertices.data(),
+								   (int)surface->Vertices.size(),
+								   surface->Indices.empty() ? nullptr : surface->Indices.data(),
+								   (int)surface->Indices.size());
+				   });
+	}
+
+	void WorldViewer::DeactivateFieldSimulation()
+	{
+		if (m_Wax && m_RenderThread)
+		{
+			m_RenderThread->Submit([](Renderer& renderer)
+			{
+				renderer.DeleteMesh("melting_wax");
+			});
+		}
+		m_Checkpoint.reset();
+		m_Wax.reset();
+		DeactivateSnowDemo();
+		DeactivateGasDemo();
+		DeactivateFluidDemo();
 	}
 
 	void WorldViewer::DeactivateGasDemo()
 	{
-		DeactivateSnowDemo();
 		const bool wasActive = m_GasDemoActive;
-		if (m_World && m_World->GetSimulation()) m_World->GetSimulation()->RemoveAerodynamics();
+		if (m_World && m_World->GetSimulation())
+		    m_World->GetSimulation()->RemoveAerodynamics();
 		m_AerodynamicsCoupling = nullptr; m_AerodynamicsSimulation = nullptr;
 		m_GasDemoActive = false;
 		m_GasRenderFrame = 0;
@@ -965,74 +1037,142 @@ namespace Riemann
 				renderer.ClearDensityVolume();
 				renderer.DeleteMesh("gas_demo.density.compressed");
 				renderer.DeleteMesh("gas_demo.density.rarefied");
+				for (int I = 0; I < FlameSliceBands; ++I)
+				{
+					renderer.DeleteMesh(("gas_demo.density.fire." + std::to_string(I)).c_str());
+				}
 			});
 		}
 	}
 
 
-	void WorldViewer::UpdateGasDemo(float DeltaTime)
+	static RenderMeshDesc BuildWaxMesh(const PhaseChangeMPM& wax)
 	{
-		if (!m_GasDemoActive || !m_AerodynamicsSimulation || m_AerodynamicsPaused) return;
-		(void)DeltaTime; // PhysicsWorld has already advanced the coupled simulation.
-		if (!m_AerodynamicsSimulation->IsInitialized())
+		RenderMeshDesc mesh;
+		mesh.Id = "melting_wax";
+		mesh.Color = Vector4(0.91f, 0.44f, 0.16f, 1);
+		mesh.FillMode = RenderFillMode::Solid;
+		mesh.WorldTransform = Transform::Identity();
+		FluidSurfaceMesh surface;
+		if (wax.BuildSurface(surface))
 		{
-			m_AerodynamicsPaused = true;
-			std::lock_guard<std::mutex> Lock(m_ImguiMutex); m_ImguiAerodynamicsPanel.Status = "Aerodynamics device error"; return;
+			mesh.Indices.swap(surface.Indices);
+			mesh.Vertices.reserve(surface.Positions.size());
+			for (size_t i = 0; i < surface.Positions.size(); ++i)
+			{
+				mesh.Vertices.emplace_back(surface.Positions[i], surface.Normals[i]);
+			}
 		}
-		++m_GasRenderFrame; SubmitGasDensity();
+		return mesh;
 	}
 
-	void WorldViewer::SubmitGasDensity()
+	void WorldViewer::UpdateWaxDemo(float dt)
 	{
-		if (!m_GasDemoActive || m_AerodynamicsSimulation == nullptr || m_RenderThread == nullptr) return;
-		if (m_RenderThread->SupportsDensityVolume())
+		if (!m_Wax || m_Wax->IsSettled())
 		{
-			std::shared_ptr<DensityVolumeDesc> volume(new DensityVolumeDesc());
-			if (!BuildAerodynamicsDensityVolume(*m_AerodynamicsSimulation, volume.get(),
-				m_World->GetFieldSimulation().VisualizationThreshold, m_World->GetFieldSimulation().TracerExtinction, m_World->GetFieldSimulation().TracerColor)) return;
-			m_RenderThread->Submit([volume](Renderer& renderer) { renderer.UpdateDensityVolume(*volume); });
 			return;
 		}
-		if ((m_GasRenderFrame & 1) != 0) return;
+		m_Wax->Step(dt);
+		if (m_RenderThread)
+		{
+			const std::shared_ptr<RenderMeshDesc> mesh = std::make_shared<RenderMeshDesc>(BuildWaxMesh(*m_Wax));
+			m_RenderThread->Submit([mesh](Renderer& renderer)
+			{
+				renderer.UpdateMeshGeometry(mesh->Id.c_str(), mesh->Vertices.data(), static_cast<int>(mesh->Vertices.size()),
+					mesh->Indices.data(), static_cast<int>(mesh->Indices.size()));
+			});
+		}
+	}
+
+	void WorldViewer::UpdateGasDemo()
+	{
+	    if (!m_GasDemoActive || !m_AerodynamicsSimulation || m_AerodynamicsPaused)
+		return;
+	    if (!m_AerodynamicsSimulation->IsInitialized())
+	    {
+		m_AerodynamicsPaused = true;
+		std::lock_guard<std::mutex> Lock(m_ImguiMutex);
+		m_ImguiAerodynamicsPanel.Status = "Aerodynamics device error";
+		return;
+	    }
+		++m_GasRenderFrame;
+		SubmitGasDensity();
+	}
+
+	void WorldViewer::SubmitGasDensity(bool CameraMoved)
+	{
+	    if (!m_GasDemoActive || m_AerodynamicsSimulation == nullptr || m_RenderThread == nullptr)
+		return;
+	    if (m_RenderThread->SupportsDensityVolume())
+	    {
+		std::shared_ptr<DensityVolumeDesc> volume(new DensityVolumeDesc());
+		if (!BuildAerodynamicsDensityVolume(*m_AerodynamicsSimulation, volume.get(),
+						    m_World->GetFieldSimulation().VisualizationThreshold, m_World->GetFieldSimulation().TracerExtinction, m_World->GetFieldSimulation().TracerColor))
+		    return;
+		m_RenderThread->Submit([volume](Renderer &renderer)
+				       {
+					   renderer.UpdateDensityVolume(*volume);
+				       });
+		return;
+	    }
+	    const CameraDesc Camera = GetViewCamera();
+		const Vector3 ToEye = (Camera.Eye - Camera.At).SafeUnit();
+		const bool Slices = m_AerodynamicsSimulation->GetSettings().Combustion.Rate > 0.0f;
+		const bool NewSliceView = Slices && (ToEye - m_LastFlameSliceView).SquareLength() > 1.0e-4f;
+		if (CameraMoved ? !NewSliceView : (!NewSliceView && (m_GasRenderFrame & 1) != 0))
+		{
+			return;
+		}
 		std::shared_ptr<std::vector<RenderMeshDesc>> meshes(new std::vector<RenderMeshDesc>());
 		GasDensityVisualizationSettings visualization;
-		visualization.RelativeThreshold = 0.08f;
-		if (!BuildGasDensityMeshes(*m_AerodynamicsSimulation,
-			"gas_demo.density", meshes.get(), visualization)) return;
-		m_RenderThread->Submit([meshes](Renderer& renderer) {
-			for (const RenderMeshDesc& mesh : *meshes)
-			{
-				if (mesh.Vertices.size() > (size_t)std::numeric_limits<int>::max()
-					|| mesh.Indices.size() > (size_t)std::numeric_limits<int>::max()) continue;
-				RenderTransformUpdate transform;
-				transform.Id = mesh.Id;
-				transform.WorldTransform = mesh.WorldTransform;
-				renderer.UpdateTransform(transform);
-				renderer.UpdateMeshGeometry(mesh.Id.c_str(),
-					mesh.Vertices.empty() ? nullptr : mesh.Vertices.data(),
-					(int)mesh.Vertices.size(),
-					mesh.Indices.empty() ? nullptr : mesh.Indices.data(),
-					(int)mesh.Indices.size());
-			}
-		});
+		visualization.ToEye = ToEye;
+	    visualization.RelativeThreshold = 0.08f;
+	    if (!BuildGasDensityMeshes(*m_AerodynamicsSimulation,
+				       "gas_demo.density", meshes.get(), visualization))
+		return;
+	    m_LastFlameSliceView = ToEye;
+	    m_RenderThread->Submit([meshes, NewSliceView](Renderer &renderer)
+				   {
+				       for (const RenderMeshDesc &mesh : *meshes)
+				       {
+					   if (mesh.Vertices.size() > (size_t)std::numeric_limits<int>::max() || mesh.Indices.size() > (size_t)std::numeric_limits<int>::max())
+					       continue;
+					   if (NewSliceView)
+					   {
+						   renderer.AddMesh(mesh);
+						   continue;
+					   }
+					   RenderTransformUpdate transform;
+					   transform.Id = mesh.Id;
+					   transform.WorldTransform = mesh.WorldTransform;
+					   renderer.UpdateTransform(transform);
+					   renderer.UpdateMeshGeometry(mesh.Id.c_str(),
+								       mesh.Vertices.empty() ? nullptr : mesh.Vertices.data(),
+								       (int)mesh.Vertices.size(),
+								       mesh.Indices.empty() ? nullptr : mesh.Indices.data(),
+								       (int)mesh.Indices.size());
+				       }
+				   });
 	}
 
 	void WorldViewer::ShootProjectile()
 	{
-		if (m_FluidDemoActive || m_GasDemoActive) return;
-		static int projectileId = 0;
-		const Vector3 p0 = GetCameraPosition();
-		const Vector3 direction = SafeUnitVector(m_CamCenter - p0, Vector3::UnitZ());
-
-		std::ostringstream ss;
-		ss << "projectile_" << projectileId++;
-		Geometry* geometry = m_World->AddProjectileSphere(ss.str(), p0, 0.5f, direction * 18.0f, Vector4(0.95f, 0.58f, 0.20f, 1.0f));
-		if (geometry)
+	    if (m_FluidDemoActive || m_GasDemoActive || m_Wax)
 		{
-			const SceneObjectInstance& instance = m_World->GetObjects().back();
-			AddGeometryToRender(instance.Id, geometry, instance.Color, instance.RenderBounds);
-			UpdateImguiState();
+			return;
 		}
+	    const Vector3 p0 = GetCameraPosition();
+	    const Vector3 direction = SafeUnitVector(m_CamCenter - p0, Vector3::UnitZ());
+
+	    std::ostringstream ss;
+	    ss << "projectile_" << m_NextProjectileId++;
+	    Geometry *geometry = m_World->AddProjectileSphere(ss.str(), p0, 0.5f, direction * 18.0f, Vector4(0.95f, 0.58f, 0.20f, 1.0f));
+	    if (geometry)
+	    {
+		const SceneObjectInstance &instance = m_World->GetObjects().back();
+		AddGeometryToRender(instance.Id, geometry, instance.Color, instance.RenderBounds);
+		UpdateImguiState();
+	    }
 	}
 
 	bool WorldViewer::LoadScene(const std::string& sceneFile, const std::string& configurationId)
@@ -1052,8 +1192,7 @@ namespace Riemann
 #ifdef RIEMANN_ROBOTICS_TRAINING
 		const bool newScene = FileNameOf(resolved) != m_CurrentSceneName || DirectoryOf(resolved) != m_SceneDirectory;
 #endif
-		DeactivateGasDemo();
-		DeactivateFluidDemo();
+		DeactivateFieldSimulation();
 
 		const std::string selectedConfiguration = !configurationId.empty() ? configurationId
 			: (FileNameOf(resolved) == m_CurrentSceneName && DirectoryOf(resolved) == m_SceneDirectory
@@ -1063,7 +1202,8 @@ namespace Riemann
 		if (FileNameOf(resolved) == "09_ragdoll_stairs.json")
 			m_World->SetRagdollAlgorithmOverride(m_RagdollDemoReduced
 				? RagdollAlgorithm::ReducedCoordinates : RagdollAlgorithm::JointConstraints);
-		else m_World->ClearRagdollAlgorithmOverride();
+		else
+			m_World->ClearRagdollAlgorithmOverride();
 		if (!m_World->LoadFromFile(resolved, &error, selectedConfiguration))
 		{
 			fprintf(stderr, "%s\n", error.c_str());
@@ -1078,8 +1218,13 @@ namespace Riemann
 		m_SceneDirectory = DirectoryOf(resolved);
 		m_CurrentSceneName = FileNameOf(resolved);
 #ifdef RIEMANN_ROBOTICS_TRAINING
-		if (newScene) m_RoboticsPanelMode = RoboticsPanelMode::Inference;
+		if (newScene)
+		    m_RoboticsPanelMode = RoboticsPanelMode::Inference;
 #endif
+		m_Checkpoint.reset();
+		m_CheckpointError.clear();
+		m_World->GetSimulation()->SetDebugContactCapture(true);
+		m_StepRequested = false;
 		m_ViewerPaused = m_World->GetVehicleCount() > 0;
 		m_VehicleSlowMotion = false;
 		m_VehiclePendingTime = 0;
@@ -1089,7 +1234,8 @@ namespace Riemann
 			std::fill(std::begin(m_MovementKeys), std::end(m_MovementKeys), false);
 			std::fill(std::begin(m_RobotKeys), std::end(m_RobotKeys), false);
 		}
-		if (m_World->IsRoboticsWalkingDemo()) m_World->SetRobotAutoWalk(m_RobotAutoWalk);
+		if (m_World->IsRoboticsWalkingDemo())
+		    m_World->SetRobotAutoWalk(m_RobotAutoWalk);
 		m_SceneDragActive = false;
 		m_FieldDragActive = false;
 		m_TankDragActive = false;
@@ -1117,8 +1263,7 @@ namespace Riemann
 	void WorldViewer::CreateSimulator()
 	{
 		m_ViewerPaused = false;
-		DeactivateGasDemo();
-		DeactivateFluidDemo();
+		DeactivateFieldSimulation();
 		++m_SceneGeneration;
 		m_World->Reset();
 		m_RenderBindings.clear();
@@ -1132,11 +1277,17 @@ namespace Riemann
 	void WorldViewer::UpdateSimulator(float dt)
 	{
 		ApplyImguiCommands();
-		if (m_ViewerPaused)
+		if (m_ViewerPaused && !m_StepRequested)
 		{
 			m_PhysicsFps = 0.0;
 			UpdateImguiState();
 			return;
+		}
+		const bool singleStep = m_StepRequested;
+		m_StepRequested = false;
+		if (singleStep)
+		{
+			dt = m_World->GetVehicleCount() > 0 ? 1.0f / 120.0f : 1.0f / 60.0f;
 		}
 		Vector3 CharacterInput = Vector3::Zero(), RobotInput = Vector3::Zero(); bool JumpRequested;
 		{
@@ -1156,7 +1307,8 @@ namespace Riemann
 		{
 			const float MoveSpeed = 3.0f, JumpSpeed = 5.0f;
 			m_World->GetDemoCharacter()->SetMoveVelocity(CharacterInput.SafeUnit() * MoveSpeed);
-			if (JumpRequested) m_World->GetDemoCharacter()->Jump(JumpSpeed);
+			if (JumpRequested)
+			    m_World->GetDemoCharacter()->Jump(JumpSpeed);
 		}
 		ApplyVehicleCommands();
 		ApplySnowCommands();
@@ -1167,20 +1319,29 @@ namespace Riemann
 		UpdateFluidDemo();
 		if (m_World->GetVehicleCount() > 0)
 		{
-			const auto* vehicle = m_World->GetVehicle(0);
+			const Riemann::VehicleDeformation* vehicle = m_World->GetVehicle(0);
 			const Vector3 previous = vehicle->GetWorldTransform().pos;
-			// Slow playback changes elapsed time, not the crash solver's timestep.
-			m_VehiclePendingTime = std::min(0.1f, m_VehiclePendingTime + dt * (m_VehicleSlowMotion ? 0.25f : 1.0f));
-			while (m_VehiclePendingTime >= 1.0f / 120.0f)
+			constexpr float vehicleStep = 1.0f / 120.0f;
+			if (singleStep)
 			{
-				m_World->Step(1.0f / 120.0f);
-				m_VehiclePendingTime -= 1.0f / 120.0f;
+				m_World->Step(vehicleStep);
+			}
+			else
+			{
+				// Slow playback changes elapsed time, not the crash solver's timestep.
+				m_VehiclePendingTime = std::min(0.1f, m_VehiclePendingTime + dt * (m_VehicleSlowMotion ? 0.25f : 1.0f));
+				while (m_VehiclePendingTime >= vehicleStep)
+				{
+					m_World->Step(vehicleStep);
+					m_VehiclePendingTime -= vehicleStep;
+				}
 			}
 			if (vehicle->GetFrontBumper(0) && !m_World->GetVehicleDynamics(0))
 			{
 				const Vector3 travel = vehicle->GetWorldTransform().pos - previous;
 				m_CamCenter += travel;
-				if (!travel.IsZero()) UpdateCamera();
+				if (!travel.IsZero())
+				    UpdateCamera();
 			}
 		}
 		else if (const RobotController* Robot = m_World->GetRobotDemoController())
@@ -1204,8 +1365,10 @@ namespace Riemann
 				UpdateCamera();
 			}
 		}
-		else if (!m_AerodynamicsSimulation || !m_AerodynamicsPaused) m_World->Step(dt);
-		UpdateGasDemo(dt);
+		else if (!m_AerodynamicsSimulation || !m_AerodynamicsPaused)
+		    m_World->Step(dt);
+		UpdateGasDemo();
+		UpdateWaxDemo(dt);
 		UpdateSnowDemo(dt);
 		if (!m_RenderThread || m_RenderThread->IsActive())
 		{
@@ -1219,6 +1382,10 @@ namespace Riemann
 				SubmitDeformableMeshes();
 				SubmitGeometryQueryBounds();
 			}
+		}
+		if (m_ViewerPaused)
+		{
+			DrawDebugContacts();
 		}
 		UpdatePhysicsFps();
 		UpdateImguiState();
@@ -1290,15 +1457,17 @@ namespace Riemann
 
 	void WorldViewer::SetViewportSize(int width, int height)
 	{
-		if (width <= 0 || height <= 0) return;
-		m_ViewportWidth = width;
-		m_ViewportHeight = height;
-		if (m_CuttingPanelActive)
-		{
-			FrameCuttingBounds();
-			UpdateCamera();
-		}
-		else if (m_World && m_World->GetCameraSidebarPadding() > 0) UpdateCamera();
+	    if (width <= 0 || height <= 0)
+		return;
+	    m_ViewportWidth = width;
+	    m_ViewportHeight = height;
+	    if (m_CuttingPanelActive)
+	    {
+		FrameCuttingBounds();
+		UpdateCamera();
+	    }
+	    else if (m_World && m_World->GetCameraSidebarPadding() > 0)
+		UpdateCamera();
 	}
 
 	CameraDesc WorldViewer::GetViewCamera() const
@@ -1340,10 +1509,11 @@ namespace Riemann
 
 		// Measure the visible surfaces in orbit coordinates, including their current offsets.
 		Box3 bounds = Box3::Empty();
-		for (const auto& object : m_World->GetObjects())
+		for (const Riemann::SceneObjectInstance& object : m_World->GetObjects())
 		{
 			const TriangleMesh* mesh = object.GeometryPtr->GetShapeObj<TriangleMesh>();
-			if (!mesh || !object.RenderEnabled) continue;
+			if (!mesh || !object.RenderEnabled)
+			    continue;
 			const Transform pose = GetGeometryWorldTransform(object.GeometryPtr);
 			for (uint32_t i = 0; i < mesh->GetVertexCount(); ++i)
 			{
@@ -1351,7 +1521,8 @@ namespace Riemann
 				bounds.Encapsulate(Vector3(v.Dot(right), v.Dot(up), v.Dot(forward)));
 			}
 		}
-		if (bounds.Min.x > bounds.Max.x) return;
+		if (bounds.Min.x > bounds.Max.x)
+		    return;
 		const Vector3 center = bounds.GetCenter(), extent = bounds.GetExtent();
 		m_CamCenter = right * center.x + up * center.y + forward * center.z;
 		m_CuttingSceneScale = std::max(extent.Length() * 2.0f, 1.0e-4f);
@@ -1369,6 +1540,11 @@ namespace Riemann
 			return;
 		}
 
+		if (m_GasDemoActive && m_AerodynamicsSimulation && !m_RenderThread->SupportsDensityVolume()
+			&& m_AerodynamicsSimulation->GetSettings().Combustion.Rate > 0.0f)
+		{
+			SubmitGasDensity(true);
+		}
 		CameraDesc camera = GetViewCamera();
 		if (m_CuttingPanelActive || m_MeshSimplificationPanelActive)
 		{
@@ -1392,7 +1568,8 @@ namespace Riemann
 		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 		{
 			std::lock_guard<std::mutex> Lock(m_ImguiMutex);
-			if (m_RobotInputActive && (c == 'w' || c == 'a' || c == 's' || c == 'd' || c == 'q' || c == 'e')) return;
+			if (m_RobotInputActive && (c == 'w' || c == 'a' || c == 's' || c == 'd' || c == 'q' || c == 'e'))
+			    return;
 		}
 		if (c == 'a' || c == 'd' || c == 'w' || c == 's')
 		{
@@ -1426,13 +1603,25 @@ namespace Riemann
 			std::lock_guard<std::mutex> Lock(m_ImguiMutex);
 			const char Key = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 			const char RobotKeys[] = {'w', 'a', 's', 'd', 'q', 'e'};
-			for (int I = 0; I < 6; ++I) if (Key == RobotKeys[I]) m_RobotKeys[I] = down;
-			if (m_RobotInputActive) return;
-			if (Key == 'i') m_CharacterKeys[0] = down;
-			if (Key == 'j') m_CharacterKeys[1] = down;
-			if (Key == 'k') m_CharacterKeys[2] = down;
-			if (Key == 'l') m_CharacterKeys[3] = down;
-			if (Key == ' ') { if (down && !m_CharacterJumpHeld) m_CharacterJumpRequested = true; m_CharacterJumpHeld = down; }
+			for (int I = 0; I < 6; ++I)
+			    if (Key == RobotKeys[I])
+				m_RobotKeys[I] = down;
+			if (m_RobotInputActive)
+			    return;
+			if (Key == 'i')
+			    m_CharacterKeys[0] = down;
+			if (Key == 'j')
+			    m_CharacterKeys[1] = down;
+			if (Key == 'k')
+			    m_CharacterKeys[2] = down;
+			if (Key == 'l')
+			    m_CharacterKeys[3] = down;
+			if (Key == ' ')
+			{
+			    if (down && !m_CharacterJumpHeld)
+				m_CharacterJumpRequested = true;
+			    m_CharacterJumpHeld = down;
+			}
 		}
 		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 		if (c == 'w')
@@ -1457,7 +1646,8 @@ namespace Riemann
 	{
 		{
 			std::lock_guard<std::mutex> Lock(m_ImguiMutex);
-			if (m_RobotInputActive) return;
+			if (m_RobotInputActive)
+			    return;
 		}
 		Vector3 dir = m_CamCenter - GetCameraPosition();
 		dir.y = 0.0f;
@@ -1527,46 +1717,56 @@ namespace Riemann
 
 	bool WorldViewer::PaintTerrainAtRay(const Ray3& ray, bool firstStroke)
 	{
-		if (!m_World || m_CuttingPanelActive || m_MeshSimplificationPanelActive) return false;
-		TerrainBrushState brush;
-		{
-			std::lock_guard<std::mutex> lock(m_ImguiMutex);
-			brush = m_ImguiTerrainBrush;
-		}
-		if (brush.SceneGeneration != m_SceneGeneration || brush.ObjectId.empty()) return false;
-		Vector3 point;
-		float localHeight = 0.0f;
-		if (!m_World->RayCastTerrain(brush.ObjectId, ray.Origin, ray.Dir, 1000.0f, &point, &localHeight)) return false;
-		RayCastOption option;
-		option.Type = RayCastOption::RAYCAST_NEAREST;
-		option.HitBothSides = true;
-		option.MaxDist = 1000.0f;
-		RayCastResult nearest;
-		GeometryQuery* query = m_World->GetSimulation()->GetGeometryQuery();
-		if (query && query->RayCastQuery(ray.Origin, ray.Dir, option, &nearest)
-			&& nearest.hitTime + 0.01f < (point - ray.Origin).Length()) return false;
-		if (!firstStroke && (point - m_TerrainDragLastPoint).Length() < brush.Radius * 0.15f) return true;
-		if (firstStroke) m_TerrainDragTargetHeight = localHeight;
-		m_TerrainDragActive = true;
-		m_TerrainDragLastPoint = point;
-		const int mode = brush.Mode < 2 ? 0 : brush.Mode == 2 ? 1 : 2;
-		const float value = brush.Mode == 2 ? m_TerrainDragTargetHeight
-			: (brush.Mode == 1 ? -brush.Value : brush.Value) * brush.Strength;
-		const int changedSamples = m_World->EditTerrain(brush.ObjectId, point,
-			brush.Radius, value, mode, brush.Strength);
-		char status[96];
-		snprintf(status, sizeof(status), "Changed samples: %d", changedSamples);
-		{
-			std::lock_guard<std::mutex> lock(m_ImguiMutex);
-			m_ImguiTerrainStatus = status;
-		}
+	    if (!m_World || m_CuttingPanelActive || m_MeshSimplificationPanelActive)
+		return false;
+	    TerrainBrushState brush;
+	    {
+		std::lock_guard<std::mutex> lock(m_ImguiMutex);
+		brush = m_ImguiTerrainBrush;
+	    }
+	    if (brush.SceneGeneration != m_SceneGeneration || brush.ObjectId.empty())
+		return false;
+	    Vector3 point;
+	    float localHeight = 0.0f;
+	    if (!m_World->RayCastTerrain(brush.ObjectId, ray.Origin, ray.Dir, 1000.0f, &point, &localHeight))
+		return false;
+	    RayCastOption option;
+	    option.Type = RayCastOption::RAYCAST_NEAREST;
+	    option.HitBothSides = true;
+	    option.MaxDist = 1000.0f;
+	    RayCastResult nearest;
+	    GeometryQuery *query = m_World->GetSimulation()->GetGeometryQuery();
+	    if (query && query->RayCastQuery(ray.Origin, ray.Dir, option, &nearest) && nearest.hitTime + 0.01f < (point - ray.Origin).Length())
+		return false;
+	    if (!firstStroke && (point - m_TerrainDragLastPoint).Length() < brush.Radius * 0.15f)
+		return true;
+	    if (firstStroke)
+		m_TerrainDragTargetHeight = localHeight;
+	    m_TerrainDragActive = true;
+	    m_TerrainDragLastPoint = point;
+	    const int mode = brush.Mode < 2 ? 0 : brush.Mode == 2 ? 1
+								  : 2;
+	    const float value = brush.Mode == 2 ? m_TerrainDragTargetHeight
+						: (brush.Mode == 1 ? -brush.Value : brush.Value) * brush.Strength;
+	    const int changedSamples = m_World->EditTerrain(brush.ObjectId, point,
+							    brush.Radius, value, mode, brush.Strength);
+	    char status[96];
+	    snprintf(status, sizeof(status), "Changed samples: %d", changedSamples);
+	    {
+		std::lock_guard<std::mutex> lock(m_ImguiMutex);
+		m_ImguiTerrainStatus = status;
+	    }
 		SetHighlightedGeometry(nullptr);
 		return true;
 	}
 
 	void WorldViewer::SceneRayMsg(int x, int y, int width, int height)
 	{
-		if (m_SnowSimulation || m_SandSimulation) { MoveSnowCapsule(x,y,width,height); return; }
+	    if (m_SnowSimulation || m_SandSimulation)
+	    {
+		MoveSnowCapsule(x, y, width, height);
+		return;
+	    }
 		if (width <= 0 || height <= 0)
 		{
 			return;
@@ -1577,7 +1777,8 @@ namespace Riemann
 		m_FieldDragActive = false;
 		m_TankDragActive = false;
 		m_TerrainDragActive = false;
-		if (PaintTerrainAtRay(ray, true)) return;
+		if (PaintTerrainAtRay(ray, true))
+		    return;
 		Geometry* hitGeometry = nullptr;
 		Vector3 hitPoint = Vector3::Zero();
 		if (m_World && m_World->RayCastMouseControlGeometry(ray.Origin, ray.Dir, 1000.0f, &hitGeometry, &hitPoint)
@@ -1643,11 +1844,16 @@ namespace Riemann
 
 	void WorldViewer::SceneDragMsg(int x, int y, int width, int height)
 	{
-		if (m_SnowSimulation || m_SandSimulation) { MoveSnowCapsule(x,y,width,height); return; }
+	    if (m_SnowSimulation || m_SandSimulation)
+	    {
+		MoveSnowCapsule(x, y, width, height);
+		return;
+	    }
 		if (m_TerrainDragActive)
 		{
-			if (width > 0 && height > 0) PaintTerrainAtRay(BuildSceneRay(x, y, width, height), false);
-			return;
+		    if (width > 0 && height > 0)
+			PaintTerrainAtRay(BuildSceneRay(x, y, width, height), false);
+		    return;
 		}
 		if ((!m_SceneDragActive && !m_FieldDragActive && !m_TankDragActive)
 			|| m_World == nullptr || width <= 0 || height <= 0)
@@ -1660,7 +1866,8 @@ namespace Riemann
 			const int DeltaY = y - m_TankDragY;
 			m_TankDragX = x;
 			m_TankDragY = y;
-			if (DeltaX == 0 && DeltaY == 0) return;
+			if (DeltaX == 0 && DeltaY == 0)
+			    return;
 			m_TankTiltX = std::max(-1.35f, std::min(1.35f,
 				m_TankTiltX + (float)DeltaY * 0.005f));
 			m_TankTiltZ = std::max(-1.35f, std::min(1.35f,
@@ -1728,8 +1935,10 @@ namespace Riemann
 					}
 					if (m_AerodynamicsSimulation)
 					{
-						if (m_AerodynamicsSimulation->HasTracerField()) m_AerodynamicsSimulation->ApplyVelocityImpulse(InteractionPoint, Field.InteractionRadius, Impulse);
-						else m_AerodynamicsSimulation->ApplyImpulse(InteractionPoint, Field.InteractionRadius, Impulse);
+					    if (m_AerodynamicsSimulation->HasTracerField())
+						m_AerodynamicsSimulation->ApplyVelocityImpulse(InteractionPoint, Field.InteractionRadius, Impulse);
+					    else
+						m_AerodynamicsSimulation->ApplyImpulse(InteractionPoint, Field.InteractionRadius, Impulse);
 					}
 				}
 				m_FieldDragPoint = HitPoint;
@@ -1763,11 +1972,12 @@ namespace Riemann
 
 	void WorldViewer::SceneDragEndMsg()
 	{
-		if (m_SceneDragActive && m_World != nullptr) m_World->ReleaseMouseControl();
-		m_SceneDragActive = false;
-		m_FieldDragActive = false;
-		m_TankDragActive = false;
-		m_TerrainDragActive = false;
+	    if (m_SceneDragActive && m_World != nullptr)
+		m_World->ReleaseMouseControl();
+	    m_SceneDragActive = false;
+	    m_FieldDragActive = false;
+	    m_TankDragActive = false;
+	    m_TerrainDragActive = false;
 	}
 
 	void WorldViewer::MouseWheel(int zDelta, bool ctrlButtonDown)
@@ -1820,9 +2030,15 @@ namespace Riemann
 		std::string terrainStatus;
 		SolverPanelState solverPanel;
 		AerodynamicsPanelState aerodynamicsPanel;
+		BunnyPressPanelState bunnyPressPanel;
 		SnowPanelState snowPanel;
 		VehiclePanelState vehiclePanel;
 		bool viewerPaused = false;
+		bool canRestore = false;
+		uint64_t checkpointTick = 0;
+		std::string checkpointError;
+		uint64_t tick = 0;
+		size_t contactCount = 0;
 		std::string meshSimplificationPath;
 		std::string meshSimplificationStatus;
 #ifdef RIEMANN_ROBOTICS_TRAINING
@@ -1868,9 +2084,15 @@ namespace Riemann
 			terrainStatus = m_ImguiTerrainStatus;
 			solverPanel = m_ImguiSolverPanel;
 			aerodynamicsPanel = m_ImguiAerodynamicsPanel;
+			bunnyPressPanel = m_ImguiBunnyPressPanel;
 			snowPanel = m_ImguiSnowPanel;
 			vehiclePanel = m_ImguiVehiclePanel;
 			viewerPaused = m_ImguiViewerPaused;
+			canRestore = m_ImguiCanRestore;
+			checkpointTick = m_ImguiCheckpointTick;
+			checkpointError = m_ImguiCheckpointError;
+			tick = m_ImguiTick;
+			contactCount = m_ImguiContactCount;
 			cuttingMode = m_ImguiCuttingMode;
 			cuttingPieceCount = m_ImguiCuttingPieceCount;
 			cuttingPiecesX = m_ImguiCuttingPiecesX;
@@ -1961,17 +2183,61 @@ namespace Riemann
 				m_ImguiPendingRenderModeValue = mode;
 			}
 		}
-		if (imguiButton("Start"))
+		if (imguiButton("Restart"))
 		{
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
 			m_ImguiPendingRestartScene = true;
 			m_ImguiPendingRestartGeneration = solverPanel.SceneGeneration;
+		}
+		if (viewerPaused && !meshTool && imguiButton("Step one tick"))
+		{
+			std::lock_guard<std::mutex> lock(m_ImguiMutex);
+			m_ImguiPendingStep = true;
+			m_ImguiStepGeneration = solverPanel.SceneGeneration;
 		}
 		if (imguiButton(viewerPaused ? "Resume" : "Pause"))
 		{
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
 			m_ImguiPendingPauseToggle = true;
 			m_ImguiPendingPauseGeneration = solverPanel.SceneGeneration;
+		}
+		if (viewerPaused && !meshTool)
+		{
+			snprintf(text, sizeof(text), "Tick %llu | %zu contact points", static_cast<unsigned long long>(tick), contactCount);
+			imguiValue(text);
+			const RigidComputeFrameStats& compute = solverPanel.RigidCompute;
+			if (compute.DeviceBroadPhase || compute.DeviceDynamics)
+			{
+				snprintf(text, sizeof(text), "%s broad phase | %llu pairs", compute.DeviceBroadPhase ? "GPU" : "CPU",
+					static_cast<unsigned long long>(compute.BroadPhasePairs));
+				imguiValue(text);
+			}
+			if (compute.DeviceDynamics)
+			{
+				snprintf(text, sizeof(text), "Pair tests | %llu GPU, %llu CPU", static_cast<unsigned long long>(compute.DevicePairTests),
+					static_cast<unsigned long long>(compute.HostPairTests));
+				imguiValue(text);
+				snprintf(text, sizeof(text), "%llu GPU witnesses | %llu cached pairs", static_cast<unsigned long long>(compute.DeviceWitnesses),
+					static_cast<unsigned long long>(compute.CachedPairs));
+				imguiValue(text);
+				snprintf(text, sizeof(text), "GPU updates | %llu velocity, %llu pose", static_cast<unsigned long long>(compute.VelocityUpdates),
+					static_cast<unsigned long long>(compute.PoseUpdates));
+				imguiValue(text);
+			}
+			if (canRestore)
+			{
+				snprintf(text, sizeof(text), "Restore tick %llu", static_cast<unsigned long long>(checkpointTick));
+				if (imguiButton(text))
+				{
+					std::lock_guard<std::mutex> lock(m_ImguiMutex);
+					m_ImguiCheckpointAction = CheckpointAction::Restore;
+					m_ImguiCheckpointGeneration = solverPanel.SceneGeneration;
+				}
+			}
+			if (!checkpointError.empty())
+			{
+				imguiValue(checkpointError.c_str());
+			}
 		}
 		const bool showSolverPanel = !meshTool;
 		bool applySolver = showSolverPanel && DrawSolverPanel(solverPanel);
@@ -2025,13 +2291,18 @@ namespace Riemann
 			snprintf(text, sizeof(text), "Running grid: %d x %d x %d", aerodynamicsPanel.Resolution.x, aerodynamicsPanel.Resolution.y, aerodynamicsPanel.Resolution.z);
 			imguiValue(text);
 			imguiValue("Drag bodies or stir smoke");
-			if (!aerodynamicsPanel.Status.empty()) imguiValue(aerodynamicsPanel.Status.c_str());
+			if (!aerodynamicsPanel.Status.empty())
+			    imguiValue(aerodynamicsPanel.Status.c_str());
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
 			if (aerodynamicsPanel.SceneGeneration == m_ImguiAerodynamicsPanel.SceneGeneration)
 			{
 				m_ImguiAerodynamicsPanel.Backend = aerodynamicsPanel.Backend;
 				m_ImguiAerodynamicsPanel.GridScale = aerodynamicsPanel.GridScale;
-				if (apply) { m_ImguiPendingAerodynamicsPanel = aerodynamicsPanel; m_ImguiPendingAerodynamicsApply = true; }
+				if (apply)
+				{
+				    m_ImguiPendingAerodynamicsPanel = aerodynamicsPanel;
+				    m_ImguiPendingAerodynamicsApply = true;
+				}
 			}
 			hasDemoSolverSettings = true;
 		}
@@ -2040,12 +2311,32 @@ namespace Riemann
 			DrawSnowPanel(snowPanel);
 			hasDemoSolverSettings = true;
 		}
+		if (bunnyPressPanel.Active)
+		{
+			imguiLabel("Bunny Press");
+			bool changed = imguiSlider("Young's modulus", &bunnyPressPanel.YoungModulus, 6000.0f, 46000.0f, 1000.0f);
+			changed = imguiSlider("Damping", &bunnyPressPanel.Damping, 0.0f, 20.0f, 0.1f) || changed;
+			changed = imguiSlider("Press distance", &bunnyPressPanel.Travel, 0.0f, 1.0f, 0.01f) || changed;
+			changed = imguiSlider("Press Frequency (Hz)", &bunnyPressPanel.Frequency, 0.0f, 5.0f, 0.05f) || changed;
+			if (changed)
+			{
+				std::lock_guard<std::mutex> lock(m_ImguiMutex);
+				if (bunnyPressPanel.SceneGeneration == m_ImguiBunnyPressPanel.SceneGeneration)
+				{
+					m_ImguiBunnyPressPanel = bunnyPressPanel;
+					m_ImguiPendingBunnyPressPanel = bunnyPressPanel;
+					m_ImguiPendingBunnyPressChange = true;
+				}
+			}
+			hasDemoSolverSettings = true;
+		}
 		if (showSolverPanel && solverPanel.HasClothDemo)
 		{
 			applySolver = DrawClothPanel(solverPanel) || applySolver;
 			hasDemoSolverSettings = true;
 		}
-		if (hasDemoSolverSettings) imguiSeparatorLine();
+		if (hasDemoSolverSettings)
+		    imguiSeparatorLine();
 		if (showSolverPanel)
 		{
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
@@ -2105,15 +2396,18 @@ namespace Riemann
 				if (!inferencePanel)
 				{
 					imguiLabel("ELMAN EXECUTABLE");
-					if (elmanExecutablePath.empty()) imguiValue("No Elman executable selected");
-					else for (size_t offset = 0; offset < elmanExecutablePath.size(); offset += 34)
+					if (elmanExecutablePath.empty())
+					    imguiValue("No Elman executable selected");
+					else
+					    for (size_t offset = 0; offset < elmanExecutablePath.size(); offset += 34)
 						imguiValue(elmanExecutablePath.substr(offset, 34).c_str());
 					if (imguiButton("Select Elman EXE...", !m_RoboticsTrainingMode))
 					{
 						std::lock_guard<std::mutex> lock(m_ImguiMutex);
 						m_PendingBrowseElmanExecutable = true;
 					}
-					if (!elmanExecutableStatus.empty()) imguiValue(elmanExecutableStatus.c_str());
+					if (!elmanExecutableStatus.empty())
+					    imguiValue(elmanExecutableStatus.c_str());
 					if (!m_RoboticsTrainingMode)
 					{
 						const char* counts[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -2189,8 +2483,10 @@ namespace Riemann
 		{
 			imguiLabel(vehiclePanel.Dynamics ? "Vehicle Dynamics" : "Vehicle Crash Test");
 			int command = 0;
-			if (imguiButton("Focus Vehicle")) command = 2;
-			if (imguiCheck("Slow motion (0.25x)", vehiclePanel.SlowMotion)) command = 1;
+			if (imguiButton("Focus Vehicle"))
+			    command = 2;
+			if (imguiCheck("Slow motion (0.25x)", vehiclePanel.SlowMotion))
+			    command = 1;
 			bool changed = false;
 			if (vehiclePanel.Dynamics)
 			{
@@ -2203,8 +2499,20 @@ namespace Riemann
 				const char* Differentials[] = { "Open", "Limited slip", "Locked" };
 				changed = imguiCombo("Gear", &vehiclePanel.GearIndex, Gears, int(sizeof(Gears) / sizeof(Gears[0]))) || changed;
 				changed = imguiCombo("Differential", &vehiclePanel.Differential, Differentials, 3) || changed;
-				if (imguiButton("Drive forward")) { vehiclePanel.GearIndex = 2; vehiclePanel.Throttle = 0.5f; vehiclePanel.Brake = vehiclePanel.Handbrake = 0; changed = true; }
-				if (imguiButton("Park")) { vehiclePanel.GearIndex = 1; vehiclePanel.Throttle = 0; vehiclePanel.Brake = 1; changed = true; }
+				if (imguiButton("Drive forward"))
+				{
+				    vehiclePanel.GearIndex = 2;
+				    vehiclePanel.Throttle = 0.5f;
+				    vehiclePanel.Brake = vehiclePanel.Handbrake = 0;
+				    changed = true;
+				}
+				if (imguiButton("Park"))
+				{
+				    vehiclePanel.GearIndex = 1;
+				    vehiclePanel.Throttle = 0;
+				    vehiclePanel.Brake = 1;
+				    changed = true;
+				}
 				snprintf(text, sizeof(text), "Speed: %.1f m/s, engine: %.0f rpm", vehiclePanel.Speed, vehiclePanel.EngineRPM); imguiValue(text);
 				snprintf(text, sizeof(text), "Grounded: %d/4, load: %.0f N", vehiclePanel.GroundedWheels, vehiclePanel.Load); imguiValue(text);
 			}
@@ -2216,8 +2524,16 @@ namespace Riemann
 			if (command || changed)
 			{
 				std::lock_guard<std::mutex> lock(m_ImguiMutex);
-				if (command) { m_PendingVehicleCommand = command; m_PendingVehicleGeneration = vehiclePanel.SceneGeneration; }
-				if (changed) { m_PendingVehiclePanel = vehiclePanel; m_PendingVehicleControls = true; }
+				if (command)
+				{
+				    m_PendingVehicleCommand = command;
+				    m_PendingVehicleGeneration = vehiclePanel.SceneGeneration;
+				}
+				if (changed)
+				{
+				    m_PendingVehiclePanel = vehiclePanel;
+				    m_PendingVehicleControls = true;
+				}
 			}
 		}
 		if (!demoNames.empty())
@@ -2613,22 +2929,30 @@ namespace Riemann
 				meshes.push_back(std::move(waterSurface));
 			}
 		}
+		if (m_Wax)
+		{
+			meshes.push_back(BuildWaxMesh(*m_Wax));
+		}
 		std::shared_ptr<DensityVolumeDesc> gasVolume;
 		if (m_GasDemoActive && m_AerodynamicsSimulation != nullptr)
 		{
 			std::vector<RenderMeshDesc> gasMeshes;
 			GasDensityVisualizationSettings visualization;
+			const CameraDesc Camera = GetViewCamera();
+			visualization.ToEye = Camera.Eye - Camera.At;
 			visualization.RelativeThreshold = 0.08f;
 			if (m_RenderThread && m_RenderThread->SupportsDensityVolume())
 			{
 				gasVolume.reset(new DensityVolumeDesc());
 				if (!BuildAerodynamicsDensityVolume(*m_AerodynamicsSimulation, gasVolume.get(),
-					m_World->GetFieldSimulation().VisualizationThreshold, m_World->GetFieldSimulation().TracerExtinction, m_World->GetFieldSimulation().TracerColor)) gasVolume.reset();
+					m_World->GetFieldSimulation().VisualizationThreshold, m_World->GetFieldSimulation().TracerExtinction, m_World->GetFieldSimulation().TracerColor))
+					gasVolume.reset();
 			}
 			else if (BuildGasDensityMeshes(*m_AerodynamicsSimulation,
 				"gas_demo.density", &gasMeshes, visualization))
 			{
-				for (RenderMeshDesc& gasMesh : gasMeshes) meshes.push_back(std::move(gasMesh));
+			    for (RenderMeshDesc &gasMesh : gasMeshes)
+				meshes.push_back(std::move(gasMesh));
 			}
 		}
 		if (m_CuttingPanelActive || m_MeshSimplificationPanelActive)
@@ -2663,7 +2987,8 @@ namespace Riemann
 				{
 					renderer.AddMesh(mesh);
 				}
-				if (gasVolume) renderer.UpdateDensityVolume(*gasVolume);
+				if (gasVolume)
+				    renderer.UpdateDensityVolume(*gasVolume);
 			});
 		}
 
@@ -2699,8 +3024,7 @@ namespace Riemann
 
 	bool WorldViewer::LoadCuttingPanel()
 	{
-		DeactivateGasDemo();
-		DeactivateFluidDemo();
+		DeactivateFieldSimulation();
 		RefreshObjList();
 		if (m_CuttingObjPath.empty())
 		{
@@ -2822,7 +3146,8 @@ namespace Riemann
 			return false;
 		}
 
-		if (!IsConvexDecompositionMode(params.Mode)) m_CuttingSeparation = 0.0f;
+		if (!IsConvexDecompositionMode(params.Mode))
+		    m_CuttingSeparation = 0.0f;
 		m_CuttingMode = std::max(0, std::min(m_CuttingMode, (int)MeshCuttingMode_Count - 1));
 		m_CuttingPieceCount = std::max(2, std::min(m_CuttingPieceCount, 64));
 		m_CuttingPiecesX = std::max(1, std::min(m_CuttingPiecesX, 64));
@@ -2880,8 +3205,7 @@ namespace Riemann
 
 	bool WorldViewer::LoadMeshSimplificationPanel()
 	{
-		DeactivateGasDemo();
-		DeactivateFluidDemo();
+		DeactivateFieldSimulation();
 		RefreshMeshFileList();
 		if (m_MeshSimplificationPath.empty())
 		{
@@ -3157,12 +3481,13 @@ namespace Riemann
 
 	void WorldViewer::SubmitCuttingTransforms()
 	{
-		if (!m_CuttingPanelActive || m_CuttingPieces.empty()) return;
-		for (const CuttingRenderPiece& piece : m_CuttingPieces)
-		{
-			RigidBody* body = piece.GeometryPtr->GetParent<RigidBody>();
-			body->X = piece.Center + piece.SeparationOffset * m_CuttingSeparation;
-		}
+	    if (!m_CuttingPanelActive || m_CuttingPieces.empty())
+		return;
+	    for (const CuttingRenderPiece &piece : m_CuttingPieces)
+	    {
+		RigidBody *body = piece.GeometryPtr->GetParent<RigidBody>();
+		body->X = piece.Center + piece.SeparationOffset * m_CuttingSeparation;
+	    }
 		m_World->GetSimulation()->SynchronizeSceneQueries();
 		FrameCuttingBounds();
 		UpdateCamera();
@@ -3204,21 +3529,65 @@ namespace Riemann
 
 	void WorldViewer::SubmitDeformableMeshes()
 	{
-		if (!m_World || !m_RenderThread) return;
-		auto* World = m_World->GetSimulation(); if (!World) return;
-		std::vector<Geometry*> Geometries;
-		for (size_t I = 0; I < World->GetClothCount(); ++I) Geometries.push_back(World->GetCloth(I)->GetRenderGeometry());
-		for (auto* Body : World->GetDeformableBodies()) Geometries.push_back(Body->GetRenderGeometry());
-		if (Geometries.empty()) return;
-		auto Meshes = std::make_shared<std::vector<RenderMeshDesc>>();
-		for (const auto& Object : m_World->GetObjects())
-			if (Object.RenderEnabled && std::find(Geometries.begin(), Geometries.end(), Object.GeometryPtr) != Geometries.end())
-				BuildGeometryMeshes(Object.GeometryPtr, Object.Id, Object.Color, Object.RenderBounds, Meshes.get());
-		m_RenderThread->Submit([Meshes](Renderer& Renderer) {
-			for (const auto& Mesh : *Meshes)
+	    if (!m_World || !m_RenderThread)
+		return;
+	    Riemann::PhysicsWorld *World = m_World->GetSimulation();
+	    if (!World)
+		return;
+	    std::vector<Geometry *> Geometries;
+	    for (size_t I = 0; I < World->GetClothCount(); ++I)
+		Geometries.push_back(World->GetCloth(I)->GetRenderGeometry());
+	    for (Riemann::DeformableBody *Body : World->GetDeformableBodies())
+		Geometries.push_back(Body->GetRenderGeometry());
+	    if (Geometries.empty())
+		return;
+	    std::shared_ptr<std::vector<Riemann::RenderMeshDesc>> Meshes = std::make_shared<std::vector<RenderMeshDesc>>();
+	    for (const Riemann::SceneObjectInstance &Object : m_World->GetObjects())
+		if (Object.RenderEnabled && std::find(Geometries.begin(), Geometries.end(), Object.GeometryPtr) != Geometries.end())
+		    BuildGeometryMeshes(Object.GeometryPtr, Object.Id, Object.Color, Object.RenderBounds, Meshes.get());
+	    m_RenderThread->Submit([Meshes](Renderer &Renderer)
+				   {
+				       for (const Riemann::RenderMeshDesc &Mesh : *Meshes)
+				       {
+					   RenderTransformUpdate Transform;
+					   Transform.Id = Mesh.Id;
+					   Transform.WorldTransform = Mesh.WorldTransform;
+					   Renderer.UpdateTransform(Transform);
+					   Renderer.UpdateMeshGeometry(Mesh.Id.c_str(), Mesh.Vertices.data(), (int)Mesh.Vertices.size(), Mesh.Indices.data(), (int)Mesh.Indices.size());
+				       }
+				   });
+	}
+
+	void WorldViewer::DrawDebugContacts()
+	{
+		if (!m_RenderThread || !m_World || !m_World->GetSimulation())
+		{
+			return;
+		}
+		const std::shared_ptr<RenderMeshDesc> lines = std::make_shared<RenderMeshDesc>();
+		lines->Id = "__debug.contact_normals";
+		lines->Topology = RenderPrimitiveTopology::Lines;
+		lines->CastShadow = false;
+		lines->Unlit = true;
+		lines->WorldTransform = Transform::Identity();
+		lines->Color = Vector4(1, 0.4f, 0.08f, 1);
+		if (m_ViewerPaused)
+		{
+			for (const PhysicsDebugContact& point : m_World->GetSimulation()->GetDebugContacts())
 			{
-				RenderTransformUpdate Transform; Transform.Id = Mesh.Id; Transform.WorldTransform = Mesh.WorldTransform; Renderer.UpdateTransform(Transform);
-				Renderer.UpdateMeshGeometry(Mesh.Id.c_str(), Mesh.Vertices.data(), (int)Mesh.Vertices.size(), Mesh.Indices.data(), (int)Mesh.Indices.size());
+				const float length = 0.12f + std::min(0.6f, std::abs(point.Depth));
+				lines->Indices.push_back(static_cast<uint32_t>(lines->Vertices.size()));
+				lines->Vertices.emplace_back(point.Position, point.Normal);
+				lines->Indices.push_back(static_cast<uint32_t>(lines->Vertices.size()));
+				lines->Vertices.emplace_back(point.Position + point.Normal * length, point.Normal);
+			}
+		}
+		m_RenderThread->Submit([lines](Renderer& renderer)
+		{
+			renderer.DeleteMesh(lines->Id.c_str());
+			if (!lines->Indices.empty())
+			{
+				renderer.AddMesh(*lines);
 			}
 		});
 	}
@@ -3336,12 +3705,21 @@ namespace Riemann
 		UpdateImguiState();
 	}
 
+	bool WorldViewer::SupportsCheckpoint() const
+	{
+		return m_World && m_World->SupportsCheckpoint() && (m_World->GetFieldSimulation().Type.empty()
+			|| m_Wax || m_AerodynamicsSimulation || m_FluidSimulation || m_SnowSimulation || m_SandSimulation);
+	}
+
 	void WorldViewer::ApplyImguiCommands()
 	{
 		AerodynamicsPanelState pendingAerodynamics;
 		bool pendingAerodynamicsApply = false;
+		bool pendingBunnyPressChange = false;
+		BunnyPressPanelState pendingBunnyPress;
 		bool pendingRestartScene = false;
 		unsigned int pendingRestartGeneration = 0;
+		CheckpointAction checkpointAction = CheckpointAction::None;
 		bool pendingPauseToggle = false;
 		unsigned int pendingPauseGeneration = 0;
 		bool pendingSolverSwitch = false;
@@ -3392,9 +3770,19 @@ namespace Riemann
 			pendingAerodynamics = m_ImguiPendingAerodynamicsPanel;
 			pendingAerodynamicsApply = m_ImguiPendingAerodynamicsApply;
 			m_ImguiPendingAerodynamicsApply = false;
+			pendingBunnyPressChange = m_ImguiPendingBunnyPressChange;
+			pendingBunnyPress = m_ImguiPendingBunnyPressPanel;
+			m_ImguiPendingBunnyPressChange = false;
 			pendingRestartScene = m_ImguiPendingRestartScene;
 			pendingRestartGeneration = m_ImguiPendingRestartGeneration;
 			m_ImguiPendingRestartScene = false;
+			m_StepRequested = m_ImguiPendingStep && m_ViewerPaused && m_ImguiStepGeneration == m_SceneGeneration;
+			m_ImguiPendingStep = false;
+			if (m_ImguiCheckpointGeneration == m_SceneGeneration)
+			{
+				checkpointAction = m_ImguiCheckpointAction;
+			}
+			m_ImguiCheckpointAction = CheckpointAction::None;
 			pendingPauseToggle = m_ImguiPendingPauseToggle;
 			pendingPauseGeneration = m_ImguiPendingPauseGeneration;
 			m_ImguiPendingPauseToggle = false;
@@ -3469,16 +3857,90 @@ namespace Riemann
 			pendingConstraintControls.swap(m_ImguiPendingConstraintControls);
 		}
 		if (pendingPauseToggle && pendingPauseGeneration == m_SceneGeneration)
+		{
 			m_ViewerPaused = !m_ViewerPaused;
+			m_StepRequested = false;
+			DrawDebugContacts();
+		}
 		if (pendingRestartScene && pendingRestartGeneration == m_SceneGeneration)
 		{
 			m_ViewerPaused = false;
-			if (m_CuttingPanelActive) LoadCuttingPanel();
-			else if (m_MeshSimplificationPanelActive) LoadMeshSimplificationPanel();
-			else LoadScene(JoinPath(m_SceneDirectory, m_CurrentSceneName));
+			if (m_CuttingPanelActive)
+			    LoadCuttingPanel();
+			else if (m_MeshSimplificationPanelActive)
+			    LoadMeshSimplificationPanel();
+			else
+			    LoadScene(JoinPath(m_SceneDirectory, m_CurrentSceneName));
 			return;
 		}
 
+		if (m_ViewerPaused && checkpointAction != CheckpointAction::None && SupportsCheckpoint())
+		{
+			try
+			{
+				if (checkpointAction == CheckpointAction::Save)
+				{
+					m_Checkpoint = std::make_unique<PhysicsWorldState>(m_World->CaptureCheckpoint([this](PhysicsStateRecorder& state)
+					{
+						state.Save(m_NextProjectileId);
+						if (m_World->GetRobotDemoController())
+						{
+							state.Save(m_RobotAutoWalk);
+						}
+						if (const VehicleDeformation* vehicle = m_World->GetVehicle(0))
+						{
+							state.Save(m_VehicleSlowMotion, m_VehiclePendingTime);
+							if (vehicle->GetFrontBumper(0) && !m_World->GetVehicleDynamics(0))
+							{
+								state.Save(m_CamCenter);
+								state.AfterRestore([this]() { UpdateCamera(); });
+							}
+						}
+						if (m_SnowSimulation || m_SandSimulation)
+						{
+							state.Save(m_SnowQuality, m_SnowPaused, m_SnowStatus, m_SnowSolveMilliseconds);
+							if (m_SnowSimulation)
+							{
+								m_SnowSimulation->CaptureState(state);
+							}
+							else
+							{
+								m_SandSimulation->CaptureState(state);
+							}
+						}
+						if (m_FluidSimulation)
+						{
+							state.Save(m_FluidRenderFrame, m_TankTiltX, m_TankTiltZ, m_TankRotation, m_TankCenter);
+							if (!m_FluidCoupling)
+							{
+								m_FluidSimulation->CaptureState(state);
+							}
+						}
+						if (m_AerodynamicsSimulation)
+						{
+							state.Save(m_AerodynamicsPaused, m_GasRenderFrame);
+						}
+						if (m_Wax)
+						{
+							m_Wax->CaptureState(state);
+						}
+					}));
+				}
+				else if (m_Checkpoint && m_World->GetSimulation()->CanRestoreState(*m_Checkpoint))
+				{
+					m_World->GetSimulation()->RestoreState(*m_Checkpoint);
+					m_HighlightedGeometry = nullptr;
+					m_SceneDragActive = false;
+					RebuildRenderScene();
+					DrawDebugContacts();
+				}
+				m_CheckpointError.clear();
+			}
+			catch (const std::exception& error)
+			{
+				m_CheckpointError = error.what();
+			}
+		}
 		if (pendingAerodynamicsApply && m_AerodynamicsSimulation && pendingAerodynamics.SceneGeneration == m_SceneGeneration)
 		{
 			AerodynamicsSimulationSettings settings = m_World->GetFieldSimulation().Aerodynamics;
@@ -3488,8 +3950,8 @@ namespace Riemann
 			const float scale = std::max(0.5f, std::min(pendingAerodynamics.GridScale, 1.5f));
 			settings.Resolution = Vector3i((int)std::lround(80.0f * scale),
 				(int)std::lround(128.0f * scale), (int)std::lround(80.0f * scale));
-			const auto Coupling = m_AerodynamicsCoupling ? m_AerodynamicsCoupling->GetSettings() : AerodynamicsRigidCouplingSettings();
-			auto* Next = CreateSmokeWithFallback(m_World->GetSimulation(), settings, Coupling,
+			const Riemann::AerodynamicsRigidCouplingSettings Coupling = m_AerodynamicsCoupling ? m_AerodynamicsCoupling->GetSettings() : AerodynamicsRigidCouplingSettings();
+			Riemann::AerodynamicsSimulation* Next = CreateSmokeWithFallback(m_World->GetSimulation(), settings, Coupling,
 				m_World->GetFieldSimulation().RigidCoupling);
 			const bool ready = Next != nullptr;
 			if (ready)
@@ -3502,13 +3964,19 @@ namespace Riemann
 				? (Next->GetBackend() == settings.Backend ? "Smoke settings applied" : "Smoke settings applied on another backend")
 				: "Backend unavailable";
 		}
+		if (pendingBunnyPressChange && pendingBunnyPress.SceneGeneration == m_SceneGeneration && m_World)
+		{
+			m_World->ApplyBunnyPressSettings(pendingBunnyPress.YoungModulus, pendingBunnyPress.Damping,
+				pendingBunnyPress.Travel, pendingBunnyPress.Frequency);
+		}
 
 		if (pendingDemoIndex >= 0)
 		{
 			const int meshCuttingDemoIndex = (int)m_SceneFiles.size();
 			const int convexDecompositionDemoIndex = meshCuttingDemoIndex + 1;
 			const int meshSimplificationDemoIndex = meshCuttingDemoIndex + 2;
-			if (pendingDemoIndex >= meshCuttingDemoIndex) m_ViewerPaused = false;
+			if (pendingDemoIndex >= meshCuttingDemoIndex)
+			    m_ViewerPaused = false;
 			if (pendingDemoIndex < meshCuttingDemoIndex)
 			{
 				LoadScene(m_SceneFiles[(size_t)pendingDemoIndex]);
@@ -3570,7 +4038,8 @@ namespace Riemann
 		if (browseElmanExecutable && m_RoboticsPanelMode == RoboticsPanelMode::Training && !m_RoboticsTrainingMode)
 		{
 			const std::string selectedExecutable = OpenElmanExecutableDialog();
-			if (!selectedExecutable.empty()) SaveElmanExecutablePath(selectedExecutable);
+			if (!selectedExecutable.empty())
+			    SaveElmanExecutablePath(selectedExecutable);
 		}
 		if (trainingAction && trainingActionGeneration == m_SceneGeneration && m_World->IsRoboticsWalkingDemo())
 		{
@@ -3635,14 +4104,15 @@ namespace Riemann
 			{
 				PhysicsWorld* simulation = m_World ? m_World->GetSimulation() : nullptr;
 				const bool allowed = simulation && !m_CuttingPanelActive && !m_MeshSimplificationPanelActive
-					&& !m_FluidDemoActive && !m_GasDemoActive && !m_AerodynamicsSimulation && !m_SnowSimulation && !m_SandSimulation
+					&& !m_FluidDemoActive && !m_GasDemoActive && !m_AerodynamicsSimulation && !m_SnowSimulation && !m_SandSimulation && !m_Wax
 					&& simulation->GetReducedRagdollCount() == 0;
 				std::string error;
 				bool applied = allowed && pendingSolverPanel.ResolutionIndex >= 0 && pendingSolverPanel.ResolutionIndex < 4
 					&& pendingSolverPanel.BackendIndex >= 0 && pendingSolverPanel.BackendIndex < 5
 					&& simulation->SetSolverConfiguration(SolverPanelAlgorithms[pendingSolverPanel.ResolutionIndex],
 						SolverPanelBackends[pendingSolverPanel.BackendIndex], pendingSolverPanel.AllowFallback, &error);
-				if (!allowed) error = "Solver switching is unavailable in this demo.";
+				if (!allowed)
+				    error = "Solver switching is unavailable in this demo.";
 				{
 					std::lock_guard<std::mutex> lock(m_ImguiMutex);
 					m_ImguiSolverPanel.Pending = false;
@@ -3816,14 +4286,16 @@ namespace Riemann
 			controls = m_PendingVehiclePanel; applyControls = m_PendingVehicleControls; m_PendingVehicleControls = false;
 		}
 		if (applyControls && controls.SceneGeneration == m_SceneGeneration)
-			if (auto* Vehicle = m_World->GetVehicleDynamics(0))
+			if (Riemann::VehicleDynamics* Vehicle = m_World->GetVehicleDynamics(0))
 			{
 				VehicleControls C; C.Throttle = controls.Throttle; C.Steering = controls.Steering; C.Brake = controls.Brake;
 				C.Handbrake = controls.Handbrake; C.Clutch = controls.Clutch; C.Gear = controls.GearIndex - 1;
 				Vehicle->SetControls(C); Vehicle->SetDifferential((VehicleDifferential)controls.Differential);
 			}
-		if (generation != m_SceneGeneration || m_World->GetVehicleCount() == 0) return;
-		if (command == 1) m_VehicleSlowMotion = !m_VehicleSlowMotion;
+		if (generation != m_SceneGeneration || m_World->GetVehicleCount() == 0)
+		    return;
+		if (command == 1)
+		    m_VehicleSlowMotion = !m_VehicleSlowMotion;
 		else if (command == 2)
 		{
 			m_CamCenter = m_World->GetVehicle(0)->GetWorldTransform().pos;
@@ -3840,7 +4312,7 @@ namespace Riemann
 		std::vector<std::string> terrainObjectIds = m_World
 			? m_World->GetTerrainObjectIds() : std::vector<std::string>();
 		std::lock_guard<std::mutex> lock(m_ImguiMutex);
-		const auto& Capabilities = m_BackendCapabilities;
+		const Riemann::BackendCapabilities& Capabilities = m_BackendCapabilities;
 		for (int Solver = 0; Solver < 4; ++Solver)
 			for (int Backend = 0; Backend < 5; ++Backend)
 				m_ImguiSolverPanel.Available[Solver][Backend] = Capabilities.Solvers[Solver][Backend];
@@ -3865,15 +4337,31 @@ namespace Riemann
 			;
 		m_CharacterInputActive = m_World && m_World->GetDemoCharacter();
 		m_ImguiAerodynamicsPanel.Active = m_AerodynamicsSimulation && m_AerodynamicsSimulation->HasTracerField();
+		m_ImguiBunnyPressPanel.Active = m_World && m_World->HasBunnyPress();
+		if (m_ImguiBunnyPressPanel.Active && !m_ImguiPendingBunnyPressChange)
+		{
+			m_ImguiBunnyPressPanel.YoungModulus = m_World->GetBunnyPressYoungModulus();
+			m_ImguiBunnyPressPanel.Damping = m_World->GetBunnyPressDamping();
+			m_ImguiBunnyPressPanel.Travel = m_World->GetBunnyPressTravel();
+			m_ImguiBunnyPressPanel.Frequency = m_World->GetBunnyPressFrequency();
+		}
+		m_ImguiBunnyPressPanel.SceneGeneration = m_SceneGeneration;
 		UpdateSnowPanelState();
 		m_ImguiVehiclePanel.Active = m_World && m_World->GetVehicleCount() > 0;
 		m_ImguiVehiclePanel.SceneGeneration = m_SceneGeneration;
 		m_ImguiViewerPaused = m_ViewerPaused;
+		m_ImguiCanSave = m_ViewerPaused && SupportsCheckpoint();
+		m_ImguiCanRestore = m_ImguiCanSave && m_Checkpoint && m_World->GetSimulation()->CanRestoreState(*m_Checkpoint);
+		m_ImguiCheckpointTick = m_ImguiCanRestore ? m_Checkpoint->GetTick() : 0;
+		m_ImguiCheckpointError = m_CheckpointError;
+		m_ImguiTick = m_World && m_World->GetSimulation() ? m_World->GetSimulation()->GetTick() : 0;
+		m_ImguiSolverPanel.RigidCompute = simulation ? simulation->GetLastRigidComputeStats() : RigidComputeFrameStats();
+		m_ImguiContactCount = m_World && m_World->GetSimulation() ? m_World->GetSimulation()->GetDebugContacts().size() : 0;
 		m_ImguiVehiclePanel.SlowMotion = m_VehicleSlowMotion;
 		m_ImguiVehiclePanel.Dynamics = m_World && m_World->GetVehicleDynamics(0);
 		if (m_ImguiVehiclePanel.Dynamics)
 		{
-			const auto* Vehicle = m_World->GetVehicleDynamics(0); const auto& C = Vehicle->GetControls();
+			const Riemann::VehicleDynamics* Vehicle = m_World->GetVehicleDynamics(0); const Riemann::VehicleControls& C = Vehicle->GetControls();
 			m_ImguiVehiclePanel.Throttle = C.Throttle; m_ImguiVehiclePanel.Steering = C.Steering; m_ImguiVehiclePanel.Brake = C.Brake;
 			m_ImguiVehiclePanel.Handbrake = C.Handbrake; m_ImguiVehiclePanel.Clutch = C.Clutch; m_ImguiVehiclePanel.GearIndex = C.Gear + 1;
 			m_ImguiVehiclePanel.Differential = (int)Vehicle->GetSettings().Differential;
@@ -3881,7 +4369,7 @@ namespace Riemann
 			constexpr float RadiansPerSecondToRPM = 60.0f / (2 * 3.14159265358979323846f);
 			m_ImguiVehiclePanel.EngineRPM = Vehicle->GetEngineSpeed() * RadiansPerSecondToRPM;
 			m_ImguiVehiclePanel.Load = 0; m_ImguiVehiclePanel.GroundedWheels = 0;
-			for (const auto& W : Vehicle->GetWheels())
+			for (const Riemann::VehicleWheelState& W : Vehicle->GetWheels())
 			{ m_ImguiVehiclePanel.Load += W.SuspensionForce; m_ImguiVehiclePanel.GroundedWheels += W.Grounded ? 1 : 0; }
 		}
 		if (m_ImguiVehiclePanel.Active)
@@ -3907,7 +4395,7 @@ namespace Riemann
 		}
 		if (simulation)
 		{
-			auto* demoCloth = m_World->GetDemoCloth();
+			Riemann::ClothSystem* demoCloth = m_World->GetDemoCloth();
 			if (!demoCloth && m_World->GetName() == "Cloth" && simulation->GetClothCount() > 0)
 				demoCloth = simulation->GetCloth(0);
 			m_ImguiSolverPanel.HasClothDemo = demoCloth != nullptr;
@@ -3920,7 +4408,7 @@ namespace Riemann
 				m_ImguiSolverPanel.AllowFallback = simulation->GetAllowBackendFallback();
 				if (demoCloth)
 				{
-					const auto& settings = demoCloth->GetSettings();
+					const Riemann::ClothSettings& settings = demoCloth->GetSettings();
 					m_ImguiSolverPanel.ClothAlgorithm = settings.Model == ClothModel::DistanceLinks ? 0 : 1;
 					m_ImguiSolverPanel.ClothIterations = (float)settings.SolverIterations;
 					m_ImguiSolverPanel.ClothSubsteps = (float)settings.Substeps;
@@ -3940,7 +4428,7 @@ namespace Riemann
 		}
 		m_ImguiSolverPanel.Enabled = simulation && !m_CuttingPanelActive && !m_MeshSimplificationPanelActive;
 		m_ImguiSolverPanel.SolverSwitchable = m_ImguiSolverPanel.Enabled && !m_FluidDemoActive && !m_GasDemoActive
-			&& !m_AerodynamicsSimulation && !m_SnowSimulation && !m_SandSimulation
+			&& !m_AerodynamicsSimulation && !m_SnowSimulation && !m_SandSimulation && !m_Wax
 			&& simulation->GetReducedRagdollCount() == 0;
 		if (m_ImguiTerrainBrush.SceneGeneration != m_SceneGeneration)
 		{
@@ -4012,7 +4500,7 @@ namespace Riemann
 	void WorldViewer::UpdatePhysicsFps()
 	{
 		++m_PhysicsFrameCount;
-		const auto curr = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point curr = std::chrono::steady_clock::now();
 		const std::chrono::duration<double> elapsed = curr - m_PhysicsFpsTime;
 		if (elapsed.count() < 1.0)
 		{
@@ -4215,8 +4703,10 @@ namespace Riemann
 	{
 		std::string path;
 		std::ifstream settings(ElmanExecutableSettingsPath(), std::ios::binary);
-		if (settings) std::getline(settings, path);
-		if (!path.empty() && path.back() == '\r') path.pop_back();
+		if (settings)
+		    std::getline(settings, path);
+		if (!path.empty() && path.back() == '\r')
+		    path.pop_back();
 		const DWORD attributes = path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesA(path.c_str());
 		const bool valid = attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 		std::lock_guard<std::mutex> lock(m_ImguiMutex);
@@ -4239,7 +4729,8 @@ namespace Riemann
 		CreateDirectoryA((root + "DerivedData").c_str(), nullptr);
 		CreateDirectoryA((root + "DerivedData/Settings").c_str(), nullptr);
 		std::ofstream settings(ElmanExecutableSettingsPath(), std::ios::binary | std::ios::trunc);
-		if (settings) settings << absolute << '\n';
+		if (settings)
+		    settings << absolute << '\n';
 		settings.close();
 		if (!settings)
 		{

@@ -1,0 +1,26 @@
+{
+  "name": "Bunny Press",
+  "physics": { "gravity": [0, 0, 0], "resolutionSolver": "pbd" },
+  "bunnyPress": { "mesh": "../TestData/bunny.obj" },
+  "camera": {
+    "center": [0, 1.18, 0],
+    "orbit": [-0.22, 0.15, 5.1],
+    "sidebarPadding": 210,
+    "fovY": 0.71,
+    "near": 0.04,
+    "far": 60,
+    "backgroundColor": [0.86, 0.91, 0.95, 1]
+  },
+  "light": {
+    "direction": [0.40, -0.80, -0.44],
+    "color": [1.0, 0.98, 0.95],
+    "ambient": 0.60,
+    "shadowsEnabled": true,
+    "shadowCenter": [-0.40, 1.05, 0],
+    "shadowSize": 6,
+    "shadowDistance": 10
+  },
+  "objects": [
+    {"id": "floor", "type": "box", "body": "static", "position": [0, -0.1, 0], "halfExtent": [40, 0.1, 40], "color": [0.56, 0.60, 0.63, 1]}
+  ]
+}

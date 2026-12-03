@@ -36,7 +36,8 @@ namespace Riemann
 			bool Parse(JsonValue* Value, std::string* Error)
 			{
 				SkipWhitespace();
-				if (!ParseValue(Value)) return Fail(Error);
+				if (!ParseValue(Value))
+				    return Fail(Error);
 				SkipWhitespace();
 				if (m_Position != m_Text.size())
 				{
@@ -50,22 +51,27 @@ namespace Riemann
 			void SkipWhitespace()
 			{
 				while (m_Position < m_Text.size()
-					&& std::isspace((unsigned char)m_Text[m_Position])) ++m_Position;
+					&& std::isspace((unsigned char)m_Text[m_Position]))
+					++m_Position;
 			}
 
 			bool ParseValue(JsonValue* Value)
 			{
 				SkipWhitespace();
-				if (m_Position >= m_Text.size()) return SetError("unexpected end of JSON");
+				if (m_Position >= m_Text.size())
+				    return SetError("unexpected end of JSON");
 				const char Token = m_Text[m_Position];
-				if (Token == '{') return ParseObject(Value);
-				if (Token == '[') return ParseArray(Value);
+				if (Token == '{')
+				    return ParseObject(Value);
+				if (Token == '[')
+				    return ParseArray(Value);
 				if (Token == '"')
 				{
 					Value->ValueType = JsonValue::Type::String;
 					return ParseString(&Value->String);
 				}
-				if (Token == '-' || std::isdigit((unsigned char)Token)) return ParseNumber(Value);
+				if (Token == '-' || std::isdigit((unsigned char)Token))
+				    return ParseNumber(Value);
 				if (m_Text.compare(m_Position, 4, "null") == 0)
 				{
 					m_Position += 4;
@@ -79,19 +85,25 @@ namespace Riemann
 				Value->ValueType = JsonValue::Type::Object;
 				++m_Position;
 				SkipWhitespace();
-				if (Consume('}')) return true;
+				if (Consume('}'))
+				    return true;
 				for (;;)
 				{
 					std::string Name;
-					if (!ParseString(&Name)) return false;
+					if (!ParseString(&Name))
+					    return false;
 					SkipWhitespace();
-					if (!Consume(':')) return SetError("expected ':'");
+					if (!Consume(':'))
+					    return SetError("expected ':'");
 					JsonValue Child;
-					if (!ParseValue(&Child)) return false;
+					if (!ParseValue(&Child))
+					    return false;
 					Value->Object[Name] = Child;
 					SkipWhitespace();
-					if (Consume('}')) return true;
-					if (!Consume(',')) return SetError("expected ',' or '}'");
+					if (Consume('}'))
+					    return true;
+					if (!Consume(','))
+					    return SetError("expected ',' or '}'");
 					SkipWhitespace();
 				}
 			}
@@ -101,39 +113,52 @@ namespace Riemann
 				Value->ValueType = JsonValue::Type::Array;
 				++m_Position;
 				SkipWhitespace();
-				if (Consume(']')) return true;
+				if (Consume(']'))
+				    return true;
 				for (;;)
 				{
 					JsonValue Child;
-					if (!ParseValue(&Child)) return false;
+					if (!ParseValue(&Child))
+					    return false;
 					Value->Array.push_back(Child);
 					SkipWhitespace();
-					if (Consume(']')) return true;
-					if (!Consume(',')) return SetError("expected ',' or ']'");
+					if (Consume(']'))
+					    return true;
+					if (!Consume(','))
+					    return SetError("expected ',' or ']'");
 					SkipWhitespace();
 				}
 			}
 
 			bool ParseString(std::string* Value)
 			{
-				if (!Consume('"')) return SetError("expected string");
-				Value->clear();
-				while (m_Position < m_Text.size())
+			    if (!Consume('"'))
+				return SetError("expected string");
+			    Value->clear();
+			    while (m_Position < m_Text.size())
+			    {
+				const char Character = m_Text[m_Position++];
+				if (Character == '"')
+				    return true;
+				if (Character == '\\')
 				{
-					const char Character = m_Text[m_Position++];
-					if (Character == '"') return true;
-					if (Character == '\\')
-					{
-						if (m_Position >= m_Text.size()) return SetError("invalid string escape");
-						const char Escape = m_Text[m_Position++];
-						if (Escape == 'n') Value->push_back('\n');
-						else if (Escape == 'r') Value->push_back('\r');
-						else if (Escape == 't') Value->push_back('\t');
-						else if (Escape == '"' || Escape == '\\' || Escape == '/') Value->push_back(Escape);
-						else return SetError("unsupported string escape");
-					}
-					else Value->push_back(Character);
+				    if (m_Position >= m_Text.size())
+					return SetError("invalid string escape");
+				    const char Escape = m_Text[m_Position++];
+				    if (Escape == 'n')
+					Value->push_back('\n');
+				    else if (Escape == 'r')
+					Value->push_back('\r');
+				    else if (Escape == 't')
+					Value->push_back('\t');
+				    else if (Escape == '"' || Escape == '\\' || Escape == '/')
+					Value->push_back(Escape);
+				    else
+					return SetError("unsupported string escape");
 				}
+				else
+				    Value->push_back(Character);
+			    }
 				return SetError("unterminated string");
 			}
 
@@ -142,7 +167,8 @@ namespace Riemann
 				const char* Begin = m_Text.c_str() + m_Position;
 				char* End = nullptr;
 				const double Number = std::strtod(Begin, &End);
-				if (End == Begin || !std::isfinite(Number)) return SetError("invalid number");
+				if (End == Begin || !std::isfinite(Number))
+				    return SetError("invalid number");
 				m_Position += (size_t)(End - Begin);
 				Value->ValueType = JsonValue::Type::Number;
 				Value->Number = Number;
@@ -151,9 +177,10 @@ namespace Riemann
 
 			bool Consume(char Character)
 			{
-				if (m_Position >= m_Text.size() || m_Text[m_Position] != Character) return false;
-				++m_Position;
-				return true;
+			    if (m_Position >= m_Text.size() || m_Text[m_Position] != Character)
+				return false;
+			    ++m_Position;
+			    return true;
 			}
 
 			bool SetError(const char* Message)
@@ -166,8 +193,9 @@ namespace Riemann
 
 			bool Fail(std::string* Error) const
 			{
-				if (Error) *Error = m_Error;
-				return false;
+			    if (Error)
+				*Error = m_Error;
+			    return false;
 			}
 
 			const std::string& m_Text;
@@ -178,9 +206,11 @@ namespace Riemann
 		bool ReadVector3(const JsonValue* Value, Vector3* Result)
 		{
 			if (Value == nullptr || Result == nullptr
-				|| Value->ValueType != JsonValue::Type::Array || Value->Array.size() != 3) return false;
+				|| Value->ValueType != JsonValue::Type::Array || Value->Array.size() != 3)
+				return false;
 			for (int Axis = 0; Axis < 3; ++Axis)
-				if (Value->Array[(size_t)Axis].ValueType != JsonValue::Type::Number) return false;
+			    if (Value->Array[(size_t)Axis].ValueType != JsonValue::Type::Number)
+				return false;
 			*Result = Vector3((float)Value->Array[0].Number, (float)Value->Array[1].Number,
 				(float)Value->Array[2].Number);
 			return true;
@@ -189,7 +219,8 @@ namespace Riemann
 		bool ReadString(const JsonValue* Value, std::string* Result)
 		{
 			if (Value == nullptr || Result == nullptr
-				|| Value->ValueType != JsonValue::Type::String) return false;
+				|| Value->ValueType != JsonValue::Type::String)
+				return false;
 			*Result = Value->String;
 			return true;
 		}
@@ -197,15 +228,17 @@ namespace Riemann
 		bool ReadFloat(const JsonValue* Value, float* Result)
 		{
 			if (Value == nullptr || Result == nullptr
-				|| Value->ValueType != JsonValue::Type::Number) return false;
+				|| Value->ValueType != JsonValue::Type::Number)
+				return false;
 			*Result = (float)Value->Number;
 			return std::isfinite(*Result);
 		}
 
 		bool SetLoadError(std::string* Error, const std::string& Message)
 		{
-			if (Error) *Error = Message;
-			return false;
+		    if (Error)
+			*Error = Message;
+		    return false;
 		}
 	}
 
@@ -215,14 +248,16 @@ namespace Riemann
 		if (Definition == nullptr || FileName == nullptr || FileName[0] == '\0')
 			return SetLoadError(ErrorMessage, "missing ragdoll definition path");
 		std::ifstream File(FileName, std::ios::binary);
-		if (!File) return SetLoadError(ErrorMessage, "cannot open ragdoll definition");
+		if (!File)
+		    return SetLoadError(ErrorMessage, "cannot open ragdoll definition");
 		std::ostringstream Buffer;
 		Buffer << File.rdbuf();
 		const std::string Text = Buffer.str();
 		JsonValue Root;
 		std::string ParseError;
 		JsonParser Parser(Text);
-		if (!Parser.Parse(&Root, &ParseError)) return SetLoadError(ErrorMessage, ParseError);
+		if (!Parser.Parse(&Root, &ParseError))
+		    return SetLoadError(ErrorMessage, ParseError);
 		if (Root.ValueType != JsonValue::Type::Object)
 			return SetLoadError(ErrorMessage, "ragdoll definition root must be an object");
 
@@ -265,7 +300,8 @@ namespace Riemann
 					|| !ReadFloat(Value.Find("radius"), &Bone.Radius))
 					return SetLoadError(ErrorMessage, "invalid sphere bone " + Bone.Name);
 			}
-			else return SetLoadError(ErrorMessage, "unknown shape for bone " + Bone.Name);
+			else
+				return SetLoadError(ErrorMessage, "unknown shape for bone " + Bone.Name);
 			Loaded.Bones.push_back(Bone);
 		}
 
@@ -300,12 +336,14 @@ namespace Riemann
 				Joint.MinAngle = MinDegrees * DegreesToRadians;
 				Joint.MaxAngle = MaxDegrees * DegreesToRadians;
 			}
-			else return SetLoadError(ErrorMessage, "unknown ragdoll joint type");
+			else
+				return SetLoadError(ErrorMessage, "unknown ragdoll joint type");
 			Loaded.Joints.push_back(Joint);
 		}
 
 		*Definition = Loaded;
-		if (ErrorMessage) ErrorMessage->clear();
+		if (ErrorMessage)
+		    ErrorMessage->clear();
 		return true;
 	}
 }

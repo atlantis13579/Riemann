@@ -83,9 +83,11 @@ namespace Riemann
                 for (UINT Index = 0; ; ++Index)
                 {
                     ComPtr<IDXGIAdapter1> Adapter;
-                    if (Factory->EnumAdapters1(Index, &Adapter) != S_OK) break;
+                    if (Factory->EnumAdapters1(Index, &Adapter) != S_OK)
+                        break;
                     DXGI_ADAPTER_DESC1 Desc{};
-                    if (FAILED(Adapter->GetDesc1(&Desc)) || (Desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+                    if (FAILED(Adapter->GetDesc1(&Desc)) || (Desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+                        continue;
                     char Name[384]{};
                     WideCharToMultiByte(CP_UTF8, 0, Desc.Description, -1, Name, sizeof(Name), nullptr, nullptr);
                     Result.DeviceName = Name;
@@ -109,13 +111,13 @@ namespace Riemann
             {
                 if (!Validation)
                     return;
-                const auto count = Validation->GetNumStoredMessagesAllowedByRetrievalFilter();
+                const UINT64 count = Validation->GetNumStoredMessagesAllowedByRetrievalFilter();
                 for (UINT64 i = 0; i < count; ++i)
                 {
                     SIZE_T bytes = 0;
                     Check(Validation->GetMessage(i, nullptr, &bytes), "Compute validation message size");
                     std::vector<unsigned char> storage(bytes);
-                    auto *message = reinterpret_cast<D3D11_MESSAGE *>(storage.data());
+                    D3D11_MESSAGE *message = reinterpret_cast<D3D11_MESSAGE *>(storage.data());
                     Check(Validation->GetMessage(i, message, &bytes), "Compute validation message");
                     if (message->Severity <= D3D11_MESSAGE_SEVERITY_WARNING)
                         throw std::runtime_error(std::string("DX11 validation: ") + message->pDescription);
@@ -163,7 +165,7 @@ namespace Riemann
             {
                 if (!bytes || bytes > 128u * 1024u * 1024u || bytes % 4)
                     throw std::runtime_error("Compute buffer exceeds supported capacity");
-                auto buffer = std::make_shared<Buffer>();
+                std::shared_ptr<Riemann::DX11Compute::Buffer> buffer = std::make_shared<Buffer>();
                 buffer->Size = bytes;
                 D3D11_BUFFER_DESC desc{};
                 desc.ByteWidth = static_cast<UINT>(bytes);
@@ -187,7 +189,7 @@ namespace Riemann
                 static std::map<std::string, ComPtr<ID3DBlob>> cache;
                 std::lock_guard<std::mutex> lock(mutex);
                 const std::string key = std::string(entry) + source;
-                auto &bytecode = cache[key];
+                ComPtr<ID3DBlob> &bytecode = cache[key];
                 if (!bytecode)
                 {
                     const std::string fullSource = std::string(source);
@@ -200,7 +202,7 @@ namespace Riemann
                             std::string("Compute shader ") + entry + ": " +
                             (errors ? static_cast<const char *>(errors->GetBufferPointer()) : "compilation failed"));
                 }
-                auto program = std::make_shared<Program>();
+                std::shared_ptr<Riemann::DX11Compute::Program> program = std::make_shared<Program>();
                 Check(Handle->CreateComputeShader(bytecode->GetBufferPointer(), bytecode->GetBufferSize(), nullptr,
                                                   &program->Shader),
                       "Compute shader creation");
@@ -214,9 +216,9 @@ namespace Riemann
                 Context->UpdateSubresource(static_cast<Buffer &>(*buffer).Resource.Get(), 0, &box, data, 0, 0);
             }
             void Dispatch(const SharedProgram &program, const Bindings &buffers, const Constants &constants,
-                          int threads)
+                          int threads, int groupSize = 256)
             {
-                if (threads <= 0 || threads > 65535 * 256)
+                if (threads <= 0 || groupSize <= 0 || groupSize > 1024 || threads > 65535 * groupSize)
                     throw std::runtime_error("Compute dispatch exceeds capacity");
                 D3D11_MAPPED_SUBRESOURCE mapped{};
                 Check(Context->Map(ParameterBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped),
@@ -230,17 +232,17 @@ namespace Riemann
                 Context->CSSetShader(static_cast<Program &>(*program).Shader.Get(), nullptr, 0);
                 Context->CSSetConstantBuffers(0, 1, ParameterBuffer.GetAddressOf());
                 Context->CSSetUnorderedAccessViews(0, 8, views, nullptr);
-                Context->Dispatch(static_cast<UINT>((threads + 255) / 256), 1, 1);
+                Context->Dispatch(static_cast<UINT>((threads + groupSize - 1) / groupSize), 1, 1);
             }
             void Download(const std::vector<Readback> &requests)
             {
                 ID3D11UnorderedAccessView *empty[8]{};
                 Context->CSSetUnorderedAccessViews(0, 8, empty, nullptr);
-                for (const auto &request : requests)
+                for (const Riemann::DX11Compute::Readback &request : requests)
                 {
                     if (!request.Source || request.Bytes > request.Source->Size)
                         throw std::runtime_error("Compute download exceeds buffer size");
-                    auto &buffer = static_cast<Buffer &>(*request.Source);
+                    Riemann::DX11Compute::Buffer &buffer = static_cast<Buffer &>(*request.Source);
                     if (!buffer.Staging)
                     {
                         D3D11_BUFFER_DESC desc{};
@@ -251,9 +253,9 @@ namespace Riemann
                     }
                     Context->CopyResource(buffer.Staging.Get(), buffer.Resource.Get());
                 }
-                for (const auto &request : requests)
+                for (const Riemann::DX11Compute::Readback &request : requests)
                 {
-                    auto &buffer = static_cast<Buffer &>(*request.Source);
+                    Riemann::DX11Compute::Buffer &buffer = static_cast<Buffer &>(*request.Source);
                     D3D11_MAPPED_SUBRESOURCE mapped{};
                     Check(Context->Map(buffer.Staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Compute readback");
                     std::memcpy(request.Destination, mapped.pData, request.Bytes);

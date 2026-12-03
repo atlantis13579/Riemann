@@ -9,6 +9,7 @@
 #include "../Collision/GeometryObject.h"
 #include "../CollisionPrimitive/AxisAlignedBox3.h"
 #include "../CollisionPrimitive/Sphere3.h"
+#include "../RigidBodyDynamics/WorldState.h"
 #include "../RigidBodyDynamics/RigidBody.h"
 
 namespace Riemann
@@ -105,7 +106,8 @@ namespace Riemann
 			{
 				return false;
 			}
-			if (PointForces != nullptr) PointForces->clear();
+			if (PointForces != nullptr)
+			    PointForces->clear();
 			const FluidSimulationSettings& FluidSettings = Fluid->GetSettings();
 			if (!IsFiniteVector(FluidSettings.Gravity) || !std::isfinite(FluidSettings.RestDensity)
 				|| FluidSettings.RestDensity <= 0.0f || !std::isfinite(FluidSettings.DynamicViscosity)
@@ -212,7 +214,8 @@ namespace Riemann
 					Result->DisplacedMass += DisplacedMass;
 					Result->SubmergedVolume += SampleVolume * Occupancy;
 					Result->ActiveSampleCount++;
-					if (PointForces != nullptr) PointForces->push_back({ Position, SampleForce });
+					if (PointForces != nullptr)
+					    PointForces->push_back({Position, SampleForce});
 				}
 			}
 
@@ -221,7 +224,8 @@ namespace Riemann
 				|| !std::isfinite(Result->DisplacedMass) || !std::isfinite(Result->SubmergedVolume))
 			{
 				*Result = FluidRigidCouplingResult();
-				if (PointForces != nullptr) PointForces->clear();
+				if (PointForces != nullptr)
+				    PointForces->clear();
 				return false;
 			}
 			Result->FeedbackPosition = Result->DisplacedMass > MinimumScale
@@ -268,7 +272,8 @@ namespace Riemann
 				Result->DragForce *= ClampScale;
 				if (PointForces != nullptr)
 				{
-					for (ForceAtPoint& PointForce : *PointForces) PointForce.Force *= ClampScale;
+				    for (ForceAtPoint &PointForce : *PointForces)
+					PointForce.Force *= ClampScale;
 				}
 			}
 			return true;
@@ -309,6 +314,17 @@ namespace Riemann
 		, m_LastFeedbackFailureCount(0)
 		, m_TotalFeedbackFailureCount(0)
 	{
+	}
+
+	void FluidRigidCoupling::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.RequireUnchanged(m_Fluid);
+		state.Save(m_Settings, m_SettingsValid, m_DeltaTime, m_PendingFeedback,
+			m_LastFeedbackFailureCount, m_TotalFeedbackFailureCount);
+		if (m_Fluid)
+		{
+			m_Fluid->CaptureState(state);
+		}
 	}
 
 	void FluidRigidCoupling::Update(float DeltaTime)

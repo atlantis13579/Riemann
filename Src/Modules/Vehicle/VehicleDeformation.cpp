@@ -5,6 +5,7 @@
 
 #include "../../Collision/GeometryObject.h"
 #include "../../RigidBodyDynamics/PhysicsWorld.h"
+#include "../../RigidBodyDynamics/WorldState.h"
 #include "../../RigidBodyDynamics/RigidBody.h"
 
 namespace Riemann
@@ -108,9 +109,18 @@ namespace Riemann
 		const float cabinEnd = m_Settings.HalfExtent.z - m_Settings.CrushZoneLength;
 		int pinned = 0;
 		for (int z = 1; z < nz; ++z)
-			if (std::fabs(2.0f * z / nz - 1.0f) <= 0.3f) pinned += (nx - 1) * (ny - 1);
+		    if (std::fabs(2.0f * z / nz - 1.0f) <= 0.3f)
+			pinned += (nx - 1) * (ny - 1);
 		const float inverseMass = (count - pinned) / m_Settings.ShellMass;
-		auto Index = [nx, ny](int x, int y, int z) { return x + (nx + 1) * (y + (ny + 1) * z); };
+		struct IndexCallable
+		{
+			const int nx;
+			const int ny;
+
+			int operator()(int x, int y, int z) const
+			{ return x + (nx + 1) * (y + (ny + 1) * z); }
+		};
+		IndexCallable Index{nx, ny};
 		for (int z = 0; z <= nz; ++z)
 		for (int y = 0; y <= ny; ++y)
 		for (int x = 0; x <= nx; ++x)
@@ -155,7 +165,7 @@ namespace Riemann
 		{
 			// Braced cabin members retain their rest lengths. Toward each bumper
 			// the beams buckle more readily in compression than in tension.
-			const auto& edges = m_Cage.GetEdges();
+			const std::vector<Riemann::DeformableEdge>& edges = m_Cage.GetEdges();
 			for (int i = 0; i < (int)edges.size(); ++i)
 			{
 				const float z = 0.5f * (m_Cage.GetParticle(edges[i].ParticleA).Position.z
@@ -166,14 +176,22 @@ namespace Riemann
 			}
 		}
 		std::vector<Index3> triangles;
-		auto Quad = [&](int a, int b, int c, int d, const Vector3& outward)
+		struct QuadCallable
 		{
-			const Vector3 normal = (m_Cage.GetParticle(b).Position - m_Cage.GetParticle(a).Position)
-				.Cross(m_Cage.GetParticle(c).Position - m_Cage.GetParticle(a).Position);
-			if (normal.Dot(outward) < 0.0f) std::swap(b, d);
-			triangles.emplace_back(a, b, c);
-			triangles.emplace_back(a, c, d);
+			VehicleDeformation* capturedOwner;
+			std::vector<Index3>& triangles;
+
+			void operator()(int a, int b, int c, int d, const Vector3& outward) const
+			{
+				const Vector3 normal = (capturedOwner->m_Cage.GetParticle(b).Position - capturedOwner->m_Cage.GetParticle(a).Position)
+					.Cross(capturedOwner->m_Cage.GetParticle(c).Position - capturedOwner->m_Cage.GetParticle(a).Position);
+				if (normal.Dot(outward) < 0.0f)
+				    std::swap(b, d);
+				triangles.emplace_back(a, b, c);
+				triangles.emplace_back(a, c, d);
+			}
 		};
+		QuadCallable Quad{this, triangles};
 		for (int side = 0; side < 2; ++side)
 		{
 			const int x = side * nx, y = side * ny, z = side * nz;
@@ -194,8 +212,10 @@ namespace Riemann
 	bool VehicleDeformation::Attach(RigidBody* body, const Transform& cageToBody)
 	{
 		if (!body || !body->CastDynamic() || (body->Parent && body->Parent != this)
-			|| !ValidTransform(cageToBody) || !ValidTransform(Transform(body->X, body->Q))) return false;
-		if (!ValidTransform(Transform(body->BodyLocalToWorld(cageToBody.pos), body->Q * cageToBody.quat.Unit()))) return false;
+			|| !ValidTransform(cageToBody) || !ValidTransform(Transform(body->X, body->Q)))
+			return false;
+		if (!ValidTransform(Transform(body->BodyLocalToWorld(cageToBody.pos), body->Q * cageToBody.quat.Unit())))
+		    return false;
 		Detach();
 		m_Body = body;
 		m_CageToBody = Transform(cageToBody.pos, cageToBody.quat.Unit());
@@ -221,11 +241,12 @@ namespace Riemann
 		drive.Settings.MaxForce = yieldForce;
 		drive.Settings.Stiffness = yieldForce / (stroke * 0.04f);
 		drive.Settings.Damping = 2.0f * std::sqrt(drive.Settings.Stiffness / invMass);
-		if (stroke < 1.0e-4f || !(yieldForce > 0) || !drive.IsValid()) return false;
+		if (stroke < 1.0e-4f || !(yieldForce > 0) || !drive.IsValid())
+		    return false;
 		m_RailWorld = &world;
 		for (int i = 0; i < 2; ++i)
 		{
-			auto& rail = m_Rails[i];
+			Riemann::VehicleDeformation::CrushRail& rail = m_Rails[i];
 			const Vector3 halfSize(0.45f * extent.x, 0.32f * extent.y, 0.05f * stroke);
 			rail.LocalCenter = Vector3((i ? 1 : -1) * halfSize.x, -0.25f * extent.y, extent.z - halfSize.z);
 			const Vector3 center = frame.LocalToWorld(rail.LocalCenter);
@@ -235,7 +256,7 @@ namespace Riemann
 			param.angularVelocity = m_Body->W;
 			param.maxContactImpulse = m_Body->CastDynamic()->MaxContactImpulse;
 			param.disableGravity = m_Body->CastDynamic()->DisableGravity;
-			auto* bumperShape = GeometryFactory::CreateOBB(center, halfSize, frame.quat);
+			Riemann::Geometry* bumperShape = GeometryFactory::CreateOBB(center, halfSize, frame.quat);
 			bumperShape->SetFilterData(m_Body->Geometries().front()->GetFilterData());
 			rail.Bumper = world.CreateRigidBody(bumperShape, param);
 			rail.Bumper->InvInertia *= invMass / rail.Bumper->InvMass;
@@ -269,11 +290,11 @@ namespace Riemann
 		float travel[2];
 		for (int i = 0; i < 2; ++i)
 		{
-			auto* slider = m_Rails[i].Slider;
+			Riemann::SliderConstraint* slider = m_Rails[i].Slider;
 			travel[i] = std::max(slider->GetMinDistance(), std::min(0.0f, slider->GetCurrentPosition()));
 			// Elastic-perfectly plastic return mapping: unload elastically from
 			// the new rest position after exceeding the yield displacement F/k.
-			auto drive = slider->GetDrive();
+			Riemann::ScalarJointDrive drive = slider->GetDrive();
 			const float rest = travel[i] + drive.Settings.MaxForce / drive.Settings.Stiffness;
 			if (rest < drive.TargetPosition)
 			{
@@ -293,23 +314,21 @@ namespace Riemann
 	{
 		if (m_RailWorld)
 		{
-			for (auto& rail : m_Rails)
+			for (Riemann::VehicleDeformation::CrushRail& rail : m_Rails)
 			{
-				if (m_RailWorld->RemoveRigidBody(rail.Bumper))
-				{
-					rail.Bumper->ReleaseGeometries();
-					delete rail.Bumper;
-				}
+				m_RailWorld->DestroyRigidBody(rail.Bumper);
 				rail = CrushRail();
 			}
-			for (int i : m_BumperNodes) m_Cage.UnpinParticle(i);
+			for (int i : m_BumperNodes)
+			    m_Cage.UnpinParticle(i);
 			m_BumperNodes.clear();
 			m_RailWorld = nullptr;
 		}
 		if (m_Body)
 		{
 			SyncRenderGeometry();
-			if (m_Body->Parent == this) m_Body->Parent = nullptr;
+			if (m_Body->Parent == this)
+			    m_Body->Parent = nullptr;
 			m_Body = nullptr;
 		}
 		m_Impacts.clear();
@@ -324,14 +343,17 @@ namespace Riemann
 	bool VehicleDeformation::QueueImpact(const Vector3& worldPoint, const Vector3& worldImpulse)
 	{
 		if (!m_Body || !Finite(worldPoint) || !Finite(worldImpulse)
-			|| m_Settings.ImpulseScale <= 0.0f || m_Settings.MaxDeformationImpulse <= 0.0f) return false;
+			|| m_Settings.ImpulseScale <= 0.0f || m_Settings.MaxDeformationImpulse <= 0.0f)
+			return false;
 		const double magnitude = Length(worldImpulse);
-		if (magnitude <= 0.0 || magnitude < m_Settings.MinImpactImpulse) return false;
+		if (magnitude <= 0.0 || magnitude < m_Settings.MinImpactImpulse)
+		    return false;
 		const Transform world = GetWorldTransform();
 		Impact impact;
 		impact.Point = world.WorldToLocal(worldPoint);
 		impact.Impulse = world.WorldToLocalDirection(worldImpulse);
-		if (!Finite(impact.Point) || !Finite(impact.Impulse)) return false;
+		if (!Finite(impact.Point) || !Finite(impact.Impulse))
+		    return false;
 		bool affected = false;
 		for (const DeformableParticle& particle : m_Cage.GetParticles())
 		{
@@ -341,7 +363,8 @@ namespace Riemann
 				break;
 			}
 		}
-		if (!affected) return false;
+		if (!affected)
+		    return false;
 		// Contact arrays are temporary. Capture the local event at callback time,
 		// before the chassis can move to a different pose.
 		m_Impacts.push_back(impact);
@@ -350,48 +373,66 @@ namespace Riemann
 
 	void VehicleDeformation::OnContact(const PhysicsContactInfo& contactInfo)
 	{
-		if (!m_Body || !contactInfo.ContactPoints || contactInfo.NumContactPoints <= 0) return;
-		const bool isA = contactInfo.BodyA == m_Body;
-		const bool isB = contactInfo.BodyB == m_Body;
-		if (isA == isB) return;
-		for (int i = 0; i < contactInfo.NumContactPoints; ++i)
-		{
-			const PhysicsContactPoint& point = contactInfo.ContactPoints[i];
-			QueueImpact(isA ? point.PositionWorldA : point.PositionWorldB, isA ? -point.Impulse : point.Impulse);
-		}
+	    if (!m_Body || !contactInfo.ContactPoints || contactInfo.NumContactPoints <= 0)
+		return;
+	    const bool isA = contactInfo.BodyA == m_Body;
+	    const bool isB = contactInfo.BodyB == m_Body;
+	    if (isA == isB)
+		return;
+	    for (int i = 0; i < contactInfo.NumContactPoints; ++i)
+	    {
+		const PhysicsContactPoint &point = contactInfo.ContactPoints[i];
+		QueueImpact(isA ? point.PositionWorldA : point.PositionWorldB, isA ? -point.Impulse : point.Impulse);
+	    }
 	}
 
 	void VehicleDeformation::Simulate(float dt)
 	{
-		if (!std::isfinite(dt) || dt <= 0.0f || dt / m_Settings.Material.Substeps < 1.0e-8f) return;
-		double magnitude = 0.0;
-		for (const Impact& impact : m_Impacts) magnitude += Length(impact.Impulse);
-		const double scale = magnitude > 0.0 ? std::min(double(m_Settings.ImpulseScale),
-			double(m_Settings.MaxDeformationImpulse) / magnitude) : 0.0;
-		for (const Impact& impact : m_Impacts)
-		{
-			const Vector3 impulse(float(impact.Impulse.x * scale), float(impact.Impulse.y * scale), float(impact.Impulse.z * scale));
-			m_Cage.AddRadialImpulse(impact.Point, m_Settings.ImpactRadius, impulse);
-		}
+	    if (!std::isfinite(dt) || dt <= 0.0f || dt / m_Settings.Material.Substeps < 1.0e-8f)
+		return;
+	    double magnitude = 0.0;
+	    for (const Impact &impact : m_Impacts)
+		magnitude += Length(impact.Impulse);
+	    const double scale = magnitude > 0.0 ? std::min(double(m_Settings.ImpulseScale),
+							    double(m_Settings.MaxDeformationImpulse) / magnitude)
+						 : 0.0;
+	    for (const Impact &impact : m_Impacts)
+	    {
+		const Vector3 impulse(float(impact.Impulse.x * scale), float(impact.Impulse.y * scale), float(impact.Impulse.z * scale));
+		m_Cage.AddRadialImpulse(impact.Point, m_Settings.ImpactRadius, impulse);
+	    }
 		m_Impacts.clear();
-		if (m_RailWorld) UpdateFrontRails();
+		if (m_RailWorld)
+		    UpdateFrontRails();
 		m_Cage.Simulate(dt);
 		SyncRenderGeometry();
+	}
+
+	void VehicleDeformation::CaptureState(PhysicsStateRecorder& state)
+	{
+		m_Cage.CaptureState(state);
+		state.Save(m_Body, m_RailWorld, m_Rails[0], m_Rails[1], m_BumperNodes, m_CageToBody,
+			m_LastWorldTransform, m_Impacts, m_LastPositions, m_Revision);
+		state.AfterRestore([this]()
+		{
+			SyncRenderGeometry();
+		});
 	}
 
 	void VehicleDeformation::Reset()
 	{
 		const Transform frame = GetWorldTransform();
-		for (const auto& rail : m_Rails)
+		for (const Riemann::VehicleDeformation::CrushRail& rail : m_Rails)
 		{
-			if (!rail.Bumper) continue;
-			rail.Bumper->X = frame.LocalToWorld(rail.LocalCenter);
-			rail.Bumper->Q = frame.quat;
-			rail.Bumper->W = m_Body->W;
-			rail.Bumper->V = m_Body->V + m_Body->W.Cross(rail.Bumper->X - m_Body->X);
-			auto drive = rail.Slider->GetDrive();
-			drive.TargetPosition = 0;
-			rail.Slider->SetDrive(drive);
+		    if (!rail.Bumper)
+			continue;
+		    rail.Bumper->X = frame.LocalToWorld(rail.LocalCenter);
+		    rail.Bumper->Q = frame.quat;
+		    rail.Bumper->W = m_Body->W;
+		    rail.Bumper->V = m_Body->V + m_Body->W.Cross(rail.Bumper->X - m_Body->X);
+		    Riemann::ScalarJointDrive drive = rail.Slider->GetDrive();
+		    drive.TargetPosition = 0;
+		    rail.Slider->SetDrive(drive);
 		}
 		m_Impacts.clear();
 		m_Cage.Reset();
@@ -402,7 +443,8 @@ namespace Riemann
 	void VehicleDeformation::SyncRenderGeometry()
 	{
 		Geometry* geometry = GetRenderGeometry();
-		if (!geometry) return;
+		if (!geometry)
+		    return;
 		const Transform world = GetWorldTransform();
 		bool changed = m_LastWorldTransform != world || m_LastPositions.size() != (size_t)m_Cage.GetParticleCount();
 		m_LastPositions.resize(m_Cage.GetParticleCount());
@@ -416,7 +458,8 @@ namespace Riemann
 		geometry->SetTransform(world.pos, world.quat);
 		geometry->SetSimulationEnabled(false);
 		geometry->SetQueryEnabled(false);
-		if (changed) ++m_Revision;
+		if (changed)
+		    ++m_Revision;
 	}
 
 	float VehicleDeformation::GetMaxDisplacement() const

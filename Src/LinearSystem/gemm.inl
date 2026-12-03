@@ -55,22 +55,25 @@ namespace GemmDetail
 	template<typename T>
 	bool ElementCount(int rows, int columns, size_t& count)
 	{
-		if (rows < 0 || columns < 0) return false;
-		const size_t maximum = (size_t)(std::numeric_limits<std::ptrdiff_t>::max)() / sizeof(T);
-		if (columns != 0 && (size_t)rows > maximum / (size_t)columns) return false;
-		count = (size_t)rows * (size_t)columns;
-		return true;
+	    if (rows < 0 || columns < 0)
+		return false;
+	    const size_t maximum = (size_t)(std::numeric_limits<std::ptrdiff_t>::max)() / sizeof(T);
+	    if (columns != 0 && (size_t)rows > maximum / (size_t)columns)
+		return false;
+	    count = (size_t)rows * (size_t)columns;
+	    return true;
 	}
 
 	template<typename T>
 	bool Overlaps(const T* first, size_t firstCount, const T* second, size_t secondCount)
 	{
-		if (firstCount == 0 || secondCount == 0) return false;
-		const uintptr_t firstAddress = reinterpret_cast<uintptr_t>(first);
-		const uintptr_t secondAddress = reinterpret_cast<uintptr_t>(second);
-		return firstAddress <= secondAddress
-			? secondAddress - firstAddress < firstCount * sizeof(T)
-			: firstAddress - secondAddress < secondCount * sizeof(T);
+	    if (firstCount == 0 || secondCount == 0)
+		return false;
+	    const uintptr_t firstAddress = reinterpret_cast<uintptr_t>(first);
+	    const uintptr_t secondAddress = reinterpret_cast<uintptr_t>(second);
+	    return firstAddress <= secondAddress
+		       ? secondAddress - firstAddress < firstCount * sizeof(T)
+		       : firstAddress - secondAddress < secondCount * sizeof(T);
 	}
 }
 
@@ -79,8 +82,10 @@ void gemm_block(const T* m1, const T* m2, int r1, int c1, int c2, int i0, int i1
 {
 	// Indices are inclusive: i selects rows, j the reduction range, k columns.
 	// Empty row/column ranges are no-ops; an empty reduction overwrites with zero.
-	if (r1 <= 0 || c1 < 0 || c2 <= 0 || i1 < i0 || k1 < k0) return;
-	if (!m || i0 < 0 || i1 >= r1 || k0 < 0 || k1 >= c2 || j0 < 0 || j0 > c1 || j1 >= c1) return;
+	if (r1 <= 0 || c1 < 0 || c2 <= 0 || i1 < i0 || k1 < k0)
+	    return;
+	if (!m || i0 < 0 || i1 >= r1 || k0 < 0 || k1 >= c2 || j0 < 0 || j0 > c1 || j1 >= c1)
+	    return;
 	const int rows = i1 - i0 + 1;
 	const int columns = k1 - k0 + 1;
 	const int depth = j1 >= j0 ? j1 - j0 + 1 : 0;
@@ -89,8 +94,10 @@ void gemm_block(const T* m1, const T* m2, int r1, int c1, int c2, int i0, int i1
 	size_t resultCount;
 	if (!GemmDetail::ElementCount<T>(r1, c1, leftCount)
 		|| !GemmDetail::ElementCount<T>(c1, c2, rightCount)
-		|| !GemmDetail::ElementCount<T>(r1, c2, resultCount)) return;
-	if (depth != 0 && (!m1 || !m2)) return;
+		|| !GemmDetail::ElementCount<T>(r1, c2, resultCount))
+		return;
+	if (depth != 0 && (!m1 || !m2))
+	    return;
 
 	// Snapshot overlapping operands before clearing any output. Packing only the
 	// current panel is insufficient when later panels overlap the result buffer.
@@ -108,7 +115,8 @@ void gemm_block(const T* m1, const T* m2, int r1, int c1, int c2, int i0, int i1
 	}
 	// Preserve overlap snapshots before the direct overwrite kernel.
 	if (depth != 0 && GemmDetail::TryMultiplySmall(m1 + (size_t)i0 * c1 + j0, m2 + (size_t)j0 * c2 + k0,
-		c1, c2, rows, columns, depth, m + (size_t)i0 * c2 + k0)) return;
+		c1, c2, rows, columns, depth, m + (size_t)i0 * c2 + k0))
+		return;
 	if (depth != 0 && rows <= 16 && columns <= 16 && depth <= 32)
 	{
 		gemm_block_ref<T>(m1, m2, r1, c1, c2, i0, i1, j0, j1, k0, k1, m);
@@ -118,7 +126,8 @@ void gemm_block(const T* m1, const T* m2, int r1, int c1, int c2, int i0, int i1
 	{
 		std::fill(m + (size_t)row * c2 + k0, m + (size_t)row * c2 + k1 + 1, (T)0);
 	}
-	if (depth == 0) return;
+	if (depth == 0)
+	    return;
 	GemmDetail::MultiplyPacked(m1 + (size_t)i0 * c1 + j0, m2 + (size_t)j0 * c2 + k0,
 		c1, c2, rows, columns, depth, m + (size_t)i0 * c2 + k0);
 }
@@ -138,8 +147,9 @@ void gema_block(const T* mat1, const T* mat2, int r, int c, int i0, int i1, int 
 template<typename T>
 void gemm(const T* mat1, const T* mat2, int r1, int c1, int c2, T* mat)
 {
-	if (r1 <= 0 || c1 < 0 || c2 <= 0) return;
-	gemm_block(mat1, mat2, r1, c1, c2, 0, r1 - 1, 0, c1 - 1, 0, c2 - 1, mat);
+    if (r1 <= 0 || c1 < 0 || c2 <= 0)
+	return;
+    gemm_block(mat1, mat2, r1, c1, c2, 0, r1 - 1, 0, c1 - 1, 0, c2 - 1, mat);
 }
 
 template<typename T>

@@ -7,6 +7,7 @@
 #include <tuple>
 #include <cmath>
 #include <stdexcept>
+#include "WorldState.h"
 #include "CollidingContact.h"
 #include "RigidBody.h"
 #include "../Core/StaticArray.h"
@@ -27,8 +28,9 @@ namespace Riemann
 			if ((ContactPoints[Index].PositionWorldA - result.PositionWorldA).SquareLength() <= CoincidenceSquared
 				&& (ContactPoints[Index].PositionWorldB - result.PositionWorldB).SquareLength() <= CoincidenceSquared)
 			{
-				if (result.PenetrationDepth > ContactPoints[Index].PenetrationDepth) ContactPoints[Index] = result;
-				return;
+			    if (result.PenetrationDepth > ContactPoints[Index].PenetrationDepth)
+				ContactPoints[Index] = result;
+			    return;
 			}
 		}
 		ContactPoints[NumContactPointCount] = result;
@@ -41,29 +43,36 @@ namespace Riemann
 			int Selected[MAX_CONTACT_POINTS] = {};
 			bool Used[MAX_CONTACT_POINTS + 1] = {};
 			for (int Index = 1; Index < NumContactPointCount; ++Index)
-				if (ContactPoints[Index].PenetrationDepth > ContactPoints[Selected[0]].PenetrationDepth) Selected[0] = Index;
+			    if (ContactPoints[Index].PenetrationDepth > ContactPoints[Selected[0]].PenetrationDepth)
+				Selected[0] = Index;
 			Used[Selected[0]] = true;
 			for (int Count = 1; Count < MAX_CONTACT_POINTS; ++Count)
 			{
 				float BestScore = -1.0f;
 				for (int Index = 0; Index < NumContactPointCount; ++Index)
 				{
-					if (Used[Index]) continue;
-					float Score = FLT_MAX;
-					for (int Existing = 0; Existing < Count; ++Existing)
-					{
-						const Vector3 Delta = ContactPoints[Index].PositionWorldA - ContactPoints[Selected[Existing]].PositionWorldA;
-						const Vector3 Tangential = Delta - result.Normal * Delta.Dot(result.Normal);
-						Score = std::min(Score, Tangential.SquareLength());
-					}
-					if (Score > BestScore) { BestScore = Score; Selected[Count] = Index; }
+				    if (Used[Index])
+					continue;
+				    float Score = FLT_MAX;
+				    for (int Existing = 0; Existing < Count; ++Existing)
+				    {
+					const Vector3 Delta = ContactPoints[Index].PositionWorldA - ContactPoints[Selected[Existing]].PositionWorldA;
+					const Vector3 Tangential = Delta - result.Normal * Delta.Dot(result.Normal);
+					Score = std::min(Score, Tangential.SquareLength());
+				    }
+				    if (Score > BestScore)
+				    {
+					BestScore = Score;
+					Selected[Count] = Index;
+				    }
 				}
 				Used[Selected[Count]] = true;
 			}
 			// Keep the surviving rows in their existing order. Reordering the whole
 			// patch at every insertion introduces a directional bias in PGS/PBD.
 			for (int Index = 0; Index < MAX_CONTACT_POINTS; ++Index)
-				if (!Used[Index]) ContactPoints[Index] = ContactPoints[MAX_CONTACT_POINTS];
+			    if (!Used[Index])
+				ContactPoints[Index] = ContactPoints[MAX_CONTACT_POINTS];
 			NumContactPointCount = MAX_CONTACT_POINTS;
 		}
 	}
@@ -324,6 +333,7 @@ namespace Riemann
 			std::swap(Value.PositionWorldA, Value.PositionWorldB);
 			std::swap(Value.PositionLocalA, Value.PositionLocalB);
 			std::swap(Value.FeatureA, Value.FeatureB);
+			Value.Surface.TargetVelocity = -Value.Surface.TargetVelocity;
 			Value.Normal = -Value.Normal;
 			Value.Tangent = -Value.Tangent;
 			// Preserve a right-handed basis while reversing the physical impulse.
@@ -333,7 +343,8 @@ namespace Riemann
 		Pair* Find(const GeometryWorldState& A, const GeometryWorldState& B, uint32_t PatchId)
 		{
 			auto It = Pairs.find(MakeKey(A, B, PatchId));
-			if (It == Pairs.end() || !A.Geom || !B.Geom) return nullptr;
+			if (It == Pairs.end() || !A.Geom || !B.Geom)
+			    return nullptr;
 			Pair& P = It->second;
 			if (P.HandleA != A.Handle || P.HandleB != B.Handle || P.BodyA != A.Body || P.BodyB != B.Body
 				|| P.RevisionA != A.Geom->GetCollisionRevision() || P.RevisionB != B.Geom->GetCollisionRevision()
@@ -350,19 +361,29 @@ namespace Riemann
 	ContactManifoldManager::ContactManifoldManager(const ContactPersistenceSettings& Settings)
 		: m_Storage(new Storage)
 	{
-		if (!Settings.IsValid()) throw std::invalid_argument("Invalid contact persistence settings");
-		m_Storage->Settings = Settings;
+	    if (!Settings.IsValid())
+		throw std::invalid_argument("Invalid contact persistence settings");
+	    m_Storage->Settings = Settings;
 	}
 	ContactManifoldManager::~ContactManifoldManager() = default;
+	void ContactManifoldManager::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(*m_Storage);
+	}
+
 	void ContactManifoldManager::Reset() { m_Storage->Pairs.clear(); }
 	size_t ContactManifoldManager::GetPairCount() const
 	{
 		size_t Count = 0;
 		std::pair<uintptr_t, uintptr_t> Previous(0, 0);
-		for (const auto& Entry : m_Storage->Pairs)
+		for (const std::pair<const Storage::Key, Storage::Pair>& Entry : m_Storage->Pairs)
 		{
-			const auto Pair = std::make_pair(std::get<0>(Entry.first), std::get<1>(Entry.first));
-			if (Pair != Previous) { ++Count; Previous = Pair; }
+			const std::pair<uintptr_t, uintptr_t> Pair = std::make_pair(std::get<0>(Entry.first), std::get<1>(Entry.first));
+			if (Pair != Previous)
+			{
+			    ++Count;
+			    Previous = Pair;
+			}
 		}
 		return Count;
 	}
@@ -370,11 +391,12 @@ namespace Riemann
 	std::vector<uint32_t> ContactManifoldManager::GetPatchIds(const GeometryWorldState& A, const GeometryWorldState& B) const
 	{
 		std::vector<uint32_t> Ids;
-		const auto Key = Storage::MakeKey(A, B, 0);
+		const Storage::Key Key = Storage::MakeKey(A, B, 0);
 		for (auto It = m_Storage->Pairs.lower_bound(Key); It != m_Storage->Pairs.end(); ++It)
 		{
-			if (std::get<0>(It->first) != std::get<0>(Key) || std::get<1>(It->first) != std::get<1>(Key)) break;
-			Ids.push_back(std::get<2>(It->first));
+		    if (std::get<0>(It->first) != std::get<0>(Key) || std::get<1>(It->first) != std::get<1>(Key))
+			break;
+		    Ids.push_back(std::get<2>(It->first));
 		}
 		return Ids;
 	}
@@ -390,12 +412,15 @@ namespace Riemann
 	void ContactManifoldManager::BeginFrame(uint64_t Frame)
 	{
 		Storage& S = *m_Storage;
-		if (Frame < S.Frame) Reset();
+		if (Frame < S.Frame)
+		    Reset();
 		S.Frame = Frame;
 		for (auto It = S.Pairs.begin(); It != S.Pairs.end();)
 		{
-			if (Frame - It->second.LastFrame > S.Settings.RetentionFrames) It = S.Pairs.erase(It);
-			else ++It;
+		    if (Frame - It->second.LastFrame > S.Settings.RetentionFrames)
+			It = S.Pairs.erase(It);
+		    else
+			++It;
 		}
 	}
 
@@ -404,8 +429,10 @@ namespace Riemann
 		const uintptr_t Id = reinterpret_cast<uintptr_t>(Shape);
 		for (auto It = m_Storage->Pairs.begin(); It != m_Storage->Pairs.end();)
 		{
-			if (std::get<0>(It->first) == Id || std::get<1>(It->first) == Id) It = m_Storage->Pairs.erase(It);
-			else ++It;
+		    if (std::get<0>(It->first) == Id || std::get<1>(It->first) == Id)
+			It = m_Storage->Pairs.erase(It);
+		    else
+			++It;
 		}
 	}
 
@@ -416,9 +443,11 @@ namespace Riemann
 		const bool Reversed = Storage::Reverse(StateA, StateB);
 		const GeometryWorldState& A = Reversed ? StateB : StateA;
 		const GeometryWorldState& B = Reversed ? StateA : StateB;
-		if (!Manifold) return false;
+		if (!Manifold)
+		    return false;
 		Storage::Pair* P = S.Find(A, B, Manifold->PatchId);
-		if (!P || !Manifold) return false;
+		if (!P || !Manifold)
+		    return false;
 		const Transform Relative = A.ShapeToWorld.TransformInv(B.ShapeToWorld);
 		const bool Regenerate = S.Frame - P->GeneratedFrame >= S.Settings.RefreshInterval
 			|| (Relative.pos - P->RelativePose.pos).SquareLength()
@@ -438,7 +467,8 @@ namespace Riemann
 			C.PenetrationDepth = SurfaceDepth + C.RestOffset;
 			const Vector3 Drift = Difference - C.Normal * SurfaceDepth;
 			if (C.PenetrationDepth < -S.Settings.BreakDistance
-				|| Drift.SquareLength() > S.Settings.MatchDistance * S.Settings.MatchDistance) continue;
+				|| Drift.SquareLength() > S.Settings.MatchDistance * S.Settings.MatchDistance)
+				continue;
 			C.PositionLocalA = C.PositionWorldA - (A.Body ? A.Body->X : A.ShapeToWorld.pos);
 			C.PositionLocalB = C.PositionWorldB - (B.Body ? B.Body->X : B.ShapeToWorld.pos);
 			C.CachedDt = P->Dt;
@@ -455,9 +485,11 @@ namespace Riemann
 		const bool Reversed = Storage::Reverse(StateA, StateB);
 		const GeometryWorldState& A = Reversed ? StateB : StateA;
 		const GeometryWorldState& B = Reversed ? StateA : StateB;
-		if (!Manifold) return 0;
+		if (!Manifold)
+		    return 0;
 		Storage::Pair* P = S.Find(A, B, Manifold->PatchId);
-		if (!P || !Manifold || (Impulses && P->LastFrame == S.Frame)) return 0;
+		if (!P || !Manifold || (Impulses && P->LastFrame == S.Frame))
+		    return 0;
 		bool Used[MAX_CONTACT_POINTS] = {};
 		int Matches = 0;
 		for (int Index = 0; Index < Manifold->NumContactPointCount; ++Index)
@@ -470,13 +502,20 @@ namespace Riemann
 			for (int Old = 0; Old < (int)P->Points.size(); ++Old)
 			{
 				const Storage::Point& Point = P->Points[(size_t)Old];
-				if (Used[Old] || C.Normal.Dot(A.ShapeToWorld.LocalToWorldDirection(Point.NormalA)) < S.Settings.NormalCosine) continue;
+				if (Used[Old] || C.Normal.Dot(A.ShapeToWorld.LocalToWorldDirection(Point.NormalA)) < S.Settings.NormalCosine)
+				    continue;
 				if ((C.FeatureA != UINT32_MAX && Point.Value.FeatureA != UINT32_MAX && C.FeatureA != Point.Value.FeatureA)
-					|| (C.FeatureB != UINT32_MAX && Point.Value.FeatureB != UINT32_MAX && C.FeatureB != Point.Value.FeatureB)) continue;
+					|| (C.FeatureB != UINT32_MAX && Point.Value.FeatureB != UINT32_MAX && C.FeatureB != Point.Value.FeatureB))
+					continue;
 				const float Distance = (LocalA - Point.AnchorA).SquareLength() + (LocalB - Point.AnchorB).SquareLength();
-				if (Distance < BestDistance) { BestDistance = Distance; Best = Old; }
+				if (Distance < BestDistance)
+				{
+				    BestDistance = Distance;
+				    Best = Old;
+				}
 			}
-			if (Best < 0) continue;
+			if (Best < 0)
+			    continue;
 			Used[Best] = true;
 			const Contact& Old = P->Points[(size_t)Best].Value;
 			C.PersistentId = Old.PersistentId;
@@ -498,19 +537,21 @@ namespace Riemann
 	void ContactManifoldManager::Store(const GeometryWorldState& StateA, const GeometryWorldState& StateB,
 		ContactManifold& Manifold, float Dt, bool Regenerated, bool Accumulate)
 	{
-		if (!StateA.Geom || !StateB.Geom) return;
-		Storage& S = *m_Storage;
-		const bool Reversed = Storage::Reverse(StateA, StateB);
-		const GeometryWorldState& A = Reversed ? StateB : StateA;
-		const GeometryWorldState& B = Reversed ? StateA : StateB;
-		if (Manifold.NumContactPointCount == 0)
-		{
-			S.Pairs.erase(Storage::MakeKey(A, B, Manifold.PatchId));
-			return;
-		}
+	    if (!StateA.Geom || !StateB.Geom)
+		return;
+	    Storage &S = *m_Storage;
+	    const bool Reversed = Storage::Reverse(StateA, StateB);
+	    const GeometryWorldState &A = Reversed ? StateB : StateA;
+	    const GeometryWorldState &B = Reversed ? StateA : StateB;
+	    if (Manifold.NumContactPointCount == 0)
+	    {
+		S.Pairs.erase(Storage::MakeKey(A, B, Manifold.PatchId));
+		return;
+	    }
 		Storage::Pair* Previous = S.Find(A, B, Manifold.PatchId);
 		std::vector<Storage::Point> OldPoints;
-		if (Accumulate && Previous && Previous->LastFrame == S.Frame) OldPoints = Previous->Points;
+		if (Accumulate && Previous && Previous->LastFrame == S.Frame)
+		    OldPoints = Previous->Points;
 		Storage::Pair& P = S.Pairs[Storage::MakeKey(A, B, Manifold.PatchId)];
 		P.HandleA = A.Handle; P.HandleB = B.Handle;
 		P.BodyA = A.Body; P.BodyB = B.Body;
@@ -528,7 +569,8 @@ namespace Riemann
 		for (int Index = 0; Index < Manifold.NumContactPointCount; ++Index)
 		{
 			Contact& Input = Manifold.ContactPoints[Index];
-			if (!Input.PersistentId) Input.PersistentId = S.NextId++;
+			if (!Input.PersistentId)
+			    Input.PersistentId = S.NextId++;
 			Storage::Point Point;
 			Point.Value = Reversed ? Storage::Flip(Input) : Input;
 			Point.AnchorA = A.ShapeToWorld.WorldToLocal(Point.Value.PositionWorldA);
@@ -540,11 +582,17 @@ namespace Riemann
 			for (int OldIndex = 0; OldIndex < (int)OldPoints.size(); ++OldIndex)
 			{
 				const Storage::Point& Old = OldPoints[(size_t)OldIndex];
-				if (Used[OldIndex] || Point.NormalA.Dot(Old.NormalA) < S.Settings.NormalCosine) continue;
+				if (Used[OldIndex] || Point.NormalA.Dot(Old.NormalA) < S.Settings.NormalCosine)
+				    continue;
 				if ((Point.Value.FeatureA != UINT32_MAX && Old.Value.FeatureA != UINT32_MAX && Point.Value.FeatureA != Old.Value.FeatureA)
-					|| (Point.Value.FeatureB != UINT32_MAX && Old.Value.FeatureB != UINT32_MAX && Point.Value.FeatureB != Old.Value.FeatureB)) continue;
+					|| (Point.Value.FeatureB != UINT32_MAX && Old.Value.FeatureB != UINT32_MAX && Point.Value.FeatureB != Old.Value.FeatureB))
+					continue;
 				const float Distance = (Point.AnchorA - Old.AnchorA).SquareLength() + (Point.AnchorB - Old.AnchorB).SquareLength();
-				if (Distance < BestDistance) { BestDistance = Distance; Best = OldIndex; }
+				if (Distance < BestDistance)
+				{
+				    BestDistance = Distance;
+				    Best = OldIndex;
+				}
 			}
 			if (Best >= 0)
 			{

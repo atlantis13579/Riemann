@@ -1,4 +1,5 @@
 #pragma once
+#include "../Src/Solver/SolverBackend.h"
 
 #include <cstdint>
 #include <string>
@@ -50,6 +51,7 @@ namespace Riemann
 		// Solver actually running; differs from the requested indices when the
 		// backend fell back to CPU.
 		int ActiveResolutionIndex = 0;
+		RigidComputeFrameStats RigidCompute;
 
 		// Strand preview readouts. Zero when the scene has no strand demo.
 		bool HasStrands = false;

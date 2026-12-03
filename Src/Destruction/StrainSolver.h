@@ -33,9 +33,10 @@ namespace Riemann
 
 		static uint32_t GetIterationsPerFrame(const StrainSolverSettings& Settings, uint32_t BondCount)
 		{
-			if (Settings.MaxIterations > 0) return Settings.MaxIterations;
-			const uint32_t PerFrame = (uint32_t)((uint64_t)Settings.BondIterationsPerFrame / ((uint64_t)BondCount + 1));
-			return PerFrame > 0 ? PerFrame : 1;
+		    if (Settings.MaxIterations > 0)
+			return Settings.MaxIterations;
+		    const uint32_t PerFrame = (uint32_t)((uint64_t)Settings.BondIterationsPerFrame / ((uint64_t)BondCount + 1));
+		    return PerFrame > 0 ? PerFrame : 1;
 		}
 	};
 
@@ -152,9 +153,11 @@ namespace Riemann
 		int FindNearestClusterNode(const DestructionCluster& Cluster, const Vector3& LocalPosition) const;
 		void Solve(uint32_t IterationCount, bool bWarmStart);
 		void CalculateError();
-		void ApplyJacobian(const std::vector<double>& Nodes, std::vector<double>& Bonds) const;
-		void ApplyImpulseResponse(const std::vector<double>& Bonds, std::vector<double>& Nodes) const;
-		void ApplyMatrix(const std::vector<double>& Input, std::vector<double>& Output, std::vector<double>& NodeScratch) const;
+		void ApplyJacobian(const std::vector<float>& Nodes, std::vector<float>& Bonds) const;
+		void ApplyImpulseResponse(const std::vector<float>& Bonds, std::vector<float>& Nodes) const;
+		float RefreshResidual(const std::vector<float>& Solution, const std::vector<float>& NodeVelocity,
+			std::vector<float>& Scratch, std::vector<float>& Residual) const;
+		void ApplyMatrix(const std::vector<float>& Input, std::vector<float>& Output, std::vector<float>& NodeScratch) const;
 
 	private:
 		StrainSolverSettings mSettings;

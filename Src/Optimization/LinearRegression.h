@@ -48,7 +48,8 @@ public:
 
 	~LRModel()
 	{
-		if (coef) delete []coef;
+	    if (coef)
+		delete[] coef;
 	}
 
 	bool Fit(const T *X, const T * Y, int N, const LRParam &param)

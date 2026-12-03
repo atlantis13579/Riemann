@@ -348,8 +348,14 @@ namespace PhysxFormat_34
 			return base;
 		}
 
-		template<typename T>
-		void			translatePxBase(T*& base) { if (base) { base = static_cast<T*>(resolveReference(PX_SERIAL_REF_KIND_PXBASE, size_t(base))); } }
+		template <typename T>
+		void translatePxBase(T *&base)
+		{
+		    if (base)
+		    {
+			base = static_cast<T *>(resolveReference(PX_SERIAL_REF_KIND_PXBASE, size_t(base)));
+		    }
+		}
 
 		BinaryPlatform getBinaryPlatform() const
 		{

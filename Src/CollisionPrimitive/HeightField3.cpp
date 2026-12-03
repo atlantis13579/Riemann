@@ -24,9 +24,58 @@ namespace Riemann
 			return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z);
 		}
 
-		double BrushWeight(double DistanceSquared, double Radius, bool LinearFalloff)
+		float GridSpacing(float Low, float High, int Intervals)
 		{
-			return LinearFalloff ? std::max(0.0, 1.0 - std::sqrt(DistanceSquared) / Radius) : 1.0;
+			const float Extent = High - Low;
+			if (std::isfinite(Extent))
+			{
+				return Extent / Intervals;
+			}
+			return High / Intervals - Low / Intervals;
+		}
+
+		int16_t QuantizeSample(float Value)
+		{
+			return static_cast<int16_t>(std::round(std::max(-32768.0f, std::min(Value, 32767.0f))));
+		}
+
+		bool BrushInterval(float Center, float Radius, float Origin, float Spacing, int Last, int& FirstIndex, int& LastIndex)
+		{
+			// Subtract the grid origin before applying the radius, including on grids
+			// translated far enough that adding the radius to Center would round it away.
+			const float Delta = Center * 0.5f - Origin * 0.5f;
+			const float HalfSpacing = Spacing * 0.5f;
+			const float Low = (Delta - Radius * 0.5f) / HalfSpacing;
+			const float High = (Delta + Radius * 0.5f) / HalfSpacing;
+			if (Low > static_cast<float>(Last) || High < 0.0f)
+			{
+				return false;
+			}
+			FirstIndex = std::min(Last, static_cast<int>(std::ceil(std::max(0.0f, Low))));
+			LastIndex = std::min(Last, static_cast<int>(std::floor(std::min(static_cast<float>(Last), High))));
+			return FirstIndex <= LastIndex;
+		}
+
+		float AxisDistance(float Origin, float Spacing, int Index, float Center)
+		{
+			const float Delta = Origin - Center;
+			if (std::isfinite(Delta))
+			{
+				return std::fma(Spacing, static_cast<float>(Index), Delta);
+			}
+			return std::fma(Spacing, static_cast<float>(Index), Origin) - Center;
+		}
+
+		float BrushWeight(const HeightField3& Field, int X, int Z, float CenterX, float CenterZ, float Radius, bool Linear)
+		{
+			const float Dx = AxisDistance(Field.BV.Min.x, Field.DX, X, CenterX);
+			const float Dz = AxisDistance(Field.BV.Min.z, Field.DZ, Z, CenterZ);
+			const float Distance = std::hypot(Dx, Dz);
+			if (Distance > Radius)
+			{
+				return 0.0f;
+			}
+			return Linear ? 1.0f - Distance / Radius : 1.0f;
 		}
 	}
 
@@ -48,27 +97,32 @@ namespace Riemann
 		mLastEditBounds = Box3::Empty();
 		if (CountX < 2 || CountZ < 2 || (uint64_t)CountX * (uint64_t)CountZ > (uint64_t)std::numeric_limits<int>::max()
 			|| !FiniteHeightFieldVector(NewBounds.Min) || !FiniteHeightFieldVector(NewBounds.Max)
-			|| NewBounds.Max.x <= NewBounds.Min.x || NewBounds.Max.z <= NewBounds.Min.z || NewBounds.Max.y < NewBounds.Min.y) return;
-		const double SpacingX = ((double)NewBounds.Max.x - NewBounds.Min.x) / (CountX - 1);
-		const double SpacingZ = ((double)NewBounds.Max.z - NewBounds.Min.z) / (CountZ - 1);
-		const double Limit = std::numeric_limits<float>::max();
-		if (SpacingX > Limit || SpacingZ > Limit || 1.0 / SpacingX > Limit || 1.0 / SpacingZ > Limit) return;
+			|| NewBounds.Max.x <= NewBounds.Min.x || NewBounds.Max.z <= NewBounds.Min.z || NewBounds.Max.y < NewBounds.Min.y)
+			return;
+		const float SpacingX = GridSpacing(NewBounds.Min.x, NewBounds.Max.x, CountX - 1);
+		const float SpacingZ = GridSpacing(NewBounds.Min.z, NewBounds.Max.z, CountZ - 1);
+		if (!std::isfinite(SpacingX) || !std::isfinite(SpacingZ) ||
+			!(SpacingX > 0.0f && SpacingZ > 0.0f) || !std::isfinite(1.0f / SpacingX) || !std::isfinite(1.0f / SpacingZ))
+		{
+			return;
+		}
 		nX = (uint32_t)CountX;
 		nZ = (uint32_t)CountZ;
 		BV = NewBounds;
-		DX = (float)SpacingX;
-		DZ = (float)SpacingZ;
+		DX = SpacingX;
+		DZ = SpacingZ;
 		InvDX = 1.0f / DX;
 		InvDZ = 1.0f / DZ;
 	}
 
 	void HeightField3::AllocMemory()
 	{
-		if (nX < 2 || nZ < 2) return;
-		mCells.assign((size_t)nX * nZ, CellInfo{});
-		Cells = mCells.data();
-		++Revision;
-		mLastEditBounds = BV;
+	    if (nX < 2 || nZ < 2)
+		return;
+	    mCells.assign((size_t)nX * nZ, CellInfo{});
+	    Cells = mCells.data();
+	    ++Revision;
+	    mLastEditBounds = BV;
 	}
 
 	bool HeightField3::IsValid() const
@@ -80,49 +134,47 @@ namespace Riemann
 			&& std::fabs(HeightScale) > 1.0e-12f && std::fabs(HeightScale) <= std::numeric_limits<float>::max() / 32768.0f;
 	}
 
-	bool HeightField3::QuantizeHeight(double Height, int16_t& Sample) const
+	bool HeightField3::QuantizeHeight(float Height, int16_t& Sample) const
 	{
-		if (!IsValid() || !std::isfinite(Height)) return false;
-		// Clamp in floating point before conversion, including extremely large inputs.
-		const double Value = std::max(-32768.0, std::min(32767.0, Height / HeightScale));
-		Sample = (int16_t)std::round(Value);
-		return true;
+	    if (!IsValid() || !std::isfinite(Height))
+		return false;
+	    // Clamp in floating point before conversion, including extremely large inputs.
+	    Sample = QuantizeSample(Height / HeightScale);
+	    return true;
 	}
 
 	bool HeightField3::GetBrushRange(float CenterX, float CenterZ, float Radius, int& MinX, int& MinZ, int& MaxX, int& MaxZ) const
 	{
-		if (!IsValid() || !std::isfinite(CenterX) || !std::isfinite(CenterZ) || !std::isfinite(Radius) || Radius <= 0.0f) return false;
-		const double Left = (double)CenterX - Radius, Right = (double)CenterX + Radius;
-		const double Bottom = (double)CenterZ - Radius, Top = (double)CenterZ + Radius;
-		if (Right < BV.Min.x || Left > BV.Max.x || Top < BV.Min.z || Bottom > BV.Max.z) return false;
-		MinX = (int)std::max(0.0, std::min((double)nX - 1, std::ceil((Left - BV.Min.x) / DX)));
-		MinZ = (int)std::max(0.0, std::min((double)nZ - 1, std::ceil((Bottom - BV.Min.z) / DZ)));
-		MaxX = (int)std::max(0.0, std::min((double)nX - 1, std::floor((Right - BV.Min.x) / DX)));
-		MaxZ = (int)std::max(0.0, std::min((double)nZ - 1, std::floor((Top - BV.Min.z) / DZ)));
-		return MinX <= MaxX && MinZ <= MaxZ;
+	    if (!IsValid() || !std::isfinite(CenterX) || !std::isfinite(CenterZ) || !std::isfinite(Radius) || Radius <= 0.0f)
+		return false;
+	    return BrushInterval(CenterX, Radius, BV.Min.x, DX, static_cast<int>(nX) - 1, MinX, MaxX)
+		&& BrushInterval(CenterZ, Radius, BV.Min.z, DZ, static_cast<int>(nZ) - 1, MinZ, MaxZ);
 	}
 
 	void HeightField3::CompleteEdit(int MinX, int MinZ, int MaxX, int MaxZ, const Box3& PreviousBounds, bool RebuildBounds)
 	{
-		if (RebuildBounds) RecalculateBounds();
-		++Revision;
-		// A vertex changes the triangles on either side, including the old support
-		// surface when terrain is lowered. Keep a one-cell horizontal halo.
-		MinX = std::max(0, MinX - 1);
-		MinZ = std::max(0, MinZ - 1);
-		MaxX = std::min((int)nX - 1, MaxX + 1);
-		MaxZ = std::min((int)nZ - 1, MaxZ + 1);
-		float MinHeight = RebuildBounds ? PreviousBounds.Min.y : FLT_MAX;
-		float MaxHeight = RebuildBounds ? PreviousBounds.Max.y : -FLT_MAX;
-		for (int z = MinZ; z <= MaxZ; ++z)
+	    if (RebuildBounds)
+		RecalculateBounds();
+	    ++Revision;
+	    // A vertex changes the triangles on either side, including the old support
+	    // surface when terrain is lowered. Keep a one-cell horizontal halo.
+	    MinX = std::max(0, MinX - 1);
+	    MinZ = std::max(0, MinZ - 1);
+	    MaxX = std::min((int)nX - 1, MaxX + 1);
+	    MaxZ = std::min((int)nZ - 1, MaxZ + 1);
+	    float MinHeight = RebuildBounds ? PreviousBounds.Min.y : FLT_MAX;
+	    float MaxHeight = RebuildBounds ? PreviousBounds.Max.y : -FLT_MAX;
+	    for (int z = MinZ; z <= MaxZ; ++z)
 		for (int x = MinX; x <= MaxX; ++x)
 		{
 			const float Height = GetHeight(z * nX + x);
 			MinHeight = std::min(MinHeight, Height);
 			MaxHeight = std::max(MaxHeight, Height);
 		}
-		mLastEditBounds = Box3(Vector3(BV.Min.x + DX * MinX, MinHeight, BV.Min.z + DZ * MinZ),
-			Vector3(BV.Min.x + DX * MaxX, MaxHeight, BV.Min.z + DZ * MaxZ));
+		mLastEditBounds = Box3(Vector3(std::fma(DX, static_cast<float>(MinX), BV.Min.x), MinHeight,
+			std::fma(DZ, static_cast<float>(MinZ), BV.Min.z)),
+			Vector3(std::fma(DX, static_cast<float>(MaxX), BV.Min.x), MaxHeight,
+				std::fma(DZ, static_cast<float>(MaxZ), BV.Min.z)));
 	}
 
 	bool HeightField3::SetHeight(int x, int z, float height)
@@ -151,54 +203,57 @@ namespace Riemann
 
 	int HeightField3::SetHeightsRect(int X, int Z, int Width, int Height, const std::vector<float>& Heights)
 	{
-		if (!IsValid() || Width <= 0 || Height <= 0 || (uint64_t)Width * (uint64_t)Height != Heights.size()) return 0;
-		for (float Value : Heights) if (!std::isfinite(Value)) return 0;
-		const int MinX = (int)std::max<int64_t>(0, X), MinZ = (int)std::max<int64_t>(0, Z);
-		const int MaxX = (int)std::min<int64_t>((int64_t)nX - 1, (int64_t)X + Width - 1);
-		const int MaxZ = (int)std::min<int64_t>((int64_t)nZ - 1, (int64_t)Z + Height - 1);
-		if (MinX > MaxX || MinZ > MaxZ) return 0;
-		Box3 PreviousBounds = Box3::Empty();
-		int Changed = 0, ChangedMinX = MaxX, ChangedMinZ = MaxZ, ChangedMaxX = MinX, ChangedMaxZ = MinZ;
-		for (int z = MinZ; z <= MaxZ; ++z)
+	    if (!IsValid() || Width <= 0 || Height <= 0 || (uint64_t)Width * (uint64_t)Height != Heights.size())
+		return 0;
+	    for (float Value : Heights)
+		if (!std::isfinite(Value))
+		    return 0;
+	    const int MinX = (int)std::max<int64_t>(0, X), MinZ = (int)std::max<int64_t>(0, Z);
+	    const int MaxX = (int)std::min<int64_t>((int64_t)nX - 1, (int64_t)X + Width - 1);
+	    const int MaxZ = (int)std::min<int64_t>((int64_t)nZ - 1, (int64_t)Z + Height - 1);
+	    if (MinX > MaxX || MinZ > MaxZ)
+		return 0;
+	    Box3 PreviousBounds = Box3::Empty();
+	    int Changed = 0, ChangedMinX = MaxX, ChangedMinZ = MaxZ, ChangedMaxX = MinX, ChangedMaxZ = MinZ;
+	    for (int z = MinZ; z <= MaxZ; ++z)
 		for (int x = MinX; x <= MaxX; ++x)
 		{
 			int16_t Sample;
 			QuantizeHeight(Heights[(size_t)((int64_t)z - Z) * Width + (size_t)((int64_t)x - X)], Sample);
 			CellInfo& Cell = Cells[(size_t)z * nX + x];
-			if (Cell.HeightSample == Sample) continue;
+			if (Cell.HeightSample == Sample)
+			    continue;
 			PreviousBounds.Encapsulate(Vector3(0.0f, (float)Cell.HeightSample * HeightScale, 0.0f));
 			Cell.HeightSample = Sample;
 			++Changed;
 			ChangedMinX = std::min(ChangedMinX, x); ChangedMinZ = std::min(ChangedMinZ, z);
 			ChangedMaxX = std::max(ChangedMaxX, x); ChangedMaxZ = std::max(ChangedMaxZ, z);
 		}
-		if (Changed) CompleteEdit(ChangedMinX, ChangedMinZ, ChangedMaxX, ChangedMaxZ, PreviousBounds);
-		return Changed;
+	    if (Changed)
+		CompleteEdit(ChangedMinX, ChangedMinZ, ChangedMaxX, ChangedMaxZ, PreviousBounds);
+	    return Changed;
 	}
 
 	int HeightField3::ModifyHeightCircle(float centerX, float centerZ, float radius, float heightDelta, bool linearFalloff)
 	{
 		int MinX, MinZ, MaxX, MaxZ;
-		if (!std::isfinite(heightDelta) || heightDelta == 0.0f || !GetBrushRange(centerX, centerZ, radius, MinX, MinZ, MaxX, MaxZ)) return 0;
+		if (!std::isfinite(heightDelta) || heightDelta == 0.0f || !GetBrushRange(centerX, centerZ, radius, MinX, MinZ, MaxX, MaxZ))
+		    return 0;
 		Box3 PreviousBounds = Box3::Empty();
-		const double radiusSquared = (double)radius * radius;
 		int modifiedCount = 0;
 		int ChangedMinX = MaxX, ChangedMinZ = MaxZ, ChangedMaxX = MinX, ChangedMaxZ = MinZ;
 		for (int z = MinZ; z <= MaxZ; ++z)
 		{
 			for (int x = MinX; x <= MaxX; ++x)
 			{
-				const double dx = (double)BV.Min.x + (double)DX * x - centerX;
-				const double dz = (double)BV.Min.z + (double)DZ * z - centerZ;
-				const double distanceSquared = dx * dx + dz * dz;
-				if (distanceSquared > radiusSquared)
+				const float Weight = BrushWeight(*this, x, z, centerX, centerZ, radius, linearFalloff);
+				if (Weight <= 0.0f)
 				{
 					continue;
 				}
-				const double weight = BrushWeight(distanceSquared, radius, linearFalloff);
-				const int index = (int)(z * nX + x);
-				int16_t quantized;
-				QuantizeHeight((double)GetHeight(index) + heightDelta * weight, quantized);
+				const int index = static_cast<int>(z * nX + x);
+				const float Height = std::fma(heightDelta, Weight, GetHeight(index));
+				const int16_t quantized = QuantizeSample(Height / HeightScale);
 				if (Cells[index].HeightSample != quantized)
 				{
 					PreviousBounds.Encapsulate(Vector3(0.0f, GetHeight(index), 0.0f));
@@ -220,29 +275,32 @@ namespace Riemann
 	{
 		int MinX, MinZ, MaxX, MaxZ;
 		if (!std::isfinite(TargetHeight) || !std::isfinite(Strength) || Strength <= 0.0f || Strength > 1.0f
-			|| !GetBrushRange(CenterX, CenterZ, Radius, MinX, MinZ, MaxX, MaxZ)) return 0;
+			|| !GetBrushRange(CenterX, CenterZ, Radius, MinX, MinZ, MaxX, MaxZ))
+			return 0;
 		Box3 PreviousBounds = Box3::Empty();
 		int Changed = 0, ChangedMinX = MaxX, ChangedMinZ = MaxZ, ChangedMaxX = MinX, ChangedMaxZ = MinZ;
 		for (int z = MinZ; z <= MaxZ; ++z)
 		for (int x = MinX; x <= MaxX; ++x)
 		{
-			const double DeltaX = (double)BV.Min.x + (double)DX * x - CenterX;
-			const double DeltaZ = (double)BV.Min.z + (double)DZ * z - CenterZ;
-			const double DistanceSquared = DeltaX * DeltaX + DeltaZ * DeltaZ;
-			if (DistanceSquared > (double)Radius * Radius) continue;
-			const double Weight = Strength * BrushWeight(DistanceSquared, Radius, LinearFalloff);
+			const float Weight = Strength * BrushWeight(*this, x, z, CenterX, CenterZ, Radius, LinearFalloff);
+			if (Weight <= 0.0f)
+			{
+				continue;
+			}
 			CellInfo& Cell = Cells[(size_t)z * nX + x];
-			const double Height = (double)Cell.HeightSample * HeightScale;
-			int16_t Sample;
-			QuantizeHeight(Height + ((double)TargetHeight - Height) * Weight, Sample);
-			if (Cell.HeightSample == Sample) continue;
+			const float Height = Cell.HeightSample * HeightScale;
+			const float NewHeight = std::fma(Weight, TargetHeight, (1.0f - Weight) * Height);
+			const int16_t Sample = QuantizeSample(NewHeight / HeightScale);
+			if (Cell.HeightSample == Sample)
+			    continue;
 			PreviousBounds.Encapsulate(Vector3(0.0f, (float)Height, 0.0f));
 			Cell.HeightSample = Sample;
 			++Changed;
 			ChangedMinX = std::min(ChangedMinX, x); ChangedMinZ = std::min(ChangedMinZ, z);
 			ChangedMaxX = std::max(ChangedMaxX, x); ChangedMaxZ = std::max(ChangedMaxZ, z);
 		}
-		if (Changed) CompleteEdit(ChangedMinX, ChangedMinZ, ChangedMaxX, ChangedMaxZ, PreviousBounds);
+		if (Changed)
+		    CompleteEdit(ChangedMinX, ChangedMinZ, ChangedMaxX, ChangedMaxZ, PreviousBounds);
 		return Changed;
 	}
 
@@ -250,15 +308,17 @@ namespace Riemann
 	{
 		int MinX, MinZ, MaxX, MaxZ;
 		if (!std::isfinite(Strength) || Strength <= 0.0f || Strength > 1.0f || Iterations <= 0
-			|| !GetBrushRange(CenterX, CenterZ, Radius, MinX, MinZ, MaxX, MaxZ)) return 0;
+			|| !GetBrushRange(CenterX, CenterZ, Radius, MinX, MinZ, MaxX, MaxZ))
+			return 0;
 		const int ReadMinX = std::max(0, MinX - 1), ReadMinZ = std::max(0, MinZ - 1);
 		const int ReadMaxX = std::min((int)nX - 1, MaxX + 1), ReadMaxZ = std::min((int)nZ - 1, MaxZ + 1);
 		const size_t Width = (size_t)(ReadMaxX - ReadMinX + 1);
-		std::vector<double> Previous(Width * (ReadMaxZ - ReadMinZ + 1));
+		// Smooth in sample units to keep the stencil bounded at every height scale.
+		std::vector<float> Previous(Width * (ReadMaxZ - ReadMinZ + 1));
 		for (int z = ReadMinZ; z <= ReadMaxZ; ++z)
 		for (int x = ReadMinX; x <= ReadMaxX; ++x)
-			Previous[(size_t)(z - ReadMinZ) * Width + x - ReadMinX] = (double)Cells[(size_t)z * nX + x].HeightSample * HeightScale;
-		std::vector<double> Current = Previous;
+			Previous[(size_t)(z - ReadMinZ) * Width + x - ReadMinX] = static_cast<float>(Cells[(size_t)z * nX + x].HeightSample);
+		std::vector<float> Current = Previous;
 		// Jacobi updates read a snapshot, so the result is independent of traversal.
 		// Only the brush and its one-sample read halo need scratch storage.
 		for (int Iteration = 0; Iteration < Iterations; ++Iteration)
@@ -266,11 +326,12 @@ namespace Riemann
 			for (int z = MinZ; z <= MaxZ; ++z)
 			for (int x = MinX; x <= MaxX; ++x)
 			{
-				const double DeltaX = (double)BV.Min.x + (double)DX * x - CenterX;
-				const double DeltaZ = (double)BV.Min.z + (double)DZ * z - CenterZ;
-				const double DistanceSquared = DeltaX * DeltaX + DeltaZ * DeltaZ;
-				if (DistanceSquared > (double)Radius * Radius) continue;
-				double Sum = 0.0;
+				const float Weight = Strength * BrushWeight(*this, x, z, CenterX, CenterZ, Radius, LinearFalloff);
+				if (Weight <= 0.0f)
+				{
+					continue;
+				}
+				float Sum = 0.0f;
 				int Count = 0;
 				for (int zz = std::max(ReadMinZ, z - 1); zz <= std::min(ReadMaxZ, z + 1); ++zz)
 				for (int xx = std::max(ReadMinX, x - 1); xx <= std::min(ReadMaxX, x + 1); ++xx)
@@ -279,7 +340,6 @@ namespace Riemann
 					++Count;
 				}
 				const size_t Index = (size_t)(z - ReadMinZ) * Width + x - ReadMinX;
-				const double Weight = Strength * BrushWeight(DistanceSquared, Radius, LinearFalloff);
 				Current[Index] = Previous[Index] + (Sum / Count - Previous[Index]) * Weight;
 			}
 			Previous.swap(Current);
@@ -289,17 +349,18 @@ namespace Riemann
 		for (int z = MinZ; z <= MaxZ; ++z)
 		for (int x = MinX; x <= MaxX; ++x)
 		{
-			int16_t Sample;
-			QuantizeHeight(Previous[(size_t)(z - ReadMinZ) * Width + x - ReadMinX], Sample);
+			const int16_t Sample = QuantizeSample(Previous[(size_t)(z - ReadMinZ) * Width + x - ReadMinX]);
 			CellInfo& Cell = Cells[(size_t)z * nX + x];
-			if (Cell.HeightSample == Sample) continue;
+			if (Cell.HeightSample == Sample)
+			    continue;
 			PreviousBounds.Encapsulate(Vector3(0.0f, (float)Cell.HeightSample * HeightScale, 0.0f));
 			Cell.HeightSample = Sample;
 			++Changed;
 			ChangedMinX = std::min(ChangedMinX, x); ChangedMinZ = std::min(ChangedMinZ, z);
 			ChangedMaxX = std::max(ChangedMaxX, x); ChangedMaxZ = std::max(ChangedMaxZ, z);
 		}
-		if (Changed) CompleteEdit(ChangedMinX, ChangedMinZ, ChangedMaxX, ChangedMaxZ, PreviousBounds);
+		if (Changed)
+		    CompleteEdit(ChangedMinX, ChangedMinZ, ChangedMaxX, ChangedMaxZ, PreviousBounds);
 		return Changed;
 	}
 
@@ -356,7 +417,8 @@ namespace Riemann
 	bool HeightField3::IntersectRayCell(const Vector3& Origin, const Vector3& Direction, int i, int j, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const
 	{
 		float minH, maxH;
-		if (!GetHeightRange(i, j, minH, maxH)) return false;
+		if (!GetHeightRange(i, j, minH, maxH))
+		    return false;
 
 		Result->AddTestCount(1);
 
@@ -393,6 +455,8 @@ namespace Riemann
 				{
 					Result->hitTime = min_t;
 					Result->cellIndex = j * nX + i;
+					Result->faceIndex = GetTriangleFaceIndex(i, j, k / 3);
+					Result->hitNormal = (Tris[k + 1] - Tris[k]).Cross(Tris[k + 2] - Tris[k]).SafeUnit();
 					hit = true;
 				}
 			}
@@ -427,6 +491,8 @@ namespace Riemann
 				{
 					Result->hitTime = min_t;
 					Result->cellIndex = j * nX + i;
+					Result->faceIndex = GetTriangleFaceIndex(i, j, k / 3);
+					Result->hitNormal = (Tris[k + 1] - Tris[k]).Cross(Tris[k + 2] - Tris[k]).SafeUnit();
 					hit = true;
 				}
 			}
@@ -457,11 +523,12 @@ namespace Riemann
 
 	bool HeightField3::IntersectRay(const Vector3& Origin, const Vector3& Direction, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const
 	{
-		if (!IsValid() || Result == nullptr || !FiniteHeightFieldVector(Origin) || !FiniteHeightFieldVector(Direction)) return false;
-		if (Origin.y > BV.Max.y && Direction.y >= 0)
-		{
-			return false;
-		}
+	    if (!IsValid() || Result == nullptr || !FiniteHeightFieldVector(Origin) || !FiniteHeightFieldVector(Direction))
+		return false;
+	    if (Origin.y > BV.Max.y && Direction.y >= 0)
+	    {
+		return false;
+	    }
 		else if (Origin.y < BV.Min.y && Direction.y <= 0)
 		{
 			return false;
@@ -693,34 +760,35 @@ namespace Riemann
 
 	bool HeightField3::GetHeightRange(int i, int j, float& minH, float& maxH) const
 	{
-		if (!IsValid() || i < 0 || j < 0 || i >= (int)nX - 1 || j >= (int)nZ - 1) return false;
+	    if (!IsValid() || i < 0 || j < 0 || i >= (int)nX - 1 || j >= (int)nZ - 1)
+		return false;
 
-		bool tessFlag = Cells[i + j * nX].Tessellation0 & 0x80;
-		uint32_t i0 = j * nX + i;
-		uint32_t i1 = j * nX + i + 1;
-		uint32_t i2 = (j + 1) * nX + i;
-		uint32_t i3 = (j + 1) * nX + i + 1;
-		// i2---i3
-		// |    |
-		// |    |
-		// i0---i1
-		uint8_t Hole0 = Cells[i + j * nX].Tessellation0 & 0x7F;
-		uint8_t Hole1 = Cells[i + j * nX].Tessellation1 & 0x7F;
+	    bool tessFlag = Cells[i + j * nX].Tessellation0 & 0x80;
+	    uint32_t i0 = j * nX + i;
+	    uint32_t i1 = j * nX + i + 1;
+	    uint32_t i2 = (j + 1) * nX + i;
+	    uint32_t i3 = (j + 1) * nX + i + 1;
+	    // i2---i3
+	    // |    |
+	    // |    |
+	    // i0---i1
+	    uint8_t Hole0 = Cells[i + j * nX].Tessellation0 & 0x7F;
+	    uint8_t Hole1 = Cells[i + j * nX].Tessellation1 & 0x7F;
 
-		minH = FLT_MAX;
-		maxH = -FLT_MAX;
+	    minH = FLT_MAX;
+	    maxH = -FLT_MAX;
 
-		float Height0 = GetHeight(i0);
-		float Height1 = GetHeight(i1);
-		float Height2 = GetHeight(i2);
-		float Height3 = GetHeight(i3);
+	    float Height0 = GetHeight(i0);
+	    float Height1 = GetHeight(i1);
+	    float Height2 = GetHeight(i2);
+	    float Height3 = GetHeight(i3);
 
-		if (Hole0 != 0x7F && Hole1 != 0x7F)
-		{
-			minH = Maths::Min(Height0, Height1, Height2, Height3);
-			maxH = Maths::Max(Height0, Height1, Height2, Height3);
-			return true;
-		}
+	    if (Hole0 != 0x7F && Hole1 != 0x7F)
+	    {
+		minH = Maths::Min(Height0, Height1, Height2, Height3);
+		maxH = Maths::Max(Height0, Height1, Height2, Height3);
+		return true;
+	    }
 		else if (Hole0 != 0x7F)
 		{
 			minH = Maths::Min(Maths::Min(Height0, Height2), (tessFlag ? Height3 : Height1));
@@ -739,35 +807,36 @@ namespace Riemann
 
 	int HeightField3::GetCellTriangle(int i, int j, Vector3 Tris[6]) const
 	{
-		if (!IsValid() || i < 0 || j < 0 || i >= (int)nX - 1 || j >= (int)nZ - 1) return 0;
+	    if (!IsValid() || i < 0 || j < 0 || i >= (int)nX - 1 || j >= (int)nZ - 1)
+		return 0;
 
-		bool tessFlag = Cells[i + j * nX].Tessellation0 & 0x80;
-		uint32_t i0 = j * nX + i;
-		uint32_t i1 = j * nX + i + 1;
-		uint32_t i2 = (j + 1) * nX + i;
-		uint32_t i3 = (j + 1) * nX + i + 1;
-		// i2---i3
-		// |    |
-		// |    |
-		// i0---i1
-		uint8_t Hole0 = Cells[i + j * nX].Tessellation0 & 0x7F;
-		uint8_t Hole1 = Cells[i + j * nX].Tessellation1 & 0x7F;
+	    bool tessFlag = Cells[i + j * nX].Tessellation0 & 0x80;
+	    uint32_t i0 = j * nX + i;
+	    uint32_t i1 = j * nX + i + 1;
+	    uint32_t i2 = (j + 1) * nX + i;
+	    uint32_t i3 = (j + 1) * nX + i + 1;
+	    // i2---i3
+	    // |    |
+	    // |    |
+	    // i0---i1
+	    uint8_t Hole0 = Cells[i + j * nX].Tessellation0 & 0x7F;
+	    uint8_t Hole1 = Cells[i + j * nX].Tessellation1 & 0x7F;
 
-		Vector3 Base = Vector3(BV.Min.x + DX * i, 0.0f, BV.Min.z + DZ * j);
+	    Vector3 Base = Vector3(BV.Min.x + DX * i, 0.0f, BV.Min.z + DZ * j);
 
-		float Height0 = GetHeight(i0);
-		float Height1 = GetHeight(i1);
-		float Height2 = GetHeight(i2);
-		float Height3 = GetHeight(i3);
+	    float Height0 = GetHeight(i0);
+	    float Height1 = GetHeight(i1);
+	    float Height2 = GetHeight(i2);
+	    float Height3 = GetHeight(i3);
 
-		int nt = 0;
-		if (Hole0 != 0x7F)
-		{
-			Tris[0] = Base + Vector3(0.0f, Height2, DZ);
-			Tris[1] = Base + Vector3(0.0f, Height0, 0.0f);
-			Tris[2] = tessFlag ? Base + Vector3(DX, Height3, DZ) : Base + Vector3(DX, Height1, 0.0f);
-			nt += 3;
-		}
+	    int nt = 0;
+	    if (Hole0 != 0x7F)
+	    {
+		Tris[0] = Base + Vector3(0.0f, Height2, DZ);
+		Tris[1] = Base + Vector3(0.0f, Height0, 0.0f);
+		Tris[2] = tessFlag ? Base + Vector3(DX, Height3, DZ) : Base + Vector3(DX, Height1, 0.0f);
+		nt += 3;
+	    }
 		if (Hole1 != 0x7F)
 		{
 			Tris[nt + 0] = Base + Vector3(DX, Height3, DZ);
@@ -781,28 +850,29 @@ namespace Riemann
 
 	int HeightField3::GetCellTriangle(int i, int j, uint32_t Tris[6]) const
 	{
-		if (!IsValid() || i < 0 || j < 0 || i >= (int)nX - 1 || j >= (int)nZ - 1) return 0;
+	    if (!IsValid() || i < 0 || j < 0 || i >= (int)nX - 1 || j >= (int)nZ - 1)
+		return 0;
 
-		bool tessFlag = Cells[i + j * nX].Tessellation0 & 0x80;
-		uint32_t i0 = j * nX + i;
-		uint32_t i1 = j * nX + i + 1;
-		uint32_t i2 = (j + 1) * nX + i;
-		uint32_t i3 = (j + 1) * nX + i + 1;
-		// i2---i3
-		// |    |
-		// |    |
-		// i0---i1
-		uint8_t Hole0 = Cells[i + j * nX].Tessellation0 & 0x7F;
-		uint8_t Hole1 = Cells[i + j * nX].Tessellation1 & 0x7F;
+	    bool tessFlag = Cells[i + j * nX].Tessellation0 & 0x80;
+	    uint32_t i0 = j * nX + i;
+	    uint32_t i1 = j * nX + i + 1;
+	    uint32_t i2 = (j + 1) * nX + i;
+	    uint32_t i3 = (j + 1) * nX + i + 1;
+	    // i2---i3
+	    // |    |
+	    // |    |
+	    // i0---i1
+	    uint8_t Hole0 = Cells[i + j * nX].Tessellation0 & 0x7F;
+	    uint8_t Hole1 = Cells[i + j * nX].Tessellation1 & 0x7F;
 
-		int nt = 0;
-		if (Hole0 != 0x7F)
-		{
-			Tris[0] = i2;
-			Tris[1] = i0;
-			Tris[2] = tessFlag ? i3 : i1;
-			nt += 3;
-		}
+	    int nt = 0;
+	    if (Hole0 != 0x7F)
+	    {
+		Tris[0] = i2;
+		Tris[1] = i0;
+		Tris[2] = tessFlag ? i3 : i1;
+		nt += 3;
+	    }
 		if (Hole1 != 0x7F)
 		{
 			Tris[nt + 0] = i3;

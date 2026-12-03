@@ -1,5 +1,6 @@
 
 #include "Test.h"
+#include <functional>
 
 #include <chrono>
 #include <cfloat>
@@ -102,7 +103,8 @@ namespace
 		for (int X = -1; X <= 1; ++X)
 		for (int Y = -1; Y <= 1; ++Y)
 		for (int Z = -1; Z <= 1; ++Z)
-			if (X || Y || Z) axes.push_back(obstacleTransform.LocalToWorldDirection(Vector3((float)X, (float)Y, (float)Z)));
+		    if (X || Y || Z)
+			axes.push_back(obstacleTransform.LocalToWorldDirection(Vector3((float)X, (float)Y, (float)Z)));
 		float minimumDistance = FLT_MAX;
 		for (const Vector3& axis : axes)
 		{
@@ -148,7 +150,8 @@ namespace
 			if (constraint->GetType() == PositionConstraintType::Cone)
 			{
 				ConeConstraint* cone = static_cast<ConeConstraint*>(constraint);
-				if (cone->GetCurrentAngle() > cone->GetMaxAngle() + PI_OVER_180) printf("  cone angle=%.5f limit=%.5f\n", cone->GetCurrentAngle(), cone->GetMaxAngle());
+				if (cone->GetCurrentAngle() > cone->GetMaxAngle() + PI_OVER_180)
+				    printf("  cone angle=%.5f limit=%.5f\n", cone->GetCurrentAngle(), cone->GetMaxAngle());
 				EXPECT(cone->GetCurrentAngle() <= cone->GetMaxAngle() + 1.0f * PI_OVER_180);
 			}
 			else if (constraint->GetType() == PositionConstraintType::Hinge)
@@ -264,16 +267,25 @@ namespace
 
 	bool ExpectIntersectHit(PrimitiveType A, PrimitiveType B)
 	{
-		if (SameTypePair(A, B, PrimitiveType::PLANE, PrimitiveType::HEIGHTFIELD)) return false;
-		if (SameTypePair(A, B, PrimitiveType::PLANE, PrimitiveType::TRIANGLE_MESH)) return false;
-		if (SameTypePair(A, B, PrimitiveType::CYLINDER, PrimitiveType::HEIGHTFIELD)) return false;
-		if (SameTypePair(A, B, PrimitiveType::CYLINDER, PrimitiveType::TRIANGLE_MESH)) return false;
-		if (SameTypePair(A, B, PrimitiveType::CONVEX_MESH, PrimitiveType::HEIGHTFIELD)) return false;
-		if (SameTypePair(A, B, PrimitiveType::CONVEX_MESH, PrimitiveType::TRIANGLE_MESH)) return false;
-		if (SameTypePair(A, B, PrimitiveType::HEIGHTFIELD, PrimitiveType::HEIGHTFIELD)) return false;
-		if (SameTypePair(A, B, PrimitiveType::HEIGHTFIELD, PrimitiveType::TRIANGLE_MESH)) return false;
-		if (SameTypePair(A, B, PrimitiveType::TRIANGLE_MESH, PrimitiveType::TRIANGLE_MESH)) return false;
-		return true;
+	    if (SameTypePair(A, B, PrimitiveType::PLANE, PrimitiveType::HEIGHTFIELD))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::PLANE, PrimitiveType::TRIANGLE_MESH))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::CYLINDER, PrimitiveType::HEIGHTFIELD))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::CYLINDER, PrimitiveType::TRIANGLE_MESH))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::CONVEX_MESH, PrimitiveType::HEIGHTFIELD))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::CONVEX_MESH, PrimitiveType::TRIANGLE_MESH))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::HEIGHTFIELD, PrimitiveType::HEIGHTFIELD))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::HEIGHTFIELD, PrimitiveType::TRIANGLE_MESH))
+		return false;
+	    if (SameTypePair(A, B, PrimitiveType::TRIANGLE_MESH, PrimitiveType::TRIANGLE_MESH))
+		return false;
+	    return true;
 	}
 
 	bool ExpectSweepHit(PrimitiveType Type)
@@ -281,7 +293,8 @@ namespace
 		return Type == PrimitiveType::BOX ||
 			Type == PrimitiveType::SPHERE ||
 			Type == PrimitiveType::CAPSULE ||
-			Type == PrimitiveType::CYLINDER;
+			Type == PrimitiveType::CYLINDER ||
+			Type == PrimitiveType::CONVEX_MESH;
 	}
 
 	RaySpec GetRaySpec(PrimitiveType Type)
@@ -1112,6 +1125,21 @@ void TestAABBTree()
 void TestGeometryQuery()
 {
 	printf("Running TestGeometryQuery\n");
+	// Equal-distance hits from different pruners must select one complete record.
+	RayCastResult RayA, RayB;
+	SweepResult SweepA, SweepB;
+	RayA.hit = RayB.hit = SweepA.hit = SweepB.hit = true;
+	RayA.hitTimeMin = RayB.hitTimeMin = SweepA.hitTimeMin = SweepB.hitTimeMin = 1.0f;
+	RayA.hitFaceIndex = SweepA.hitFaceIndex = 4;
+	RayB.hitFaceIndex = SweepB.hitFaceIndex = 8;
+	RayA.hitHandle = SweepA.hitHandle = GeometryHandle(2, 1);
+	RayB.hitHandle = SweepB.hitHandle = GeometryHandle(3, 1);
+	RayB.hitNormal = SweepB.hitNormal = Vector3::UnitX();
+	RayA.Merge(RayB);
+	SweepA.Merge(SweepB);
+	EXPECT(RayA.hitHandle == RayB.hitHandle && RayA.hitFaceIndex == 8 && RayA.hitNormal == RayB.hitNormal);
+	EXPECT(SweepA.hitHandle == SweepB.hitHandle && SweepA.hitFaceIndex == 8 && SweepA.hitNormal == SweepB.hitNormal);
+
 	GeometryQuery scene;
 
 	std::vector<Geometry*> objs;
@@ -1208,12 +1236,13 @@ void TestSAP()
 	for (size_t i = 0; i < boxes.size(); ++i)
 	for (size_t j = 0; j < boxes.size(); ++j)
 	{
-		if (i == j) continue;
-		OverlapKey key = SAP::PackOverlapKey((int)i, (int)j);
-		if (boxes[i].Intersect(boxes[j]))
-		{
-			EXPECT(overlaps.count(key) == 1);
-		}
+	    if (i == j)
+		continue;
+	    OverlapKey key = SAP::PackOverlapKey((int)i, (int)j);
+	    if (boxes[i].Intersect(boxes[j]))
+	    {
+		EXPECT(overlaps.count(key) == 1);
+	    }
 		else
 		{
 			EXPECT(overlaps.count(key) == 0);
@@ -1304,12 +1333,13 @@ void TestSAPInc()
 		for (size_t i = 0; i < boxes.size(); ++i)
 		for (size_t j = 0; j < boxes.size(); ++j)
 		{
-			if (i == j) continue;
-			OverlapKey key = SAP::PackOverlapKey((int)i, (int)j);
-			if (boxes[i]->GetBounds().Intersect(boxes[j]->GetBounds()))
-			{
-				EXPECT(overlaps.count(key) == 1);
-			}
+		    if (i == j)
+			continue;
+		    OverlapKey key = SAP::PackOverlapKey((int)i, (int)j);
+		    if (boxes[i]->GetBounds().Intersect(boxes[j]->GetBounds()))
+		    {
+			EXPECT(overlaps.count(key) == 1);
+		    }
 			else
 			{
 				EXPECT(overlaps.count(key) == 0);
@@ -1587,9 +1617,15 @@ void TestPhysicsWorldSceneQueryTrees()
 		geoms.push_back(sensorGeom);
 
 		std::vector<GeometryWorldState> states = MakeGeometryWorldStates(geoms);
-		BroadPhase* broadphases[] = { BroadPhase::Create_Bruteforce(), BroadPhase::Create_AllPairs() };
+		BroadPhase* broadphases[] = { BroadPhase::Create_Bruteforce(), BroadPhase::Create_AllPairs(),
+			BroadPhase::Create_Compute(SolverBackend::ComputeShader), BroadPhase::Create_Compute(SolverBackend::CUDA),
+			BroadPhase::Create_Compute(SolverBackend::Metal) };
 		for (BroadPhase* broadphase : broadphases)
 		{
+			if (!broadphase)
+			{
+				continue;
+			}
 			std::vector<OverlapPair> overlaps;
 			broadphase->ProduceOverlaps(states, &overlaps);
 			EXPECT(overlaps.empty());
@@ -1673,23 +1709,28 @@ void TestGlobalLCPResetWarmStartState()
 	param.solverBackend = SolverBackend::CPU;
 	param.contactSolverIterations = 32;
 
-	auto CreateContactScene = [](PhysicsWorld& World) -> RigidBodyDynamic*
+	struct CreateContactSceneCallable
 	{
-		RigidBodyParam groundParam;
-		groundParam.rigidType = RigidType::Static;
-		RigidBody* ground = World.CreateRigidBody(
-			GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), groundParam);
-		EXPECT(ground != nullptr);
 
-		RigidBodyParam bodyParam;
-		bodyParam.rigidType = RigidType::Dynamic;
-		bodyParam.linearVelocity = Vector3(0.0f, -1.0f, 0.0f);
-		bodyParam.sleepThreshold = 0.0f;
-		RigidBody* body = World.CreateRigidBody(GeometryFactory::CreateOBB(
-			Vector3(0.0f, 0.49f, 0.0f), Vector3(0.5f)), bodyParam);
-		EXPECT(body != nullptr && body->CastDynamic() != nullptr);
-		return body ? body->CastDynamic() : nullptr;
+		RigidBodyDynamic * operator()(PhysicsWorld& World) const
+		{
+			RigidBodyParam groundParam;
+			groundParam.rigidType = RigidType::Static;
+			RigidBody* ground = World.CreateRigidBody(
+				GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), groundParam);
+			EXPECT(ground != nullptr);
+
+			RigidBodyParam bodyParam;
+			bodyParam.rigidType = RigidType::Dynamic;
+			bodyParam.linearVelocity = Vector3(0.0f, -1.0f, 0.0f);
+			bodyParam.sleepThreshold = 0.0f;
+			RigidBody* body = World.CreateRigidBody(GeometryFactory::CreateOBB(
+				Vector3(0.0f, 0.49f, 0.0f), Vector3(0.5f)), bodyParam);
+			EXPECT(body != nullptr && body->CastDynamic() != nullptr);
+			return body ? body->CastDynamic() : nullptr;
+		}
 	};
+	CreateContactSceneCallable CreateContactScene{};
 
 	PhysicsWorld resetWorld(param);
 	RigidBodyDynamic* primedBody = CreateContactScene(resetWorld);
@@ -1763,19 +1804,26 @@ void TestSleepingBodyWakesForAppliedLoads()
 	world.Simulate();
 	EXPECT(body->W.z > 0.0f);
 
-	auto RunCallbackLoadTest = [](ResolutionPhaseSolver Solver, bool ApplyFromTrigger)
+	std::function<void(ResolutionPhaseSolver, bool)> RunCallbackLoadTest = [](ResolutionPhaseSolver Solver, bool ApplyFromTrigger)
 	{
 		RigidBodyDynamic* callbackBody = nullptr;
 		bool callbackAppliedLoad = false;
-		auto ApplyLoad = [&](RigidBody* BodyA, RigidBody* BodyB)
+		struct ApplyLoadCallable
 		{
-			if (!callbackAppliedLoad && callbackBody
-				&& (BodyA == callbackBody || BodyB == callbackBody))
+			bool& callbackAppliedLoad;
+			RigidBodyDynamic *& callbackBody;
+
+			void operator()(RigidBody* BodyA, RigidBody* BodyB) const
 			{
-				callbackBody->ApplyForce(Vector3(10.0f, 0.0f, 0.0f));
-				callbackAppliedLoad = true;
+				if (!callbackAppliedLoad && callbackBody
+					&& (BodyA == callbackBody || BodyB == callbackBody))
+				{
+					callbackBody->ApplyForce(Vector3(10.0f, 0.0f, 0.0f));
+					callbackAppliedLoad = true;
+				}
 			}
 		};
+		ApplyLoadCallable ApplyLoad{callbackAppliedLoad, callbackBody};
 
 		PhysicsWorldParam callbackWorldParam;
 		callbackWorldParam.gravityAcc = Vector3::Zero();
@@ -2084,7 +2132,7 @@ void TestFiveByFiveBoxStackGridStability()
 	const float verticalSpacing = 1.898f;
 	const float bottomCenterY = -4.052f;
 	const float horizontalStart = -0.5f * horizontalSpacing * (stackWidth - 1);
-	auto RunStack = [&](SolverBackend backend, const char* backendName,
+	std::function<void(SolverBackend, const char*, const char*, int, bool, StackMetrics*)> RunStack = [&](SolverBackend backend, const char* backendName,
 		const char* phaseName, int frameCount, bool allowSleep, StackMetrics* output)
 	{
 		*output = StackMetrics();
@@ -2161,7 +2209,7 @@ void TestFiveByFiveBoxStackGridStability()
 		// population from the steady-state backend comparison.
 		simulationFrame = 0;
 		world.Simulate();
-		const auto begin = std::chrono::steady_clock::now();
+		const std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
 		for (int frame = 0; frame < frameCount; ++frame)
 		{
 			simulationFrame = frame + 1;
@@ -2745,15 +2793,20 @@ void TestPositionConstraints()
 {
 	printf("Running TestPositionConstraints\n");
 
-	auto createBody = [](PhysicsWorld& world, const Vector3& position, RigidType type) -> RigidBody*
+	struct CreateBodyCallable
 	{
-		Geometry* shape = GeometryFactory::CreateSphere(position, 0.2f);
-		shape->SetSimulationEnabled(false);
-		RigidBodyParam bodyParam;
-		bodyParam.rigidType = type;
-		bodyParam.disableGravity = true;
-		return world.CreateRigidBody(shape, bodyParam);
+
+		RigidBody * operator()(PhysicsWorld& world, const Vector3& position, RigidType type) const
+		{
+			Geometry* shape = GeometryFactory::CreateSphere(position, 0.2f);
+			shape->SetSimulationEnabled(false);
+			RigidBodyParam bodyParam;
+			bodyParam.rigidType = type;
+			bodyParam.disableGravity = true;
+			return world.CreateRigidBody(shape, bodyParam);
+		}
 	};
+	CreateBodyCallable createBody{};
 
 	{
 		PhysicsWorldParam param;
@@ -2935,22 +2988,27 @@ void TestPositionConstraints()
 		param.gravityAcc = Vector3(0.0f, -9.8f, 0.0f);
 		PhysicsWorld unconstrainedWorld(param);
 		PhysicsWorld constrainedWorld(param);
-		auto createFallingBox = [](PhysicsWorld& world, RigidBody** floorBody) -> RigidBodyDynamic*
+		struct CreateFallingBoxCallable
 		{
-			RigidBodyParam staticParam;
-			staticParam.rigidType = RigidType::Static;
-			RigidBody* floor = world.CreateRigidBody(
-				GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), staticParam);
-			if (floorBody)
+
+			RigidBodyDynamic * operator()(PhysicsWorld& world, RigidBody** floorBody) const
 			{
-				*floorBody = floor;
+				RigidBodyParam staticParam;
+				staticParam.rigidType = RigidType::Static;
+				RigidBody* floor = world.CreateRigidBody(
+					GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), staticParam);
+				if (floorBody)
+				{
+					*floorBody = floor;
+				}
+				RigidBodyParam dynamicParam;
+				dynamicParam.rigidType = RigidType::Dynamic;
+				dynamicParam.sleepThreshold = 0.0f;
+				return world.CreateRigidBody(GeometryFactory::CreateOBB(
+					Vector3(0.0f, 3.0f, 0.0f), Vector3(0.5f, 0.5f, 0.5f)), dynamicParam)->CastDynamic();
 			}
-			RigidBodyParam dynamicParam;
-			dynamicParam.rigidType = RigidType::Dynamic;
-			dynamicParam.sleepThreshold = 0.0f;
-			return world.CreateRigidBody(GeometryFactory::CreateOBB(
-				Vector3(0.0f, 3.0f, 0.0f), Vector3(0.5f, 0.5f, 0.5f)), dynamicParam)->CastDynamic();
 		};
+		CreateFallingBoxCallable createFallingBox{};
 		RigidBodyDynamic* referenceBox = createFallingBox(unconstrainedWorld, nullptr);
 		RigidBody* sharedFloor = nullptr;
 		RigidBodyDynamic* isolatedBox = createFallingBox(constrainedWorld, &sharedFloor);
@@ -3408,7 +3466,8 @@ void TestRagdollSystem()
 			for (Geometry* geometry : body->Geometries())
 			{
 				const float Separation = EstimateMinimumSeparationDistance(body, geometry, stairBody, stairGeometry);
-				if (Separation >= 0.03f) printf("  stairs maximum separating displacement=%.6f\n", Separation);
+				if (Separation >= 0.03f)
+				    printf("  stairs maximum separating displacement=%.6f\n", Separation);
 				EXPECT(Separation < 0.03f);
 				// Compare the lowest support point with the step directly beneath it.
 				// An inclined capsule can span a lower step than the one below its COM.

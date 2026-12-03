@@ -25,22 +25,26 @@ namespace Riemann
 	{
 		template <class T> void SafeRelease(T*& Object)
 		{
-			if (Object) { Object->Release(); Object = nullptr; }
+		    if (Object)
+		    {
+			Object->Release();
+			Object = nullptr;
+		    }
 		}
 
 		const char* ShaderSource = R"HLSL(
 ByteAddressBuffer InputData : register(t0);
 RWByteAddressBuffer OutputData : register(u0);
 cbuffer Constants : register(b0) { uint VectorCount; uint3 Padding; };
-[numthreads(256, 1, 1)]
-void ApplyVelocityDelta(uint3 Id : SV_DispatchThreadID)
+[numthreads(256, 1, 1)] void ApplyVelocityDelta(uint3 Id : SV_DispatchThreadID)
 {
-	if (Id.x >= VectorCount) return;
-	uint Base = Id.x * 12;
-	uint DeltaBase = VectorCount * 12 + Base;
-	OutputData.Store(Base + 0, asuint(asfloat(InputData.Load(Base + 0)) + asfloat(InputData.Load(DeltaBase + 0))));
-	OutputData.Store(Base + 4, asuint(asfloat(InputData.Load(Base + 4)) + asfloat(InputData.Load(DeltaBase + 4))));
-	OutputData.Store(Base + 8, asuint(asfloat(InputData.Load(Base + 8)) + asfloat(InputData.Load(DeltaBase + 8))));
+    if (Id.x >= VectorCount)
+        return;
+    uint Base = Id.x * 12;
+    uint DeltaBase = VectorCount * 12 + Base;
+    OutputData.Store(Base + 0, asuint(asfloat(InputData.Load(Base + 0)) + asfloat(InputData.Load(DeltaBase + 0))));
+    OutputData.Store(Base + 4, asuint(asfloat(InputData.Load(Base + 4)) + asfloat(InputData.Load(DeltaBase + 4))));
+    OutputData.Store(Base + 8, asuint(asfloat(InputData.Load(Base + 8)) + asfloat(InputData.Load(DeltaBase + 8))));
 }
 )HLSL";
 
@@ -62,17 +66,23 @@ void ApplyVelocityDelta(uint3 Id : SV_DispatchThreadID)
 
 			bool Initialize()
 			{
-				if (Attempted) return Available;
-				Attempted = true;
-				D3D_FEATURE_LEVEL Level;
-				if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-					nullptr, 0, D3D11_SDK_VERSION, &Device, &Level, &DeviceContext))) return false;
-				ID3DBlob* Code = nullptr;
-				ID3DBlob* Errors = nullptr;
-				const HRESULT Compiled = D3DCompile(ShaderSource, std::strlen(ShaderSource), nullptr,
-					nullptr, nullptr, "ApplyVelocityDelta", "cs_5_0", 0, 0, &Code, &Errors);
-				SafeRelease(Errors);
-				if (FAILED(Compiled)) { SafeRelease(Code); return false; }
+			    if (Attempted)
+				return Available;
+			    Attempted = true;
+			    D3D_FEATURE_LEVEL Level;
+			    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
+							 nullptr, 0, D3D11_SDK_VERSION, &Device, &Level, &DeviceContext)))
+				return false;
+			    ID3DBlob *Code = nullptr;
+			    ID3DBlob *Errors = nullptr;
+			    const HRESULT Compiled = D3DCompile(ShaderSource, std::strlen(ShaderSource), nullptr,
+								nullptr, nullptr, "ApplyVelocityDelta", "cs_5_0", 0, 0, &Code, &Errors);
+			    SafeRelease(Errors);
+			    if (FAILED(Compiled))
+			    {
+				SafeRelease(Code);
+				return false;
+			    }
 				Available = SUCCEEDED(Device->CreateComputeShader(Code->GetBufferPointer(),
 					Code->GetBufferSize(), nullptr, &Shader));
 				SafeRelease(Code);
@@ -91,32 +101,39 @@ void ApplyVelocityDelta(uint3 Id : SV_DispatchThreadID)
 	bool ApplyFluidVelocityDeltaComputeShader(const Vector3* Velocity,
 		const Vector3* Delta, size_t Count, Vector3* Output)
 	{
-		if (Count == 0) return true;
-		if (Count > UINT32_MAX) return false;
-		Context& Value = GetContext();
-		std::lock_guard<std::mutex> Lock(Value.Mutex);
-		if (!Value.Initialize()) return false;
-		const UINT VectorBytes = (UINT)(Count * sizeof(Vector3));
-		const UINT InputBytes = VectorBytes * 2;
-		D3D11_BUFFER_DESC InputDesc = {};
-		InputDesc.ByteWidth = InputBytes;
-		InputDesc.Usage = D3D11_USAGE_IMMUTABLE;
-		InputDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		InputDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
-		std::vector<uint8_t> Input(InputBytes);
-		std::memcpy(Input.data(), Velocity, VectorBytes);
-		std::memcpy(Input.data() + VectorBytes, Delta, VectorBytes);
-		D3D11_SUBRESOURCE_DATA Initial = { Input.data(), 0, 0 };
-		ID3D11Buffer* InputBuffer = nullptr;
-		if (FAILED(Value.Device->CreateBuffer(&InputDesc, &Initial, &InputBuffer))) return false;
-		D3D11_SHADER_RESOURCE_VIEW_DESC SRVDesc = {};
-		SRVDesc.Format = DXGI_FORMAT_R32_TYPELESS;
-		SRVDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
-		SRVDesc.BufferEx.NumElements = InputBytes / 4;
-		SRVDesc.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
-		ID3D11ShaderResourceView* SRV = nullptr;
-		if (FAILED(Value.Device->CreateShaderResourceView(InputBuffer, &SRVDesc, &SRV)))
-		{ SafeRelease(InputBuffer); return false; }
+	    if (Count == 0)
+		return true;
+	    if (Count > UINT32_MAX)
+		return false;
+	    Context &Value = GetContext();
+	    std::lock_guard<std::mutex> Lock(Value.Mutex);
+	    if (!Value.Initialize())
+		return false;
+	    const UINT VectorBytes = (UINT)(Count * sizeof(Vector3));
+	    const UINT InputBytes = VectorBytes * 2;
+	    D3D11_BUFFER_DESC InputDesc = {};
+	    InputDesc.ByteWidth = InputBytes;
+	    InputDesc.Usage = D3D11_USAGE_IMMUTABLE;
+	    InputDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	    InputDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+	    std::vector<uint8_t> Input(InputBytes);
+	    std::memcpy(Input.data(), Velocity, VectorBytes);
+	    std::memcpy(Input.data() + VectorBytes, Delta, VectorBytes);
+	    D3D11_SUBRESOURCE_DATA Initial = {Input.data(), 0, 0};
+	    ID3D11Buffer *InputBuffer = nullptr;
+	    if (FAILED(Value.Device->CreateBuffer(&InputDesc, &Initial, &InputBuffer)))
+		return false;
+	    D3D11_SHADER_RESOURCE_VIEW_DESC SRVDesc = {};
+	    SRVDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+	    SRVDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
+	    SRVDesc.BufferEx.NumElements = InputBytes / 4;
+	    SRVDesc.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+	    ID3D11ShaderResourceView *SRV = nullptr;
+	    if (FAILED(Value.Device->CreateShaderResourceView(InputBuffer, &SRVDesc, &SRV)))
+	    {
+		SafeRelease(InputBuffer);
+		return false;
+	    }
 
 		D3D11_BUFFER_DESC OutputDesc = {};
 		OutputDesc.ByteWidth = VectorBytes;
@@ -167,7 +184,11 @@ void ApplyVelocityDelta(uint3 Id : SV_DispatchThreadID)
 			Value.DeviceContext->CopyResource(Staging, OutputBuffer);
 			D3D11_MAPPED_SUBRESOURCE Mapped = {};
 			Success = SUCCEEDED(Value.DeviceContext->Map(Staging, 0, D3D11_MAP_READ, 0, &Mapped));
-			if (Success) { std::memcpy(Output, Mapped.pData, VectorBytes); Value.DeviceContext->Unmap(Staging, 0); }
+			if (Success)
+			{
+			    std::memcpy(Output, Mapped.pData, VectorBytes);
+			    Value.DeviceContext->Unmap(Staging, 0);
+			}
 		}
 		SafeRelease(Staging); SafeRelease(ConstantBuffer); SafeRelease(UAV);
 		SafeRelease(OutputBuffer); SafeRelease(SRV); SafeRelease(InputBuffer);

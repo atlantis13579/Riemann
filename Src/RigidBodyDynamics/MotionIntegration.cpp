@@ -1,3 +1,4 @@
+#include "../Core/JobSystem.h"
 
 #include <assert.h>
 #include "MotionIntegration.h"
@@ -31,62 +32,50 @@ namespace Riemann
 		return (deltaRotation * Rotation).Unit();
 	}
 
-	static int IntegrateBodyVelocities(const std::vector<RigidBodyDynamic*>& Bodies, float Dt)
+	static void IntegrateBodyVelocities(RigidBodyDynamic* Body, float Dt)
 	{
-		int count = 0;
-		for (size_t i = 0; i < Bodies.size(); ++i)
+		assert(Body);
+		if (Body->ReducedRagdoll)
+		    return;
+		if (!Body->Sleeping && !Body->Freezing)
 		{
-			RigidBodyDynamic* Body = Bodies[i];
-			assert(Body);
-			if (Body->ReducedRagdoll) continue;
-			if (!Body->Sleeping && !Body->Freezing)
-			{
-				Matrix3 R = Body->Q.ToRotationMatrix3();
-				Matrix3 invInertiaWorld = R * Body->InvInertia * R.Transpose();
-				float LinearDamping = 1.0f - (1.0f - Body->LinearDamping) * Dt;
-				float AngularDamping = 1.0f - (1.0f - Body->AngularDamping) * Dt;
-				Body->V = (Body->V + Body->InvMass * Body->ExtForce * Dt) * LinearDamping;
-				Body->W = (Body->W + invInertiaWorld * Body->ExtTorque * Dt) * AngularDamping;
-				count++;
-			}
-
-			// Consume only the forces gathered before the velocity phase. Forces applied
-			// by callbacks later in the step remain queued for the next frame.
-			Body->ExtForce.SetZero();
-			Body->ExtTorque.SetZero();
+			Matrix3 R = Body->Q.ToRotationMatrix3();
+			Matrix3 invInertiaWorld = R * Body->InvInertia * R.Transpose();
+			float LinearDamping = 1.0f - (1.0f - Body->LinearDamping) * Dt;
+			float AngularDamping = 1.0f - (1.0f - Body->AngularDamping) * Dt;
+			Body->V = (Body->V + Body->InvMass * Body->ExtForce * Dt) * LinearDamping;
+			Body->W = (Body->W + invInertiaWorld * Body->ExtTorque * Dt) * AngularDamping;
 		}
-		return count;
+
+		// Consume only the forces gathered before the velocity phase. Forces applied
+		// by callbacks later in the step remain queued for the next frame.
+		Body->ExtForce.SetZero();
+		Body->ExtTorque.SetZero();
 	}
 
-	static int IntegrateBodyPoses(const std::vector<RigidBodyDynamic*>& Bodies, float Dt)
+	static void IntegrateBodyPoses(RigidBodyDynamic* Body, float Dt)
 	{
-		int count = 0;
-		for (size_t i = 0; i < Bodies.size(); ++i)
+		assert(Body);
+		if (Body->ReducedRagdoll)
+		    return;
+		if (Body->Sleeping || Body->Freezing)
 		{
-			RigidBodyDynamic* Body = Bodies[i];
-			assert(Body);
-			if (Body->ReducedRagdoll) continue;
-			if (Body->Sleeping || Body->Freezing)
-			{
-				continue;
-			}
-
-			if (Body->CCDPoseResolved)
-			{
-				Body->X = Body->CCDTargetPosition; Body->Q = Body->CCDTargetRotation;
-				Body->CCDPoseResolved = false; Body->UpdateGeometries(); ++count;
-				continue;
-			}
-			const Vector3 motionVelocity = Body->HadCCDContact ? Body->CCDPreSolveVelocity : Body->V;
-			const Vector3 motionAngularVelocity = Body->HadCCDContact ? Body->CCDPreSolveAngularVelocity : Body->W;
-			Body->X = Body->X + motionVelocity * (Dt * Body->CCDMotionFraction);
-			Body->Q = IntegrateRotation(Body->Q, motionAngularVelocity, Dt * Body->CCDMotionFraction,
-				Body->mMotionType == MorionType::Continuous);
-
-			Body->UpdateGeometries();
-			count++;
+			return;
 		}
-		return count;
+
+		if (Body->CCDPoseResolved)
+		{
+			Body->X = Body->CCDTargetPosition; Body->Q = Body->CCDTargetRotation;
+			Body->CCDPoseResolved = false; Body->UpdateGeometries();
+			return;
+		}
+		const Vector3 motionVelocity = Body->HadCCDContact ? Body->CCDPreSolveVelocity : Body->V;
+		const Vector3 motionAngularVelocity = Body->HadCCDContact ? Body->CCDPreSolveAngularVelocity : Body->W;
+		Body->X = Body->X + motionVelocity * (Dt * Body->CCDMotionFraction);
+		Body->Q = IntegrateRotation(Body->Q, motionAngularVelocity, Dt * Body->CCDMotionFraction,
+			Body->mMotionType == MorionType::Continuous);
+
+		Body->UpdateGeometries();
 	}
 
 	// static
@@ -97,13 +86,17 @@ namespace Riemann
 	}
 
 	// static
-	void MotionIntegration::IntegrateVelocities(const std::vector<RigidBodyDynamic*>& Bodies, float Dt)
+	void MotionIntegration::IntegrateVelocities(const std::vector<RigidBodyDynamic*>& Bodies, float Dt, JobSystem* Jobs)
 	{
-		IntegrateBodyVelocities(Bodies, Dt);
+		if (Jobs)
+			Jobs->ParallelFor(Bodies.size(), 64, [&](size_t I) { IntegrateBodyVelocities(Bodies[I], Dt); });
+		else
+			for (RigidBodyDynamic* Body : Bodies)
+				IntegrateBodyVelocities(Body, Dt);
 	}
 
 	// static
-	void MotionIntegration::IntegratePoses(const std::vector<RigidBodyDynamic*>& Bodies, float Dt, uint8_t Method)
+	void MotionIntegration::IntegratePoses(const std::vector<RigidBodyDynamic*>& Bodies, float Dt, uint8_t Method, JobSystem* Jobs)
 	{
 		const IntegrateMethod IntegrationMethod = (IntegrateMethod)(Method & 0x01);
 		switch (IntegrationMethod)
@@ -113,7 +106,11 @@ namespace Riemann
 			// Forces are integrated before constraint solving for both modes. The pose
 			// phase must consume the resulting constraint-corrected velocity so CCD and
 			// discrete contacts describe the same motion.
-			IntegrateBodyPoses(Bodies, Dt);
+			if (Jobs)
+				Jobs->ParallelFor(Bodies.size(), 64, [&](size_t I) { IntegrateBodyPoses(Bodies[I], Dt); });
+			else
+				for (RigidBodyDynamic* Body : Bodies)
+					IntegrateBodyPoses(Body, Dt);
 			break;
 		default:
 			assert(false);

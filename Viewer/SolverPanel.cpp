@@ -21,16 +21,20 @@ namespace Riemann
 			size_t Start = 0;
 			while (Start < Status.size())
 			{
-				while (Start < Status.size() && (Status[Start] == ' ' || Status[Start] == '\n' || Status[Start] == '\r')) ++Start;
-				if (Start == Status.size()) break;
-				size_t End = std::min(Start + LineWidth, Status.size());
-				const size_t Newline = Status.find_first_of("\r\n", Start);
-				if (Newline < End) End = Newline;
-				else if (End < Status.size() && Status[End] != ' ')
-				{
-					const size_t Space = Status.rfind(' ', End);
-					if (Space != std::string::npos && Space > Start) End = Space;
-				}
+			    while (Start < Status.size() && (Status[Start] == ' ' || Status[Start] == '\n' || Status[Start] == '\r'))
+				++Start;
+			    if (Start == Status.size())
+				break;
+			    size_t End = std::min(Start + LineWidth, Status.size());
+			    const size_t Newline = Status.find_first_of("\r\n", Start);
+			    if (Newline < End)
+				End = Newline;
+			    else if (End < Status.size() && Status[End] != ' ')
+			    {
+				const size_t Space = Status.rfind(' ', End);
+				if (Space != std::string::npos && Space > Start)
+				    End = Space;
+			    }
 				imguiValue(Status.substr(Start, End - Start).c_str());
 				Start = End;
 			}
@@ -55,14 +59,16 @@ namespace Riemann
 		imguiCombo("", &State.ResolutionIndex, ResolutionLabels, 4, SolverEditable);
 		const bool SequentialImpulse = State.ResolutionIndex == 0;
 		if (SequentialImpulse || (State.ResolutionIndex != PreviousResolution
-            && !State.Available[State.ResolutionIndex][State.BackendIndex])) State.BackendIndex = 0;
+            && !State.Available[State.ResolutionIndex][State.BackendIndex]))
+			State.BackendIndex = 0;
 
 		std::string BackendLabels[5];
 		const char* BackendItems[5];
 		for (int Index = 0; Index < 5; ++Index)
 		{
 			BackendLabels[Index] = BackendNames[Index];
-			if (!State.Available[State.ResolutionIndex][Index]) BackendLabels[Index] += " (N/A)";
+			if (!State.Available[State.ResolutionIndex][Index])
+			    BackendLabels[Index] += " (N/A)";
 			BackendItems[Index] = BackendLabels[Index].c_str();
 		}
 		imguiLabel("Backend");
@@ -77,7 +83,8 @@ namespace Riemann
 			State.Status = "Backend unavailable without CPU fallback.";
 			Available = State.Available[State.ResolutionIndex][State.BackendIndex];
 		}
-		if (SequentialImpulse) imguiValue("SI uses CPU only");
+		if (SequentialImpulse)
+		    imguiValue("SI uses CPU only");
 		else if (!Available)
 		{
 			imguiValue("Backend unavailable");
@@ -114,7 +121,8 @@ namespace Riemann
 			const char* Algorithms[] = { "Distance Links", "Triangle Strain" };
 			imguiLabel("Algorithm");
 			ClothAlgorithmChanged = imguiCombo("", &State.ClothAlgorithm, Algorithms, 2, Editable);
-			if (imguiCheck("Two-way rigid", State.ClothRigidCoupling, Editable)) State.ClothRigidCoupling = !State.ClothRigidCoupling;
+			if (imguiCheck("Two-way rigid", State.ClothRigidCoupling, Editable))
+			    State.ClothRigidCoupling = !State.ClothRigidCoupling;
 			if (imguiCheck("Self collision", State.ClothSelfCollision, Editable))
 			{
 				State.ClothSelfCollision = !State.ClothSelfCollision;

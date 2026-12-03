@@ -35,7 +35,8 @@ kernel void ApplyVelocityDelta(device uint* b0 [[buffer(0)]], device uint* b1 [[
 
     uint I = tid.x;
 
-    if (I >= (uint)PI(constants, 0)) return;
+    if (I >= (uint)PI(constants, 0))
+        return;
 
     WriteFloat(b2, I, ReadFloat(b0, I) + ReadFloat(b1, I));
 

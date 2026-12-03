@@ -23,11 +23,13 @@ namespace Riemann
 		const float MinimumAngularSweepTravel = 1.0e-5f;
 		bool NeedsFieldAngularSweep(const Geometry* Shape, RigidBody* Body, const Geometry* Other, RigidBody* OtherBody, float Dt)
 		{
-			if (!DistanceFieldCollision::HasField(Shape, Other)) return false;
-			const auto* DynamicA = Body->CastDynamic(); const auto* DynamicB = OtherBody->CastDynamic();
-			const float SpeedA = DynamicA && !DynamicA->Sleeping ? DynamicA->W.Length() : 0.0f;
-			const float SpeedB = DynamicB && !DynamicB->Sleeping ? DynamicB->W.Length() : 0.0f;
-			return (SpeedA + SpeedB) * Dt > MinimumAngularSweepTravel;
+		    if (!DistanceFieldCollision::HasField(Shape, Other))
+			return false;
+		    const Riemann::RigidBodyDynamic *DynamicA = Body->CastDynamic();
+		    const Riemann::RigidBodyDynamic *DynamicB = OtherBody->CastDynamic();
+		    const float SpeedA = DynamicA && !DynamicA->Sleeping ? DynamicA->W.Length() : 0.0f;
+		    const float SpeedB = DynamicB && !DynamicB->Sleeping ? DynamicB->W.Length() : 0.0f;
+		    return (SpeedA + SpeedB) * Dt > MinimumAngularSweepTravel;
 		}
 
 		bool IsConvexShape(PrimitiveType type)
@@ -48,7 +50,8 @@ namespace Riemann
 		{
 			// Kinematic poses are prescribed snapshots, not integrated from V/W.
 			// Their velocities still enter contact response; do not move them twice.
-			if (body->mRigidType != RigidType::Dynamic) return body->Q;
+			if (body->mRigidType != RigidType::Dynamic)
+			    return body->Q;
 			const float angularSpeed = body->W.Length();
 			if (angularSpeed <= 1.0e-8f || time <= 0.0f)
 			{
@@ -91,7 +94,7 @@ namespace Riemann
 		{
 			const Transform Pose = PredictGeometryTransform(Body, Shape, 0.0f);
 			Box3 Bounds = Box3::Transform(Shape->GetShapeBounds(), Pose.pos, Pose.quat);
-			const auto* Dynamic = Body->CastDynamic();
+			const Riemann::RigidBodyDynamic* Dynamic = Body->CastDynamic();
 			if (Dynamic && !Dynamic->Sleeping)
 			{
 				// Every point stays within its angular arc (or its rotation diameter).
@@ -248,42 +251,54 @@ namespace Riemann
 		bool SweepFieldAngularPair(Geometry* Shape, RigidBody* Body, Geometry* Other, RigidBody* OtherBody,
 			float Dt, ContinuousCollisionHit* Hit)
 		{
-			const auto* Field = Shape->GetShapeObj<DistanceFieldShape>(); if (!Field) Field = Other->GetShapeObj<DistanceFieldShape>();
-			const auto* OtherDynamic = OtherBody->CastDynamic();
-			const Vector3 OtherVelocity = OtherDynamic && !OtherDynamic->Sleeping ? OtherBody->V : Vector3::Zero();
-			const float OtherSpeed = OtherDynamic && !OtherDynamic->Sleeping ? OtherBody->W.Length() : 0.0f;
-			const double Speed = (Body->V - OtherVelocity).Length() + Body->W.Length() * GetAngularRadius(Body, Shape)
-				+ (OtherSpeed > 0.0f ? OtherSpeed * GetAngularRadius(OtherBody, Other) : 0.0f);
-			if (!(Speed > 0.0)) return false;
-			const float Tolerance = Field->GetField().GetCellSize() * Field->GetSettings().RelativeSweepTolerance;
-			float Time = 0.0f;
-			// Rotation moves every shape point by at most angularSpeed * radius.
-			// Adding both angular bounds to relative linear speed makes the same
-			// certified distance advance valid for the complete predicted poses.
-			for (int Iteration = 0; Iteration < Field->GetSettings().MaximumSweepIterations; ++Iteration)
+		    const Riemann::DistanceFieldShape *Field = Shape->GetShapeObj<DistanceFieldShape>();
+		    if (!Field)
+			Field = Other->GetShapeObj<DistanceFieldShape>();
+		    const Riemann::RigidBodyDynamic *OtherDynamic = OtherBody->CastDynamic();
+		    const Vector3 OtherVelocity = OtherDynamic && !OtherDynamic->Sleeping ? OtherBody->V : Vector3::Zero();
+		    const float OtherSpeed = OtherDynamic && !OtherDynamic->Sleeping ? OtherBody->W.Length() : 0.0f;
+		    const double Speed = (Body->V - OtherVelocity).Length() + Body->W.Length() * GetAngularRadius(Body, Shape) + (OtherSpeed > 0.0f ? OtherSpeed * GetAngularRadius(OtherBody, Other) : 0.0f);
+		    if (!(Speed > 0.0))
+			return false;
+		    const float Tolerance = Field->GetField().GetCellSize() * Field->GetSettings().RelativeSweepTolerance;
+		    float Time = 0.0f;
+		    // Rotation moves every shape point by at most angularSpeed * radius.
+		    // Adding both angular bounds to relative linear speed makes the same
+		    // certified distance advance valid for the complete predicted poses.
+		    for (int Iteration = 0; Iteration < Field->GetSettings().MaximumSweepIterations; ++Iteration)
+		    {
+			DistanceFieldPairDistance Query;
+			DistanceFieldCollision::Distance(Shape, PredictGeometryTransform(Body, Shape, Time), Other, PredictGeometryTransform(OtherBody, Other, Time), Query, Tolerance / 2);
+			if (Query.Status == DistanceFieldSearchStatus::InvalidInput || (!Query.WitnessValid && Query.Converged))
+			    return false;
+			const bool Close = Query.UpperBound <= Tolerance;
+			const double Next = Time + Query.LowerBound / Speed;
+			if (Close || Query.LowerBound <= 0.0f || Next <= Time || Iteration + 1 == Field->GetSettings().MaximumSweepIterations)
 			{
-				DistanceFieldPairDistance Query;
-				DistanceFieldCollision::Distance(Shape, PredictGeometryTransform(Body, Shape, Time), Other, PredictGeometryTransform(OtherBody, Other, Time), Query, Tolerance / 2);
-				if (Query.Status == DistanceFieldSearchStatus::InvalidInput || (!Query.WitnessValid && Query.Converged)) return false;
-				const bool Close = Query.UpperBound <= Tolerance;
-				const double Next = Time + Query.LowerBound / Speed;
-				if (Close || Query.LowerBound <= 0.0f || Next <= Time || Iteration + 1 == Field->GetSettings().MaximumSweepIterations)
-				{
-					Hit->Fraction = Time / Dt; Hit->AngularHit = true; Hit->ConservativeHit = !Close;
-					Hit->Position = Query.WitnessValid ? Query.PointA : Body->X + Body->V * Time;
-					Hit->Normal = Query.Normal.SafeUnit();
-					if (Hit->Normal.IsZero()) Hit->Normal = -(GetPointVelocity(Body, Hit->Position, Time) - GetPointVelocity(OtherBody, Hit->Position, Time)).SafeUnit();
-					return true;
-				}
-				if (Next > Dt) return false;
-				float Rounded = (float)Next; if (Rounded > Next) Rounded = std::nextafter(Rounded, 0.0f);
-				if (Rounded <= Time)
-				{
-					Hit->Fraction = Time / Dt; Hit->AngularHit = Hit->ConservativeHit = true;
-					Hit->Position = Query.WitnessValid ? Query.PointA : Body->X + Body->V * Time; Hit->Normal = Query.Normal.SafeUnit(); return true;
-				}
-				Time = Rounded;
+			    Hit->Fraction = Time / Dt;
+			    Hit->AngularHit = true;
+			    Hit->ConservativeHit = !Close;
+			    Hit->Position = Query.WitnessValid ? Query.PointA : Body->X + Body->V * Time;
+			    Hit->Normal = Query.Normal.SafeUnit();
+			    if (Hit->Normal.IsZero())
+				Hit->Normal = -(GetPointVelocity(Body, Hit->Position, Time) - GetPointVelocity(OtherBody, Hit->Position, Time)).SafeUnit();
+			    return true;
 			}
+			if (Next > Dt)
+			    return false;
+			float Rounded = (float)Next;
+			if (Rounded > Next)
+			    Rounded = std::nextafter(Rounded, 0.0f);
+			if (Rounded <= Time)
+			{
+			    Hit->Fraction = Time / Dt;
+			    Hit->AngularHit = Hit->ConservativeHit = true;
+			    Hit->Position = Query.WitnessValid ? Query.PointA : Body->X + Body->V * Time;
+			    Hit->Normal = Query.Normal.SafeUnit();
+			    return true;
+			}
+			Time = Rounded;
+		    }
 			return false;
 		}
 
@@ -299,7 +314,8 @@ namespace Riemann
 			}
 			if (DistanceFieldCollision::HasField(shape, otherShape)
 				&& otherShape->GetShapeType() != PrimitiveType::PLANE && shape->GetShapeType() != PrimitiveType::PLANE
-				&& !FieldMotionBounds(body, shape, dt).Intersect(FieldMotionBounds(otherBody, otherShape, dt))) return false;
+				&& !FieldMotionBounds(body, shape, dt).Intersect(FieldMotionBounds(otherBody, otherShape, dt)))
+				return false;
 			const Transform startShapeTransform = PredictGeometryTransform(body, shape, 0.0f);
 			const Transform startOtherTransform = PredictGeometryTransform(otherBody, otherShape, 0.0f);
 			if (!AllowInitialContact && shape->Intersect(startShapeTransform, otherShape, startOtherTransform))
@@ -307,7 +323,8 @@ namespace Riemann
 				return false;
 			}
 
-			if (DistanceFieldCollision::HasField(shape, otherShape)) return SweepFieldAngularPair(shape, body, otherShape, otherBody, dt, hit);
+			if (DistanceFieldCollision::HasField(shape, otherShape))
+			    return SweepFieldAngularPair(shape, body, otherShape, otherBody, dt, hit);
 
 			const float bodyAngularArc = body->W.Length() * dt * GetAngularRadius(body, shape);
 			const float otherAngularArc = otherDynamic && !otherDynamic->Sleeping
@@ -432,7 +449,8 @@ namespace Riemann
 				const Transform Pose = body->GetGeometryTransform(shape), OtherPose = otherBody->GetGeometryTransform(otherShape);
 				DistanceFieldSweepResult Result;
 				if (!DistanceFieldCollision::SweepBounded(shape, Pose, otherShape, OtherPose,
-					Pose.WorldToLocalDirection(relativeDisplacement), 1.0f, Result) || Result.InitialOverlap) return false;
+					Pose.WorldToLocalDirection(relativeDisplacement), 1.0f, Result) || Result.InitialOverlap)
+					return false;
 				hit->Fraction = Result.Time; hit->Position = Pose.LocalToWorld(Result.Position);
 				hit->Normal = Pose.LocalToWorldDirection(Result.Normal); hit->ConservativeHit = Result.Conservative; return true;
 			}
@@ -462,7 +480,7 @@ namespace Riemann
 		return shape != nullptr && (IsConvexShape(shape->GetShapeType()) || shape->GetShapeType() == PrimitiveType::DISTANCE_FIELD);
 	}
 
-	bool ContinuousCollisionDetection::FindEarliestHit(RigidBodyDynamic* body, const std::vector<RigidBody*>& bodies, float dt, ContinuousCollisionHit* hit, CollisionFilter* Filter)
+	bool ContinuousCollisionDetection::FindEarliestHit(RigidBodyDynamic* body, const std::vector<RigidBody*>& bodies, float dt, ContinuousCollisionHit* hit, CollisionFilter* Filter, const CCDContactCallbacks* Callbacks)
 	{
 		if (body == nullptr || hit == nullptr || body->mMotionType != MorionType::Continuous || body->Sleeping)
 		{
@@ -522,12 +540,24 @@ namespace Riemann
 						continue;
 					}
 
+					candidate.TimeFromSweepStart = dt * candidate.Fraction;
 					candidate.Body = body;
 					candidate.OtherBody = otherBody;
 					candidate.Shape = shape;
 					candidate.OtherShape = otherShape;
 					if (DistanceFieldCollision::HasField(shape, otherShape) && !candidate.AngularHit)
 						candidate.Position += otherDisplacement * candidate.Fraction;
+					if (Callbacks && Callbacks->Modify)
+					{
+						if (!DistanceFieldCollision::HasField(shape, otherShape))
+						{
+							candidate.Position = GetSupportPoint(shape, body, dt * candidate.Fraction, -candidate.Normal);
+						}
+						if (!Callbacks->Modify(candidate, candidate.Restitution))
+						{
+							continue;
+						}
+					}
 					best = candidate;
 				}
 			}
@@ -581,7 +611,8 @@ namespace Riemann
 						{
 							continue;
 						}
-						if (!CollisionFilter::Allows(Filter, shapeA->GetFilterData(), shapeB->GetFilterData())) continue;
+						if (!CollisionFilter::Allows(Filter, shapeA->GetFilterData(), shapeB->GetFilterData()))
+						    continue;
 						const bool triggerPair = shapeA->IsTriggerEnabled() || shapeB->IsTriggerEnabled();
 						const bool ccdEnabled = (shapeA->IsTriggerEnabled() && shapeA->IsTriggerCCDEnabled())
 							|| (shapeB->IsTriggerEnabled() && shapeB->IsTriggerCCDEnabled());
@@ -646,7 +677,7 @@ namespace Riemann
 		}
 	}
 
-	int ContinuousCollisionDetection::Resolve(std::vector<RigidBodyDynamic*>& dynamicBodies, const std::vector<RigidBody*>& bodies, float dt, CollisionFilter* Filter)
+	int ContinuousCollisionDetection::Resolve(std::vector<RigidBodyDynamic*>& dynamicBodies, const std::vector<RigidBody*>& bodies, float dt, CollisionFilter* Filter, const CCDContactCallbacks* Callbacks)
 	{
 		for (RigidBodyDynamic* body : dynamicBodies)
 		{
@@ -661,12 +692,16 @@ namespace Riemann
 		for (RigidBodyDynamic* body : dynamicBodies)
 		{
 			ContinuousCollisionHit hit;
-			if (!FindEarliestHit(body, bodies, dt, &hit, Filter))
+			if (!FindEarliestHit(body, bodies, dt, &hit, Filter, Callbacks))
 			{
 				continue;
 			}
 
 			RigidBodyDynamic* otherDynamic = hit.OtherBody->CastDynamic();
+			if (Callbacks && Callbacks->Impact)
+			{
+				Callbacks->Impact(hit);
+			}
 			const float impactTime = dt * hit.Fraction;
 			Vector3 normal = hit.Normal.SafeUnit();
 			if (normal.IsZero())
@@ -680,7 +715,8 @@ namespace Riemann
 			if (relativePointVelocity.Dot(normal) > 0.0f)
 			{
 				normal = -normal;
-				if (!FieldContact) contactPosition = GetSupportPoint(hit.Shape, body, impactTime, -normal);
+				if (!FieldContact)
+				    contactPosition = GetSupportPoint(hit.Shape, body, impactTime, -normal);
 				relativePointVelocity = GetPointVelocity(body, contactPosition, impactTime)
 					- GetPointVelocity(hit.OtherBody, contactPosition, impactTime);
 			}
@@ -708,7 +744,7 @@ namespace Riemann
 				const float effectiveInverseMass = inverseMassA + inverseMassB + angularWeightA + angularWeightB;
 				if (effectiveInverseMass > kMinimumInvMass)
 				{
-					const Vector3 impulse = normal * (-normalSpeed / effectiveInverseMass);
+					const Vector3 impulse = normal * (-(1.0f + std::max(0.0f, hit.Restitution)) * normalSpeed / effectiveInverseMass);
 					ApplyContactImpulse(body, impulse, relativePositionA, inverseInertiaA);
 					ApplyContactImpulse(otherDynamic, -impulse, relativePositionB, inverseInertiaB);
 				}
@@ -792,12 +828,12 @@ namespace Riemann
 		public:
 			CCDContinuation(const std::vector<RigidBodyDynamic*>& DynamicBodies,
 				const std::vector<RigidBody*>& Bodies, float Dt, const CCDContinuationSettings& Settings,
-				const std::vector<PositionConstraint*>& Joints, std::vector<ContinuousCollisionHit>* Triggers, CollisionFilter* Filter)
-				: m_Bodies(Bodies), m_Dt(Dt), m_Settings(Settings), m_Joints(Joints), m_Triggers(Triggers), m_Filter(Filter)
+				const std::vector<PositionConstraint*>& Joints, std::vector<ContinuousCollisionHit>* Triggers, CollisionFilter* Filter, const CCDContactCallbacks* Callbacks)
+				: m_Bodies(Bodies), m_Dt(Dt), m_Settings(Settings), m_Joints(Joints), m_Triggers(Triggers), m_Filter(Filter), m_Callbacks(Callbacks)
 			{
 				m_States.reserve(DynamicBodies.size());
 				m_Indices.reserve(DynamicBodies.size());
-				for (auto* Body : DynamicBodies)
+				for (Riemann::RigidBodyDynamic* Body : DynamicBodies)
 				{
 					CCDMotionState State;
 					State.Body = Body; State.Position = Body->X; State.Rotation = Body->Q;
@@ -805,14 +841,17 @@ namespace Riemann
 					State.Swept = Body->mMotionType == MorionType::Continuous;
 					m_Indices[Body] = m_States.size(); m_States.push_back(State);
 				}
-				for (auto* Body : Bodies) if (Body)
-					for (auto* Shape : Body->Geometries())
-						if (Shape && Shape->IsTriggerEnabled() && Shape->IsTriggerCCDEnabled()) m_HasTriggerCCD = true;
+				for (Riemann::RigidBody *Body : Bodies)
+				    if (Body)
+					for (Riemann::Geometry* Shape : Body->Geometries())
+					    if (Shape && Shape->IsTriggerEnabled() && Shape->IsTriggerCCDEnabled())
+						m_HasTriggerCCD = true;
 			}
 
 			~CCDContinuation()
 			{
-				if (m_Active) RestoreMotion(false);
+			    if (m_Active)
+				RestoreMotion(false);
 			}
 
 			CCDContinuationStats Run()
@@ -821,15 +860,20 @@ namespace Riemann
 				// callbacks may throw; the destructor unwinds this temporary event clock
 				// while retaining physical impulses, as required by failed world steps.
 				m_Active = true;
-				for (auto& State : m_States)
+				for (Riemann::CCDMotionState& State : m_States)
 				{
-					auto* Body = State.Body;
+					Riemann::RigidBodyDynamic* Body = State.Body;
 					Body->CCDPoseResolved = false; Body->HadCCDContact = false; Body->CCDMotionFraction = 1;
 					Body->CCDPreSolveVelocity = Body->V; Body->CCDPreSolveAngularVelocity = Body->W;
 					Body->mMotionType = MorionType::Continuous;
-					if (Body->Sleeping || Body->Freezing) { Body->V.SetZero(); Body->W.SetZero(); }
+					if (Body->Sleeping || Body->Freezing)
+					{
+					    Body->V.SetZero();
+					    Body->W.SetZero();
+					}
 				}
-				if (m_Triggers) m_Triggers->clear();
+				if (m_Triggers)
+				    m_Triggers->clear();
 				float Time = 0;
 				while (Time < m_Dt)
 				{
@@ -837,16 +881,26 @@ namespace Riemann
 					const float Remaining = m_Dt - Time;
 					std::vector<ContinuousCollisionHit> Hits;
 					FindHits(Remaining, Hits); ++m_Stats.ResweepCount;
-					if (Hits.empty()) { Advance(Time, Remaining); Time = m_Dt; break; }
+					if (Hits.empty())
+					{
+					    Advance(Time, Remaining);
+					    Time = m_Dt;
+					    break;
+					}
 					float Fraction = 1;
-					for (const auto& Hit : Hits) Fraction = std::min(Fraction, Hit.Fraction);
+					for (const Riemann::ContinuousCollisionHit &Hit : Hits)
+					    Fraction = std::min(Fraction, Hit.Fraction);
 					const float Interval = Remaining * Fraction;
 					Advance(Time, Interval); Time += Interval;
 					Hits.erase(std::remove_if(Hits.begin(), Hits.end(), [&](const ContinuousCollisionHit& Hit)
 						{ return Hit.Fraction > Fraction + m_Settings.SimultaneousTolerance; }), Hits.end());
 					std::vector<CCDImpactRow> Rows;
-					for (const auto& Hit : Hits)
+					for (const Riemann::ContinuousCollisionHit& Hit : Hits)
 					{
+						if (m_Callbacks && m_Callbacks->Impact)
+						{
+							m_Callbacks->Impact(Hit);
+						}
 						MarkImpact(Hit.Body, Time); MarkImpact(Hit.OtherBody, Time);
 						++m_Stats.ImpactCount;
 						if (Hit.ConservativeHit)
@@ -856,10 +910,13 @@ namespace Riemann
 					}
 					PropagateJoints(false, Time);
 					PropagateJoints(true, Time);
-					for (const auto& Hit : Hits) if (!Hit.ConservativeHit) Rows.push_back(MakeRow(Hit));
+					for (const Riemann::ContinuousCollisionHit &Hit : Hits)
+					    if (!Hit.ConservativeHit)
+						Rows.push_back(MakeRow(Hit));
 					SolveImpacts(Rows);
-					for (auto& State : m_States)
-						if (Time < m_Dt && State.Passes >= m_Settings.MaxPasses) Stop(&State, Time);
+					for (Riemann::CCDMotionState& State : m_States)
+					    if (Time < m_Dt && State.Passes >= m_Settings.MaxPasses)
+						Stop(&State, Time);
 					PropagateJoints(true, Time);
 				}
 				RestoreMotion(true);
@@ -869,18 +926,35 @@ namespace Riemann
 		private:
 			void RestoreMotion(bool Commit)
 			{
-				for (auto& State : m_States)
+				for (Riemann::CCDMotionState& State : m_States)
 				{
-					auto* Body = State.Body;
-					if (Commit) { Body->CCDTargetPosition = Body->X; Body->CCDTargetRotation = Body->Q; }
-					else { Body->HadCCDContact = false; Body->CCDMotionFraction = 1; }
+					Riemann::RigidBodyDynamic* Body = State.Body;
+					if (Commit)
+					{
+					    Body->CCDTargetPosition = Body->X;
+					    Body->CCDTargetRotation = Body->Q;
+					}
+					else
+					{
+					    Body->HadCCDContact = false;
+					    Body->CCDMotionFraction = 1;
+					}
 					Body->CCDPoseResolved = Commit && !Body->Sleeping && !Body->Freezing;
 					Body->X = State.Position; Body->Q = State.Rotation; Body->mMotionType = State.MotionType;
-					if (State.Stopped) { Body->V = State.ResidualVelocity; Body->W = State.ResidualAngularVelocity; }
-					else if (Body->Sleeping || Body->Freezing) { Body->V = State.Velocity; Body->W = State.AngularVelocity; }
+					if (State.Stopped)
+					{
+					    Body->V = State.ResidualVelocity;
+					    Body->W = State.ResidualAngularVelocity;
+					}
+					else if (Body->Sleeping || Body->Freezing)
+					{
+					    Body->V = State.Velocity;
+					    Body->W = State.AngularVelocity;
+					}
 					Body->UpdateGeometries();
 				}
-				if (!Commit && m_Triggers) m_Triggers->clear();
+				if (!Commit && m_Triggers)
+				    m_Triggers->clear();
 				m_Active = false;
 			}
 			CCDMotionState* StateOf(RigidBody* Body)
@@ -894,21 +968,27 @@ namespace Riemann
 			}
 			void MarkImpact(RigidBody* Body, float Time)
 			{
-				auto* State = StateOf(Body); if (!Movable(State)) return;
-				State->Swept = true;
-				if (State->LastImpactPass != m_Stats.ResweepCount) ++State->Passes;
-				State->LastImpactPass = m_Stats.ResweepCount;
-				State->Body->HadCCDContact = true;
-				State->Body->CCDMotionFraction = std::min(State->Body->CCDMotionFraction, Time / m_Dt);
+			    Riemann::CCDMotionState *State = StateOf(Body);
+			    if (!Movable(State))
+				return;
+			    State->Swept = true;
+			    if (State->LastImpactPass != m_Stats.ResweepCount)
+				++State->Passes;
+			    State->LastImpactPass = m_Stats.ResweepCount;
+			    State->Body->HadCCDContact = true;
+			    State->Body->CCDMotionFraction = std::min(State->Body->CCDMotionFraction, Time / m_Dt);
 			}
 			void Stop(CCDMotionState* State, float Time)
 			{
-				if (!Movable(State)) return;
-				State->Stopped = true;
-				State->ResidualVelocity = State->Body->V; State->ResidualAngularVelocity = State->Body->W;
-				State->Body->V.SetZero(); State->Body->W.SetZero();
-				++m_Stats.ClampedBodyCount;
-				m_Stats.MaximumDroppedTime = std::max(m_Stats.MaximumDroppedTime, m_Dt - Time);
+			    if (!Movable(State))
+				return;
+			    State->Stopped = true;
+			    State->ResidualVelocity = State->Body->V;
+			    State->ResidualAngularVelocity = State->Body->W;
+			    State->Body->V.SetZero();
+			    State->Body->W.SetZero();
+			    ++m_Stats.ClampedBodyCount;
+			    m_Stats.MaximumDroppedTime = std::max(m_Stats.MaximumDroppedTime, m_Dt - Time);
 			}
 			void PropagateJoints(bool Stopping, float Time)
 			{
@@ -916,39 +996,58 @@ namespace Riemann
 				while (Changed)
 				{
 					Changed = false;
-					for (auto* Joint : m_Joints)
+					for (Riemann::PositionConstraint* Joint : m_Joints)
 					{
-						if (!Joint || !Joint->IsEnabled()) continue;
-						auto* A = StateOf(Joint->GetBodyA()); auto* B = StateOf(Joint->GetBodyB());
-						if (!A || !B || A->Body->Freezing || B->Body->Freezing) continue;
-						if (Stopping)
+					    if (!Joint || !Joint->IsEnabled())
+						continue;
+					    Riemann::CCDMotionState *A = StateOf(Joint->GetBodyA());
+					    Riemann::CCDMotionState *B = StateOf(Joint->GetBodyB());
+					    if (!A || !B || A->Body->Freezing || B->Body->Freezing)
+						continue;
+					    if (Stopping)
+					    {
+						if (A->Stopped != B->Stopped)
 						{
-							if (A->Stopped != B->Stopped) { Stop(A->Stopped ? B : A, Time); Changed = true; }
+						    Stop(A->Stopped ? B : A, Time);
+						    Changed = true;
 						}
-						else if (A->Swept != B->Swept) { A->Swept = B->Swept = true; Changed = true; }
+						}
+						else if (A->Swept != B->Swept)
+						{
+						    A->Swept = B->Swept = true;
+						    Changed = true;
+						}
 					}
 				}
 			}
 			void Advance(float Time, float Interval)
 			{
-				if (Interval <= 0) return;
-				if (m_Triggers && m_HasTriggerCCD)
+			    if (Interval <= 0)
+				return;
+			    if (m_Triggers && m_HasTriggerCCD)
+			    {
+				std::vector<ContinuousCollisionHit> Hits;
+				ContinuousCollisionDetection::FindTriggerHits(m_Bodies, Interval, &Hits, m_Filter);
+				for (Riemann::ContinuousCollisionHit Hit : Hits)
 				{
-					std::vector<ContinuousCollisionHit> Hits;
-					ContinuousCollisionDetection::FindTriggerHits(m_Bodies, Interval, &Hits, m_Filter);
-					for (auto Hit : Hits)
-					{
-						const bool Seen = std::any_of(m_Triggers->begin(), m_Triggers->end(), [&](const ContinuousCollisionHit& Old)
-							{ return Old.Shape == Hit.Shape && Old.OtherShape == Hit.OtherShape; });
-						if (!Seen) { Hit.Fraction = (Time + Hit.Fraction * Interval) / m_Dt; m_Triggers->push_back(Hit); }
-					}
+				    const bool Seen = std::any_of(m_Triggers->begin(), m_Triggers->end(), [&](const ContinuousCollisionHit &Old)
+								  {
+								      return Old.Shape == Hit.Shape && Old.OtherShape == Hit.OtherShape;
+								  });
+				    if (!Seen)
+				    {
+					Hit.Fraction = (Time + Hit.Fraction * Interval) / m_Dt;
+					m_Triggers->push_back(Hit);
+				    }
 				}
-				for (auto& State : m_States)
+				}
+				for (Riemann::CCDMotionState& State : m_States)
 				{
-					if (!Movable(&State) || State.Body->Sleeping) continue;
-					State.Body->Q = PredictRotation(State.Body, Interval);
-					State.Body->X += State.Body->V * Interval;
-					State.Body->UpdateGeometries();
+				    if (!Movable(&State) || State.Body->Sleeping)
+					continue;
+				    State.Body->Q = PredictRotation(State.Body, Interval);
+				    State.Body->X += State.Body->V * Interval;
+				    State.Body->UpdateGeometries();
 				}
 			}
 			bool MeshTouchingNormal(RigidBody* A, Geometry* ShapeA, RigidBody* B, Geometry* ShapeB, Vector3& Normal)
@@ -959,13 +1058,17 @@ namespace Riemann
 				std::vector<ContactManifold> Patches;
 				m_MeshContacts.Generate(0, 1, StateA, StateB, Patches, m_Settings.ContactTolerance);
 				float MinimumSpeed = FLT_MAX;
-				for (const auto& Patch : Patches)
+				for (const Riemann::ContactManifold& Patch : Patches)
 				for (int I = 0; I < Patch.NumContactPointCount; ++I)
 				{
-					const auto& Contact = Patch.ContactPoints[I];
+					const Riemann::Contact& Contact = Patch.ContactPoints[I];
 					const float Speed = (GetPointVelocity(A, Contact.PositionWorldA, 0)
 						- GetPointVelocity(B, Contact.PositionWorldA, 0)).Dot(-Contact.Normal);
-					if (Speed < MinimumSpeed) { MinimumSpeed = Speed; Normal = -Contact.Normal; }
+					if (Speed < MinimumSpeed)
+					{
+					    MinimumSpeed = Speed;
+					    Normal = -Contact.Normal;
+					}
 				}
 				return MinimumSpeed != FLT_MAX;
 			}
@@ -987,7 +1090,8 @@ namespace Riemann
 						Hit.Fraction = 0; Hit.Position = Distance.PointA; Hit.Normal = Distance.Normal; Found = true;
 					}
 				}
-				if (Found && Field) Hit.Position += B->V * (Remaining * Hit.Fraction);
+				if (Found && Field)
+				    Hit.Position += B->V * (Remaining * Hit.Fraction);
 				if (Found && Hit.Fraction <= m_Settings.SimultaneousTolerance && !Field)
 				{
 					// A touching convex sweep's default normal is -motion, which would
@@ -998,12 +1102,14 @@ namespace Riemann
 						GJKIntersection Distance;
 						if (Distance.Solve(&Difference) == GJK_status::NotIntersect && !Distance.closest.IsZero())
 							Hit.Normal = -Distance.closest.SafeUnit();
-						else Hit.Normal = EstimateAngularContactNormal(ShapeA, A, PredictGeometryTransform(A, ShapeA, 0),
+						else
+							Hit.Normal = EstimateAngularContactNormal(ShapeA, A, PredictGeometryTransform(A, ShapeA, 0),
 							ShapeB, B, PredictGeometryTransform(B, ShapeB, 0), 0);
 					}
 					else if (ShapeB->GetShapeType() == PrimitiveType::TRIANGLE_MESH || ShapeB->GetShapeType() == PrimitiveType::HEIGHTFIELD)
 					{
-						if (!MeshTouchingNormal(A, ShapeA, B, ShapeB, Hit.Normal)) Hit.ConservativeHit = true;
+					    if (!MeshTouchingNormal(A, ShapeA, B, ShapeB, Hit.Normal))
+						Hit.ConservativeHit = true;
 					}
 				}
 				// Reject separating linear contacts before comparing times. Otherwise
@@ -1012,29 +1118,36 @@ namespace Riemann
 				ContinuousCollisionHit Angular;
 				if (SweepAngularPair(ShapeA, A, ShapeB, B, Remaining, &Angular, true)
 					&& PrepareHit(A, ShapeA, B, ShapeB, Remaining, Angular)
-					&& (!Found || Angular.Fraction < Hit.Fraction)) { Hit = Angular; Found = true; }
+					&& (!Found || Angular.Fraction < Hit.Fraction))
+					{ Hit = Angular; Found = true; }
 				return Found;
 			}
 			bool PrepareHit(RigidBody* A, Geometry* ShapeA, RigidBody* B, Geometry* ShapeB, float Remaining, ContinuousCollisionHit& Hit)
 			{
-				if (Hit.Fraction < 0 || Hit.Fraction > 1) return false;
-				Hit.Body = A; Hit.OtherBody = B; Hit.Shape = ShapeA; Hit.OtherShape = ShapeB;
-				const float Time = Remaining * Hit.Fraction;
-				if (ShapeB->GetShapeType() == PrimitiveType::PLANE)
-					Hit.Normal = PredictGeometryTransform(B, ShapeB, Time).LocalToWorldDirection(Vector3::UnitY());
-				Hit.Normal = Hit.Normal.SafeUnit();
-				if (!DistanceFieldCollision::HasField(ShapeA, ShapeB)) Hit.Position = GetSupportPoint(ShapeA, A, Time, -Hit.Normal);
-				const float Speed = (GetPointVelocity(A, Hit.Position, Time) - GetPointVelocity(B, Hit.Position, Time)).Dot(Hit.Normal);
-				if (DistanceFieldCollision::HasField(ShapeA, ShapeB) && Hit.Fraction <= m_Settings.SimultaneousTolerance
-					&& Speed >= -m_Settings.VelocityTolerance)
-				{
-					// The local field gradient cannot certify that a separating body
-					// misses another lobe later. Pure translation away from a plane is
-					// safe; otherwise stop when the field query cannot advance from t=0.
-					const bool Rotating = (A->W.Length() + B->W.Length()) * Remaining > MinimumAngularSweepTravel;
-					const bool Moving = !(A->V - B->V).IsZero() || Rotating;
-					if (Moving && (ShapeB->GetShapeType() != PrimitiveType::PLANE || Rotating)) Hit.ConservativeHit = true;
-				}
+			    if (Hit.Fraction < 0 || Hit.Fraction > 1)
+				return false;
+			    Hit.Body = A;
+			    Hit.OtherBody = B;
+			    Hit.Shape = ShapeA;
+			    Hit.OtherShape = ShapeB;
+			    const float Time = Remaining * Hit.Fraction;
+			    Hit.TimeFromSweepStart = Time;
+			    if (ShapeB->GetShapeType() == PrimitiveType::PLANE)
+				Hit.Normal = PredictGeometryTransform(B, ShapeB, Time).LocalToWorldDirection(Vector3::UnitY());
+			    Hit.Normal = Hit.Normal.SafeUnit();
+			    if (!DistanceFieldCollision::HasField(ShapeA, ShapeB))
+				Hit.Position = GetSupportPoint(ShapeA, A, Time, -Hit.Normal);
+			    const float Speed = (GetPointVelocity(A, Hit.Position, Time) - GetPointVelocity(B, Hit.Position, Time)).Dot(Hit.Normal);
+			    if (DistanceFieldCollision::HasField(ShapeA, ShapeB) && Hit.Fraction <= m_Settings.SimultaneousTolerance && Speed >= -m_Settings.VelocityTolerance)
+			    {
+				// The local field gradient cannot certify that a separating body
+				// misses another lobe later. Pure translation away from a plane is
+				// safe; otherwise stop when the field query cannot advance from t=0.
+				const bool Rotating = (A->W.Length() + B->W.Length()) * Remaining > MinimumAngularSweepTravel;
+				const bool Moving = !(A->V - B->V).IsZero() || Rotating;
+				if (Moving && (ShapeB->GetShapeType() != PrimitiveType::PLANE || Rotating))
+				    Hit.ConservativeHit = true;
+			    }
 				return Hit.ConservativeHit || Speed < -m_Settings.VelocityTolerance;
 			}
 			void FindHits(float Remaining, std::vector<ContinuousCollisionHit>& Hits)
@@ -1043,32 +1156,41 @@ namespace Riemann
 				// bodies among N bodies this is O(C*N), before swept bounds rejection.
 				for (size_t I = 0; I < m_States.size(); ++I)
 				{
-					auto* StateA = &m_States[I]; if (!StateA->Swept) continue;
-					auto* A = StateA->Body;
-					for (auto* B : m_Bodies)
-					{
-						if (!B || A == B || !A->CanCollideWith(B)) continue;
-						auto* StateB = StateOf(B);
-						if (StateB && StateB->Swept && m_Indices[B] < I) continue;
-						if ((!Movable(StateA) || StateA->Body->Sleeping) && (!Movable(StateB) || StateB->Body->Sleeping)) continue;
-						for (auto* ShapeA : A->Geometries())
-						for (auto* ShapeB : B->Geometries())
+				    Riemann::CCDMotionState *StateA = &m_States[I];
+				    if (!StateA->Swept)
+					continue;
+				    Riemann::RigidBodyDynamic *A = StateA->Body;
+				    for (Riemann::RigidBody *B : m_Bodies)
+				    {
+					if (!B || A == B || !A->CanCollideWith(B))
+					    continue;
+					Riemann::CCDMotionState *StateB = StateOf(B);
+					if (StateB && StateB->Swept && m_Indices[B] < I)
+					    continue;
+					if ((!Movable(StateA) || StateA->Body->Sleeping) && (!Movable(StateB) || StateB->Body->Sleeping))
+					    continue;
+					for (Riemann::Geometry *ShapeA : A->Geometries())
+					    for (Riemann::Geometry *ShapeB : B->Geometries())
+					    {
+						if (!ShapeA || !ShapeB || !ShapeA->IsSimulationEnabled() || !ShapeB->IsSimulationEnabled() || ShapeA->IsTriggerEnabled() || ShapeB->IsTriggerEnabled() || !CollisionFilter::Allows(m_Filter, ShapeA->GetFilterData(), ShapeB->GetFilterData()))
+						    continue;
+						if (ShapeA->GetShapeType() != PrimitiveType::PLANE && ShapeB->GetShapeType() != PrimitiveType::PLANE && !FieldMotionBounds(A, ShapeA, Remaining).Intersect(FieldMotionBounds(B, ShapeB, Remaining)))
+						    continue;
+						ContinuousCollisionHit Hit;
+						bool Found = false;
+						if (ContinuousCollisionDetection::IsSupportedMovingShape(ShapeA))
 						{
-							if (!ShapeA || !ShapeB || !ShapeA->IsSimulationEnabled() || !ShapeB->IsSimulationEnabled()
-								|| ShapeA->IsTriggerEnabled() || ShapeB->IsTriggerEnabled()
-								|| !CollisionFilter::Allows(m_Filter, ShapeA->GetFilterData(), ShapeB->GetFilterData())) continue;
-							if (ShapeA->GetShapeType() != PrimitiveType::PLANE && ShapeB->GetShapeType() != PrimitiveType::PLANE
-								&& !FieldMotionBounds(A, ShapeA, Remaining).Intersect(FieldMotionBounds(B, ShapeB, Remaining))) continue;
-							ContinuousCollisionHit Hit;
-							if (StateA && ContinuousCollisionDetection::IsSupportedMovingShape(ShapeA))
-							{
-								if (QueryPair(A, ShapeA, B, ShapeB, Remaining, Hit)) Hits.push_back(Hit);
-							}
-							else if (StateB && ContinuousCollisionDetection::IsSupportedMovingShape(ShapeB))
-							{
-								if (QueryPair(B, ShapeB, A, ShapeA, Remaining, Hit)) Hits.push_back(Hit);
-							}
+							Found = QueryPair(A, ShapeA, B, ShapeB, Remaining, Hit);
 						}
+						else if (StateB && ContinuousCollisionDetection::IsSupportedMovingShape(ShapeB))
+						{
+							Found = QueryPair(B, ShapeB, A, ShapeA, Remaining, Hit);
+						}
+						if (Found && (!m_Callbacks || !m_Callbacks->Modify || m_Callbacks->Modify(Hit, Hit.Restitution)))
+						{
+							Hits.push_back(Hit);
+						}
+					    }
 					}
 				}
 			}
@@ -1076,7 +1198,7 @@ namespace Riemann
 			{
 				CCDImpactRow Row; Row.Hit = Hit; Row.Point = Hit.Position; Row.Normal = Hit.Normal;
 				Row.ArmA = Row.Point - Hit.Body->X; Row.ArmB = Row.Point - Hit.OtherBody->X;
-				auto* A = StateOf(Hit.Body); auto* B = StateOf(Hit.OtherBody);
+				Riemann::CCDMotionState* A = StateOf(Hit.Body); Riemann::CCDMotionState* B = StateOf(Hit.OtherBody);
 				Row.InverseMassA = Movable(A) ? A->Body->InvMass : 0;
 				Row.InverseMassB = Movable(B) ? B->Body->InvMass : 0;
 				Row.InertiaA = Movable(A) ? GetInverseInertiaAtTime(A->Body, 0) : Matrix3::Zero();
@@ -1086,30 +1208,42 @@ namespace Riemann
 					+ std::max(0.0f, Row.Normal.Dot((Row.InertiaB * Row.ArmB.Cross(Row.Normal)).Cross(Row.ArmB)));
 				const float Speed = (GetPointVelocity(Hit.Body, Row.Point, 0) - GetPointVelocity(Hit.OtherBody, Row.Point, 0)).Dot(Row.Normal);
 				if (Speed < -m_Settings.RestitutionThreshold)
-					Row.TargetSpeed = -Speed * std::max(Hit.Body->GetRestitution(), Hit.OtherBody->GetRestitution());
+				{
+					const float Restitution = Hit.Restitution >= 0.0f ? Hit.Restitution :
+						std::max(Hit.Body->GetRestitution(), Hit.OtherBody->GetRestitution());
+					Row.TargetSpeed = -Speed * Restitution;
+				}
 				return Row;
 			}
 			void SolveImpacts(std::vector<CCDImpactRow>& Rows)
 			{
 				for (int Iteration = 0; Iteration < m_Settings.ImpactIterations; ++Iteration)
 				{
-					for (auto* Joint : m_Joints)
+					for (Riemann::PositionConstraint* Joint : m_Joints)
 					{
-						if (!Joint || !Joint->IsEnabled()) continue;
-						auto* A = StateOf(Joint->GetBodyA()); auto* B = StateOf(Joint->GetBodyB());
-						if ((A && A->Stopped) || (B && B->Stopped)) continue;
-						if ((A && A->Swept) || (B && B->Swept)) Joint->SolveVelocity(m_Dt);
+					    if (!Joint || !Joint->IsEnabled())
+						continue;
+					    Riemann::CCDMotionState *A = StateOf(Joint->GetBodyA());
+					    Riemann::CCDMotionState *B = StateOf(Joint->GetBodyB());
+					    if ((A && A->Stopped) || (B && B->Stopped))
+						continue;
+					    if ((A && A->Swept) || (B && B->Swept))
+						Joint->SolveVelocity(m_Dt);
 					}
-					for (auto& Row : Rows)
+					for (Riemann::CCDImpactRow& Row : Rows)
 					{
-						if (Row.Weight <= kMinimumInvMass) continue;
-						const float Speed = (GetPointVelocity(Row.Hit.Body, Row.Point, 0)
-							- GetPointVelocity(Row.Hit.OtherBody, Row.Point, 0)).Dot(Row.Normal);
-						const float NewImpulse = std::max(0.0f, Row.Impulse + (Row.TargetSpeed - Speed) / Row.Weight);
-						const Vector3 Impulse = Row.Normal * (NewImpulse - Row.Impulse); Row.Impulse = NewImpulse;
-						auto* A = StateOf(Row.Hit.Body); auto* B = StateOf(Row.Hit.OtherBody);
-						if (Movable(A)) ApplyContactImpulse(A->Body, Impulse, Row.ArmA, Row.InertiaA);
-						if (Movable(B)) ApplyContactImpulse(B->Body, -Impulse, Row.ArmB, Row.InertiaB);
+					    if (Row.Weight <= kMinimumInvMass)
+						continue;
+					    const float Speed = (GetPointVelocity(Row.Hit.Body, Row.Point, 0) - GetPointVelocity(Row.Hit.OtherBody, Row.Point, 0)).Dot(Row.Normal);
+					    const float NewImpulse = std::max(0.0f, Row.Impulse + (Row.TargetSpeed - Speed) / Row.Weight);
+					    const Vector3 Impulse = Row.Normal * (NewImpulse - Row.Impulse);
+					    Row.Impulse = NewImpulse;
+					    Riemann::CCDMotionState *A = StateOf(Row.Hit.Body);
+					    Riemann::CCDMotionState *B = StateOf(Row.Hit.OtherBody);
+					    if (Movable(A))
+						ApplyContactImpulse(A->Body, Impulse, Row.ArmA, Row.InertiaA);
+					    if (Movable(B))
+						ApplyContactImpulse(B->Body, -Impulse, Row.ArmB, Row.InertiaB);
 					}
 				}
 			}
@@ -1120,6 +1254,7 @@ namespace Riemann
 			const std::vector<PositionConstraint*>& m_Joints;
 			std::vector<ContinuousCollisionHit>* m_Triggers;
 			CollisionFilter* m_Filter;
+			const CCDContactCallbacks* m_Callbacks;
 			bool m_HasTriggerCCD = false;
 			bool m_Active = false;
 			std::vector<CCDMotionState> m_States;
@@ -1131,10 +1266,10 @@ namespace Riemann
 
 	CCDContinuationStats ContinuousCollisionDetection::ResolveRemainingTime(std::vector<RigidBodyDynamic*>& DynamicBodies,
 		const std::vector<RigidBody*>& Bodies, float Dt, const CCDContinuationSettings& Settings,
-		const std::vector<PositionConstraint*>& Joints, std::vector<ContinuousCollisionHit>* TriggerHits, CollisionFilter* Filter)
+		const std::vector<PositionConstraint*>& Joints, std::vector<ContinuousCollisionHit>* TriggerHits, CollisionFilter* Filter, const CCDContactCallbacks* Callbacks)
 	{
 		if (!Settings.IsValid() || !std::isfinite(Dt) || Dt <= 0)
 			throw std::invalid_argument("Invalid CCD continuation settings or time step");
-		return CCDContinuation(DynamicBodies, Bodies, Dt, Settings, Joints, TriggerHits, Filter).Run();
+		return CCDContinuation(DynamicBodies, Bodies, Dt, Settings, Joints, TriggerHits, Filter, Callbacks).Run();
 	}
 }

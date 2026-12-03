@@ -229,19 +229,21 @@ namespace Riemann
 		float maxsqrDistFactor, Vector3* clipped1, int* c1, Vector3* clipped2, int* c2)
 	{
 
-		if (c1) *c1 = 0;
-		if (c2) *c2 = 0;
+	    if (c1)
+		*c1 = 0;
+	    if (c2)
+		*c2 = 0;
 
-		if (n1 < 2 || n2 < 3)
-			return false;
+	    if (n1 < 2 || n2 < 3)
+		return false;
 
-		Vector3 clipped_face[POLY_STACK_SIZE];
-		int nc = 0;
+	    Vector3 clipped_face[POLY_STACK_SIZE];
+	    int nc = 0;
 
-		if (n1 >= 3)
-		{
-			ClipPolygonByProjectPolygon3D(poly2, n2, poly1, n1, proj_normal, clipped_face, &nc);
-		}
+	    if (n1 >= 3)
+	    {
+		ClipPolygonByProjectPolygon3D(poly2, n2, poly1, n1, proj_normal, clipped_face, &nc);
+	    }
 		else if (n1 == 2)
 		{
 			ClipPolygonByProjectSegment3D(poly2, n2, poly1[0], poly1[1], proj_normal, clipped_face, &nc);

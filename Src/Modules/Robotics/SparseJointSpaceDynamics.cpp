@@ -28,7 +28,8 @@ namespace Riemann
 		});
 		m_Row[Count] = Next;
 		std::vector<double> Scale(Count);
-		for (int I = 0; I < Count; ++I) Scale[I] = m_Factor[m_Row[I]];
+		for (int I = 0; I < Count; ++I)
+		    Scale[I] = m_Factor[m_Row[I]];
 		// A row begins with its diagonal followed by ancestors, nearest first.
 		// Each ancestor row has exactly the same column pattern as the suffix.
 		for (int I = Count - 1; I >= 0; --I)
@@ -41,7 +42,8 @@ namespace Riemann
 			{
 				const double L = m_Factor[J] / D;
 				size_t Target = m_Row[m_Column[J]];
-				for (size_t K = J; K < End; ++K) m_Factor[Target++] -= L * m_Factor[K];
+				for (size_t K = J; K < End; ++K)
+				    m_Factor[Target++] -= L * m_Factor[K];
 				m_Factor[J] = L;
 			}
 			m_Factor[Begin] = 1.0 / D;
@@ -71,7 +73,8 @@ namespace Riemann
 	{
 		ValidateVector(Torque);
 		std::vector<double> Bias = InverseDynamics(std::vector<double>(Torque.size()), Gravity, ExternalWrenches);
-		for (size_t I = 0; I < Torque.size(); ++I) Bias[I] = Torque[I] - Bias[I];
+		for (size_t I = 0; I < Torque.size(); ++I)
+		    Bias[I] = Torque[I] - Bias[I];
 		return SolveMass(std::move(Bias));
 	}
 
@@ -82,7 +85,8 @@ namespace Riemann
 		if (!JointImpulses.empty())
 		{
 			ValidateVector(JointImpulses);
-			for (size_t I = 0; I < Force.size(); ++I) Force[I] += JointImpulses[I];
+			for (size_t I = 0; I < Force.size(); ++I)
+			    Force[I] += JointImpulses[I];
 		}
 		return SolveMass(std::move(Force));
 	}

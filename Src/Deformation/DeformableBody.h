@@ -6,6 +6,7 @@
 #include "DeformableCollision.h"
 #include "TetrahedralMaterial.h"
 #include "TetrahedralAsset.h"
+#include "Tissue.h"
 #include "ProjectiveDynamicsProjection.h"
 #include "../RigidBodyDynamics/BroadPhase.h"
 
@@ -96,8 +97,14 @@ namespace Riemann
 		void SetEdgeCompliance(int edge, float compression, float tension);
 		// Tetrahedra also create their six elastic edges, sharing existing edges.
 		int AddTetrahedron(int a, int b, int c, int d, float compliance = -1.0f);
+		// Compliance is the reciprocal active modulus in inverse pascals.
+		int AddMuscleFiber(int Element, const Vector3& RestDirection, float Shortening, float Compliance);
+		void SetMuscleExcitation(int Fiber, float Excitation);
+		uint64_t AttachSlidingSkin(int Particle, DeformableBody& Carrier, std::shared_ptr<const SkinSlidingSurface> Surface,
+			int Face, const Vector3& Weights, float Thickness, float ShearCompliance);
 		int AddMaterial(const TetrahedralMaterial& Material);
 		void SetMaterial(int Index, const TetrahedralMaterial& Material);
+		void SetDamping(float damping);
 		void SetProjectiveMaterialSolver(bool Enabled);
 		const ProjectiveDynamicsStats& GetProjectiveMaterialStats() const;
 		const std::vector<TetrahedralMaterial>& GetMaterials() const { return m_Materials; }
@@ -127,6 +134,7 @@ namespace Riemann
 		size_t GetAttachmentCount() const { return m_Attachments.size(); }
 		Maths::TVector3<double> GetAttachmentForce(uint64_t Id) const;
 		Vector3 GetPointPosition(const BarycentricPoint& Point) const;
+		void CaptureState(PhysicsStateRecorder& state);
 		// Restore the original shape and material state while retaining pin flags.
 		void Reset();
 
@@ -155,6 +163,7 @@ namespace Riemann
 		void RefreshElasticEdges();
 		void SolveMaterials(float Dt);
 		void BeginMaterialStep(float Dt);
+		void SolveMuscleFibers(float Dt);
 		void SolveEdges(float dt);
 		void SolveVolumes(float dt);
 		void SolveGround();
@@ -166,6 +175,8 @@ namespace Riemann
 		{
 			uint64_t Id = 0;
 			BarycentricPoint Point, OtherPoint;
+			std::shared_ptr<const SkinSlidingSurface> SlidingSurface;
+			SkinBinding Skin;
 			DeformableBody* Other = nullptr;
 			Vector3 Target = Vector3::Zero();
 			double Compliance = 0;
@@ -178,6 +189,7 @@ namespace Riemann
 		bool m_EmbeddedRenderMesh = true;
 		DeformableCollisionStats m_CollisionStats;
 		std::vector<DeformableParticle> m_Particles;
+		std::vector<MuscleFiber> m_MuscleFibers;
 		std::vector<DeformableEdge> m_Edges;
 		std::vector<DeformableTetrahedron> m_Tetrahedra;
 		std::vector<TetrahedralMaterial> m_Materials;

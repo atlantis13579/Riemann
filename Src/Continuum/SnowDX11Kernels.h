@@ -408,6 +408,12 @@ float3 MContact(float3 Position, float3 Velocity, float Padding, uint4 data[16])
     WriteUInt(b3, Id, Previous);
 }
 
+[numthreads(256, 1, 1)] void SnowOrderCells(uint3 tid : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID,
+                                      uint3 gid : SV_GroupID)
+)SHADER"
+#include "SnowOrderKernel.h"
+R"SHADER(
+
 [numthreads(256, 1, 1)] void SnowGrid(uint3 tid : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID,
                                       uint3 gid : SV_GroupID)
 

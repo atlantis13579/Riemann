@@ -35,6 +35,8 @@ namespace Riemann
 		struct SoftRow { DeformableBody::Attachment* Link; BarycentricAttachmentConstraint Constraint; };
 		struct RigidRow { RigidDeformableAttachment* Link; BarycentricAttachmentConstraint Constraint; };
 		std::vector<DeformableBody*> m_Bodies;
+		struct SkinRow { DeformableBody* Owner; DeformableBody::Attachment* Link; };
+		std::vector<SkinRow> m_SkinRows;
 		std::vector<SoftRow> m_SoftRows;
 		std::vector<RigidRow> m_RigidRows;
 		std::unique_ptr<DeformableCollision> m_Collision;

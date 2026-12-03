@@ -30,6 +30,13 @@ void TestVector3()
 	EXPECT_SAME(C, D);
 
 	Vector3 zero = Vector3::Zero();
+	const Vector3 diagonal = Vector3(1.0f, -1.0f, 1.0f).Unit();
+	for (float magnitude : {std::numeric_limits<float>::min(), std::numeric_limits<float>::max()})
+	{
+		const Vector3 direction(magnitude, -magnitude, magnitude);
+		EXPECT_NEAR((direction.UnitOr(D) - diagonal).Length(), 0.0f, 1.0e-6f);
+	}
+	EXPECT_SAME(zero.UnitOr(D), D);
 	EXPECT(zero.IsZero());
 	EXPECT_NEAR(Vector3(3.0f, 4.0f, 0.0f).Length(), 5.0f, 1e-6f);
 }
@@ -189,7 +196,7 @@ void TestTensor()
 	t(0, 0, 0, 0) = 1.0f;
 	t(9, 19, 29, 39) = 2.0f;
 
-	auto t2 = t[9][19][29];
+	Maths::Tensor<float, 1> t2 = t[9][19][29];
 
 	EXPECT(t2[39] == 2.0f);
 	EXPECT(t.GetRank() == 4);

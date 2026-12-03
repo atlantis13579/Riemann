@@ -1,4 +1,6 @@
 
+#include "WorldState.h"
+#include "../Collision/GeometryObject.h"
 #include "KinematicsTree.h"
 #include "RigidBody.h"
 
@@ -211,6 +213,28 @@ namespace Riemann
 		std::string					Name;
 		int							Parent;
 	};
+
+	void KinematicsDriver::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(m_ResName);
+	}
+
+	void KinematicsTree::CaptureState(PhysicsStateRecorder& state)
+	{
+		KinematicsDriver::CaptureState(state);
+		state.RequireUnchanged(m_FlatTree);
+		state.Save(m_PlayRate, m_Pause, m_ResPath);
+		for (KeyframeKinematics* node : m_FlatTree)
+		{
+			state.RequireUnchanged(node->mGeometries);
+			state.Save(node->Anim, node->Name, node->Parent);
+			node->RigidBody::CaptureState(state);
+			for (Geometry* shape : node->mGeometries)
+			{
+				shape->CaptureState(state);
+			}
+		}
+	}
 
 	KinematicsTree::KinematicsTree()
 	{

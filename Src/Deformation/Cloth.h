@@ -137,6 +137,7 @@ namespace Riemann
 	private:
 		friend class ClothSystem;
 		friend class ClothStep;
+		void CaptureState(PhysicsStateRecorder& state);
 		ClothCollisionStats& MutableStats();
 		class SweepFailure final : public std::runtime_error
 		{
@@ -287,6 +288,7 @@ namespace Riemann
 		void BuildRenderMesh();
 		void UpdateRenderMesh();
 		void Initialize(const ClothMesh& Mesh);
+		void CaptureState(PhysicsStateRecorder& state);
 		void ValidateSettings();
 		static void SimulateBatch(const std::vector<ClothSystem*>& Cloths, float Dt);
 		void PrepareStep(float Dt);

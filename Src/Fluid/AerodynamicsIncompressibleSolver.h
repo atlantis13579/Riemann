@@ -6,6 +6,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class AerodynamicsGPUBackend;
 	// Incompressible 3D smoke: MAC velocities, red-black SOR projection,
 	// RK2 characteristics, limited MacCormack scalar transport and confinement.
@@ -17,6 +18,7 @@ namespace Riemann
 		AerodynamicsIncompressibleSolver();
 		~AerodynamicsIncompressibleSolver();
 		bool Initialize(const AerodynamicsSimulationSettings& Settings);
+		void CaptureState(PhysicsStateRecorder& state);
 		void Reset();
 		void Step(float DeltaTime);
 		bool StepSynchronized(float DeltaTime);
@@ -33,6 +35,8 @@ namespace Riemann
 		const AerodynamicsSimulationSettings& GetSettings() const { return m_Settings; }
 		const std::vector<float>& GetTracerDensity() const { return m_Density; }
 		const std::vector<float>& GetTemperature() const { return m_Temperature; }
+		const std::vector<float>& GetFuel() const { return m_Fuel; }
+		const std::vector<float>& GetBurnRate() const { return m_BurnRate; }
 		const std::vector<Vector3>& GetVelocity() const;
 		FluidBackend GetBackend() const { return m_Backend; }
 		const std::vector<unsigned char>& GetSolidCells() const { return m_Solid; }
@@ -70,6 +74,7 @@ namespace Riemann
 		double m_Time = 0;
 		double m_PendingTime = 0;
 		std::vector<float> m_Density, m_Temperature, m_Pressure, m_Divergence;
+		std::vector<float> m_Fuel, m_FuelForward, m_FuelNext, m_BurnRate;
 		std::vector<float> m_DensityForward, m_TemperatureForward, m_DensityNext, m_TemperatureNext;
 		mutable std::vector<Vector3> m_Velocity;
 		std::vector<Vector3> m_VelocityNext, m_Curl, m_Force;

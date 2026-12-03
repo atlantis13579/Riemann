@@ -790,9 +790,12 @@ void SolveProjectedGaussSeidel(uint3 GroupId : SV_GroupID,
 	{
 		for (int Island = 0; Island < std::max(0, IslandCount); ++Island)
 		{
-			if (Iterations) Iterations[Island] = 0;
-			if (Residual) Residual[Island] = 0.0f;
-			if (Converged) Converged[Island] = false;
+		    if (Iterations)
+			Iterations[Island] = 0;
+		    if (Residual)
+			Residual[Island] = 0.0f;
+		    if (Converged)
+			Converged[Island] = false;
 		}
 		if (!ValidateBatchedInputs(Matrices, MatrixOffsets, VectorOffsets, Dimensions,
 			IslandCount, MatrixElementCount, VectorElementCount, Bias, Lower, Upper,
@@ -961,9 +964,12 @@ void SolveProjectedGaussSeidel(uint3 GroupId : SV_GroupID,
 			std::memcpy(&ResultIterations, ResultBytes + 0, sizeof(ResultIterations));
 			std::memcpy(&ResultResidual, ResultBytes + 4, sizeof(ResultResidual));
 			std::memcpy(&ResultConverged, ResultBytes + 8, sizeof(ResultConverged));
-			if (Iterations) Iterations[Island] = static_cast<int>(ResultIterations);
-			if (Residual) Residual[Island] = ResultResidual;
-			if (Converged) Converged[Island] = ResultConverged != 0;
+			if (Iterations)
+			    Iterations[Island] = static_cast<int>(ResultIterations);
+			if (Residual)
+			    Residual[Island] = ResultResidual;
+			if (Converged)
+			    Converged[Island] = ResultConverged != 0;
 		}
 		return true;
 	}
@@ -974,22 +980,21 @@ void SolveProjectedGaussSeidel(uint3 GroupId : SV_GroupID,
 		float* Lambda, int MaxIterations, float Tolerance, float Relaxation,
 		int* Iterations, float* Residual, bool* Converged)
 	{
-		if (Iterations) *Iterations = 0;
-		if (Residual) *Residual = 0.0f;
-		if (Converged) *Converged = false;
-		if (Dimension < 0 || MaxIterations <= 0
-			|| !std::isfinite(Tolerance) || Tolerance < 0.0f
-			|| !std::isfinite(Relaxation) || Relaxation <= 0.0f || Relaxation >= 2.0f
-			|| ((FrictionNormal == nullptr) != (FrictionCoefficient == nullptr))
-			|| (Dimension > 0 && (!Matrix || !Bias || !Lambda))
-			|| !IsLCPComputeShaderBackendAvailable())
-		{
-			return false;
-		}
+	    if (Iterations)
+		*Iterations = 0;
+	    if (Residual)
+		*Residual = 0.0f;
+	    if (Converged)
+		*Converged = false;
+	    if (Dimension < 0 || MaxIterations <= 0 || !std::isfinite(Tolerance) || Tolerance < 0.0f || !std::isfinite(Relaxation) || Relaxation <= 0.0f || Relaxation >= 2.0f || ((FrictionNormal == nullptr) != (FrictionCoefficient == nullptr)) || (Dimension > 0 && (!Matrix || !Bias || !Lambda)) || !IsLCPComputeShaderBackendAvailable())
+	    {
+		return false;
+	    }
 		if (Dimension == 0)
 		{
-			if (Converged) *Converged = true;
-			return true;
+		    if (Converged)
+			*Converged = true;
+		    return true;
 		}
 
 		struct ThreadContext
@@ -1056,9 +1061,12 @@ void SolveProjectedGaussSeidel(uint3 GroupId : SV_GroupID,
 		(void)Tolerance; (void)Relaxation; (void)InputsPrevalidated;
 		for (int Island = 0; Island < std::max(0, IslandCount); ++Island)
 		{
-			if (Iterations) Iterations[Island] = 0;
-			if (Residual) Residual[Island] = 0.0f;
-			if (Converged) Converged[Island] = false;
+		    if (Iterations)
+			Iterations[Island] = 0;
+		    if (Residual)
+			Residual[Island] = 0.0f;
+		    if (Converged)
+			Converged[Island] = false;
 		}
 		return false;
 	}
@@ -1072,9 +1080,12 @@ void SolveProjectedGaussSeidel(uint3 GroupId : SV_GroupID,
 		(void)Matrix; (void)Bias; (void)Lower; (void)Upper; (void)FrictionNormal;
 		(void)FrictionCoefficient; (void)Dimension; (void)Lambda;
 		(void)MaxIterations; (void)Tolerance; (void)Relaxation;
-		if (Iterations) *Iterations = 0;
-		if (Residual) *Residual = 0.0f;
-		if (Converged) *Converged = false;
+		if (Iterations)
+		    *Iterations = 0;
+		if (Residual)
+		    *Residual = 0.0f;
+		if (Converged)
+		    *Converged = false;
 		return false;
 	}
 #endif

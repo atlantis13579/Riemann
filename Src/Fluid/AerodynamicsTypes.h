@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -19,6 +21,39 @@ namespace Riemann
 		float Radius = 0.32f;
 		float Density = 1.4f;
 		float Temperature = 1.0f;
+		float Fuel = 0.0f; // Concentration supplied per second at the source center.
+	};
+
+	struct GasCombustion
+	{
+		// Temperature is excess heat in simulation units. A zero rate selects passive smoke.
+		float Rate = 0.0f, Ignition = 0.35f, HeatYield = 2.6f, SootYield = 0.18f, Expansion = 0.65f;
+
+		bool IsValid() const
+		{
+			for (float Value : {Rate, Ignition, HeatYield, SootYield, Expansion})
+			{
+				if (!std::isfinite(Value) || Value < 0.0f)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		float React(float Dt, float& Fuel, float& Temperature, float& Soot) const
+		{
+			if (Fuel <= 0.0f || Temperature <= Ignition || Dt <= 0.0f || Rate <= 0.0f)
+			{
+				return 0.0f;
+			}
+			const float Activation = std::min(1.0f, (Temperature - Ignition) / std::max(Ignition, 0.01f));
+			const float Consumed = Fuel * -std::expm1(-Rate * Activation * Dt);
+			Fuel -= Consumed;
+			Temperature += HeatYield * Consumed;
+			Soot += SootYield * Consumed;
+			return Consumed / Dt;
+		}
 	};
 
 	struct AerodynamicsObstacle
@@ -78,6 +113,7 @@ namespace Riemann
 		int PressureIterations = 40;
 		float Buoyancy = 3.0f, TracerWeight = 0.15f, Vorticity = 2.5f;
 		float DensityDissipation = 0.10f, Cooling = 0.45f;
+		GasCombustion Combustion;
 		std::vector<AerodynamicsEmitter> Emitters;
 		std::vector<AerodynamicsObstacle> Obstacles;
 	};
@@ -103,7 +139,7 @@ namespace Riemann
 
 		Vector3 Velocity;
 		Vector3 PressureGradient;
-		float TracerDensity = 0, Temperature = 0;
+		float TracerDensity = 0, Temperature = 0, Fuel = 0, BurnRate = 0;
 		float Density;
 		float Pressure;
 	};

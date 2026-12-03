@@ -55,6 +55,20 @@ namespace Riemann
 		std::vector<ConstraintIsland> m_Islands;
 	};
 
+	// Rows with a shared writable body retain their Gauss-Seidel ordering.
+	// An articulation supplies a single key for all of its links.
+	class ContactSweepSchedule
+	{
+	public:
+		struct Range { size_t Begin, End; };
+		void Add(const void* A, const void* B, size_t Begin, size_t End);
+		const std::vector<std::vector<Range>>& GetLevels() const { return m_Levels; }
+
+	private:
+		std::unordered_map<const void*, size_t> m_NextLevel;
+		std::vector<std::vector<Range>> m_Levels;
+	};
+
 	class JointVelocityPass
 	{
 	public:

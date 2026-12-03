@@ -7,11 +7,12 @@
 
 namespace Riemann
 {
+	template<typename Scalar>
 	struct HullTriangle
 	{
 		int v[3];
-		Vector3 normal;
-		float d;
+		Maths::TVector3<Scalar> normal;
+		Scalar d;
 		bool deleted;
 	};
 
@@ -21,35 +22,49 @@ namespace Riemann
 		int b;
 	};
 	using HullVector = Maths::TVector3<double>;
-	static HullVector HullPoint(const Vector3& P) { return HullVector(P.x,P.y,P.z); }
-	static double SignedHullDistance(const std::vector<Vector3>& Points, const HullTriangle& Triangle, const Vector3& Point)
+	template<typename Scalar>
+	static HullVector HullPoint(const Maths::TVector3<Scalar>& P) { return HullVector(P.x,P.y,P.z); }
+	template<typename Scalar>
+	static double SignedHullDistance(const std::vector<Maths::TVector3<Scalar>>& Points, const HullTriangle<Scalar>& Triangle, const Maths::TVector3<Scalar>& Point)
 	{
-		const auto A = HullPoint(Points[Triangle.v[0]]);
-		const auto Normal = (HullPoint(Points[Triangle.v[1]]) - A).Cross(HullPoint(Points[Triangle.v[2]]) - A);
+		// The cached unit normal is accurate away from the face. Re-evaluate
+		// near its plane where float rounding can reverse a horizon edge.
+		const Maths::TVector3<Scalar> offset = Point - Points[Triangle.v[0]];
+		const Scalar distance = Triangle.normal.Dot(offset);
+		const Scalar error = Scalar(16) * std::numeric_limits<Scalar>::epsilon() *
+			(std::abs(offset.x) + std::abs(offset.y) + std::abs(offset.z));
+		if (std::abs(distance) > error)
+		{
+			return distance;
+		}
+		const Maths::TVector3<double> A = HullPoint(Points[Triangle.v[0]]);
+		const Maths::TVector3<double> Normal = (HullPoint(Points[Triangle.v[1]]) - A).Cross(HullPoint(Points[Triangle.v[2]]) - A);
 		const double Length = std::hypot(std::hypot(Normal.x,Normal.y),Normal.z);
 		return Normal.Dot(HullPoint(Point) - A) / Length;
 	}
 
-	static float ResolveHullTolerance(const std::vector<Vector3>& points, float requestedTolerance)
+	template<typename Scalar>
+	static Scalar ResolveHullTolerance(const std::vector<Maths::TVector3<Scalar>>& points, Scalar requestedTolerance)
 	{
 		if (points.empty())
 		{
-			return std::max(requestedTolerance, 1e-6f);
+			return requestedTolerance;
 		}
 
-		Vector3 boundsMin = points[0];
-		Vector3 boundsMax = points[0];
-		for (const Vector3& p : points)
+		Maths::TVector3<Scalar> boundsMin = points[0];
+		Maths::TVector3<Scalar> boundsMax = points[0];
+		for (const Maths::TVector3<Scalar>& p : points)
 		{
 			boundsMin = boundsMin.Min(p);
 			boundsMax = boundsMax.Max(p);
 		}
 
-		const float diagonal = (boundsMax - boundsMin).Length();
-		return std::max(std::max(requestedTolerance, diagonal * 1e-6f), 1e-7f);
+		const Scalar diagonal = (boundsMax - boundsMin).Length();
+		return std::max(requestedTolerance, diagonal * Scalar(8) * std::numeric_limits<Scalar>::epsilon());
 	}
 
-	static void BuildUniquePointSet(const Vector3* points, int numPoints, float tolerance, std::vector<Vector3>& uniquePoints)
+	template<typename Scalar>
+	static void BuildUniquePointSet(const Maths::TVector3<Scalar>* points, int numPoints, Scalar tolerance, std::vector<Maths::TVector3<Scalar>>& uniquePoints)
 	{
 		uniquePoints.clear();
 		if (points == nullptr || numPoints <= 0)
@@ -57,13 +72,13 @@ namespace Riemann
 			return;
 		}
 
-		const float toleranceSqr = tolerance * tolerance;
+		const Scalar toleranceSqr = tolerance * tolerance;
 		uniquePoints.reserve(numPoints);
 		for (int pointIndex = 0; pointIndex < numPoints; ++pointIndex)
 		{
-			const Vector3& point = points[pointIndex];
+			const Maths::TVector3<Scalar>& point = points[pointIndex];
 			bool found = false;
-			for (const Vector3& existing : uniquePoints)
+			for (const Maths::TVector3<Scalar>& existing : uniquePoints)
 			{
 				if ((existing - point).SquareLength() <= toleranceSqr)
 				{
@@ -78,7 +93,8 @@ namespace Riemann
 		}
 	}
 
-	static bool FindInitialTetrahedron(const std::vector<Vector3>& points, float tolerance, int outIndices[4])
+	template<typename Scalar>
+	static bool FindInitialTetrahedron(const std::vector<Maths::TVector3<Scalar>>& points, Scalar tolerance, int outIndices[4])
 	{
 		const int pointCount = (int)points.size();
 		if (pointCount < 4)
@@ -106,12 +122,12 @@ namespace Riemann
 		int candidateIndices[6] = { minIndex[0], maxIndex[0], minIndex[1], maxIndex[1], minIndex[2], maxIndex[2] };
 		int i0 = -1;
 		int i1 = -1;
-		float maxDistanceSqr = -1.0f;
+		Scalar maxDistanceSqr = -1.0f;
 		for (int a = 0; a < 6; ++a)
 		{
 			for (int b = a + 1; b < 6; ++b)
 			{
-				const float distanceSqr = (points[candidateIndices[a]] - points[candidateIndices[b]]).SquareLength();
+				const Scalar distanceSqr = (points[candidateIndices[a]] - points[candidateIndices[b]]).SquareLength();
 				if (distanceSqr > maxDistanceSqr)
 				{
 					maxDistanceSqr = distanceSqr;
@@ -126,9 +142,9 @@ namespace Riemann
 			return false;
 		}
 
-		const Vector3 edge = points[i1] - points[i0];
+		const Maths::TVector3<Scalar> edge = points[i1] - points[i0];
 		int i2 = -1;
-		float maxLineDistanceScaled = -1.0f;
+		Scalar maxLineDistanceScaled = -1.0f;
 		for (int pointIndex = 0; pointIndex < pointCount; ++pointIndex)
 		{
 			if (pointIndex == i0 || pointIndex == i1)
@@ -136,7 +152,7 @@ namespace Riemann
 				continue;
 			}
 
-			const float distanceScaled = (points[pointIndex] - points[i0]).Cross(edge).SquareLength();
+			const Scalar distanceScaled = (points[pointIndex] - points[i0]).Cross(edge).SquareLength();
 			if (distanceScaled > maxLineDistanceScaled)
 			{
 				maxLineDistanceScaled = distanceScaled;
@@ -149,14 +165,16 @@ namespace Riemann
 			return false;
 		}
 
-		Vector3 planeNormal = (points[i1] - points[i0]).Cross(points[i2] - points[i0]);
-		if (planeNormal.SafeNormalize() <= tolerance)
+		Maths::TVector3<Scalar> planeNormal = (points[i1] - points[i0]).Cross(points[i2] - points[i0]);
+		const Scalar area = planeNormal.Length();
+		if (!(area > 0))
 		{
 			return false;
 		}
 
+		planeNormal /= area;
 		int i3 = -1;
-		float maxPlaneDistance = -1.0f;
+		Scalar maxPlaneDistance = -1.0f;
 		for (int pointIndex = 0; pointIndex < pointCount; ++pointIndex)
 		{
 			if (pointIndex == i0 || pointIndex == i1 || pointIndex == i2)
@@ -164,7 +182,7 @@ namespace Riemann
 				continue;
 			}
 
-			const float distance = fabsf(planeNormal.Dot(points[pointIndex] - points[i0]));
+			const Scalar distance = std::abs(planeNormal.Dot(points[pointIndex] - points[i0]));
 			if (distance > maxPlaneDistance)
 			{
 				maxPlaneDistance = distance;
@@ -184,21 +202,22 @@ namespace Riemann
 		return true;
 	}
 
+	template<typename Scalar>
 	static bool MakeHullTriangle(
-		const std::vector<Vector3>& points,
+		const std::vector<Maths::TVector3<Scalar>>& points,
 		int a,
 		int b,
 		int c,
-		const Vector3& interiorPoint,
-		HullTriangle& outTriangle)
+		const Maths::TVector3<Scalar>& interiorPoint,
+		HullTriangle<Scalar>& outTriangle)
 	{
 		if (a == b || a == c || b == c)
 		{
 			return false;
 		}
 
-		const auto origin = HullPoint(points[a]);
-		auto normal = (HullPoint(points[b]) - origin).Cross(HullPoint(points[c]) - origin);
+		const Maths::TVector3<double> origin = HullPoint(points[a]);
+		Maths::TVector3<double> normal = (HullPoint(points[b]) - origin).Cross(HullPoint(points[c]) - origin);
 		const double length = std::hypot(std::hypot(normal.x,normal.y),normal.z);
 		if (!(length > 0) || !std::isfinite(length))
 		{
@@ -214,7 +233,7 @@ namespace Riemann
 		outTriangle.v[0] = a;
 		outTriangle.v[1] = b;
 		outTriangle.v[2] = c;
-		outTriangle.normal = Vector3((float)(normal.x / length),(float)(normal.y / length),(float)(normal.z / length));
+		outTriangle.normal = Maths::TVector3<Scalar>((Scalar)(normal.x / length),(Scalar)(normal.y / length),(Scalar)(normal.z / length));
 		outTriangle.d = -outTriangle.normal.Dot(points[a]);
 		outTriangle.deleted = false;
 		return true;
@@ -233,20 +252,24 @@ namespace Riemann
 		horizon.push_back({ a, b });
 	}
 
+	template<typename Scalar>
 	static bool AddPointToHull(
-		const std::vector<Vector3>& points,
+		const std::vector<Maths::TVector3<Scalar>>& points,
 		int pointIndex,
-		const Vector3& interiorPoint,
-		float tolerance,
-		std::vector<HullTriangle>& triangles)
+		const Maths::TVector3<Scalar>& interiorPoint,
+		Scalar tolerance,
+		std::vector<HullTriangle<Scalar>>& triangles)
 	{
 		std::vector<int> visibleTriangles;
 		visibleTriangles.reserve(triangles.size());
 		bool outsideTolerance = false;
 		for (int triangleIndex = 0; triangleIndex < (int)triangles.size(); ++triangleIndex)
 		{
-			const HullTriangle& triangle = triangles[triangleIndex];
-			if (triangle.deleted) continue;
+			const HullTriangle<Scalar>& triangle = triangles[triangleIndex];
+			if (triangle.deleted)
+			{
+				continue;
+			}
 			const double distance = SignedHullDistance(points,triangle,points[pointIndex]);
 			outsideTolerance = outsideTolerance || distance > tolerance;
 			if (distance > 0)
@@ -259,7 +282,7 @@ namespace Riemann
 		// geometrically visible faces form its horizon. Applying the distance band
 		// to each face separately leaves shallow visible faces behind, producing
 		// overlapping faces or reversed horizon edges near coplanar cuts. Relative
-		// double predicates also avoid cancellation in rounded float plane offsets.
+		// double predicates also avoid cancellation in rounded Scalar plane offsets.
 		// A distance tolerance is not an area cutoff: every nondegenerate horizon
 		// triangle is needed for a closed surface, including small sliver triangles.
 		if (!outsideTolerance)
@@ -271,7 +294,7 @@ namespace Riemann
 		horizon.reserve(visibleTriangles.size() * 3);
 		for (int triangleIndex : visibleTriangles)
 		{
-			const HullTriangle& triangle = triangles[triangleIndex];
+			const HullTriangle<Scalar>& triangle = triangles[triangleIndex];
 			AddHorizonEdge(horizon, triangle.v[0], triangle.v[1]);
 			AddHorizonEdge(horizon, triangle.v[1], triangle.v[2]);
 			AddHorizonEdge(horizon, triangle.v[2], triangle.v[0]);
@@ -289,25 +312,29 @@ namespace Riemann
 
 		for (const DirectedHullEdge& edge : horizon)
 		{
-			HullTriangle newTriangle;
+			HullTriangle<Scalar> newTriangle;
 			if (MakeHullTriangle(points, edge.a, edge.b, pointIndex, interiorPoint, newTriangle))
 			{
 				triangles.push_back(newTriangle);
 			}
-			else return false;
+			else
+			{
+				return false;
+			}
 		}
 
 		return true;
 	}
 
-	static bool ExportHullTriangles(const std::vector<Vector3>& points, const std::vector<HullTriangle>& triangles, ConvexHull3d& outHull)
+	template<typename Scalar>
+	static bool ExportHullTriangles(const std::vector<Maths::TVector3<Scalar>>& points, const std::vector<HullTriangle<Scalar>>& triangles, TConvexHull3<Scalar>& outHull)
 	{
 		outHull.verts.clear();
 		outHull.faces.clear();
 
 		std::vector<int> remap(points.size(), -1);
 		int activeFaceCount = 0;
-		for (const HullTriangle& triangle : triangles)
+		for (const HullTriangle<Scalar>& triangle : triangles)
 		{
 			if (triangle.deleted)
 			{
@@ -339,14 +366,14 @@ namespace Riemann
 		}
 
 		outHull.faces.reserve(activeFaceCount);
-		for (const HullTriangle& triangle : triangles)
+		for (const HullTriangle<Scalar>& triangle : triangles)
 		{
 			if (triangle.deleted)
 			{
 				continue;
 			}
 
-			HullFace3d face;
+			THullFace3<Scalar> face;
 			face.norm = triangle.normal;
 			face.w = triangle.d;
 			face.verts.resize(3);
@@ -362,7 +389,8 @@ namespace Riemann
 		return true;
 	}
 
-	bool BuildConvexHull3(const Vector3* Points, int NumPoints, ConvexHull3d& OutHull, const ConvexHull3Options& Options)
+	template<typename Scalar>
+	bool BuildConvexHull3(const Maths::TVector3<Scalar>* Points, int NumPoints, TConvexHull3<Scalar>& OutHull, const TConvexHull3Options<Scalar>& Options)
 	{
 		OutHull.verts.clear();
 		OutHull.faces.clear();
@@ -371,10 +399,10 @@ namespace Riemann
 			return false;
 		}
 
-		std::vector<Vector3> rawPoints(Points, Points + NumPoints);
-		const float tolerance = ResolveHullTolerance(rawPoints, Options.DistanceTolerance);
+		std::vector<Maths::TVector3<Scalar>> rawPoints(Points, Points + NumPoints);
+		const Scalar tolerance = ResolveHullTolerance(rawPoints, Options.DistanceTolerance);
 
-		std::vector<Vector3> points;
+		std::vector<Maths::TVector3<Scalar>> points;
 		BuildUniquePointSet(Points, NumPoints, tolerance, points);
 		if (points.size() < 4)
 		{
@@ -387,11 +415,12 @@ namespace Riemann
 			return false;
 		}
 
-		const Vector3 interiorPoint = (points[tetra[0]] + points[tetra[1]] + points[tetra[2]] + points[tetra[3]]) * 0.25f;
-		std::vector<HullTriangle> triangles;
+		const Maths::TVector3<Scalar>& base = points[tetra[0]];
+		const Maths::TVector3<Scalar> interiorPoint = base + ((points[tetra[1]] - base) + (points[tetra[2]] - base) + (points[tetra[3]] - base)) * Scalar(0.25);
+		std::vector<HullTriangle<Scalar>> triangles;
 		triangles.reserve(points.size() * 2);
 
-		HullTriangle triangle;
+		HullTriangle<Scalar> triangle;
 		if (MakeHullTriangle(points, tetra[0], tetra[1], tetra[2], interiorPoint, triangle))
 		{
 			triangles.push_back(triangle);
@@ -430,10 +459,16 @@ namespace Riemann
 		return ExportHullTriangles(points, triangles, OutHull);
 	}
 
-	bool BuildConvexHull3(const std::vector<Vector3>& Points, ConvexHull3d& OutHull, const ConvexHull3Options& Options)
+	template<typename Scalar>
+	bool BuildConvexHull3(const std::vector<Maths::TVector3<Scalar>>& Points, TConvexHull3<Scalar>& OutHull, const TConvexHull3Options<Scalar>& Options)
 	{
 		return BuildConvexHull3(Points.data(), (int)Points.size(), OutHull, Options);
 	}
+
+	template bool BuildConvexHull3(const Maths::TVector3<float>*, int, TConvexHull3<float>&, const TConvexHull3Options<float>&);
+	template bool BuildConvexHull3(const std::vector<Maths::TVector3<float>>&, TConvexHull3<float>&, const TConvexHull3Options<float>&);
+	template bool BuildConvexHull3(const Maths::TVector3<double>*, int, TConvexHull3<double>&, const TConvexHull3Options<double>&);
+	template bool BuildConvexHull3(const std::vector<Maths::TVector3<double>>&, TConvexHull3<double>&, const TConvexHull3Options<double>&);
 
 	// http://number-none.com/blow/inertia/deriving_i.html
 	Matrix3 ComputePointCloudInertiaTensor_PCA(const Vector3* Vertices, int NumVertices)
@@ -564,8 +599,10 @@ namespace Riemann
 				float nx = fabsf(f.norm.x);
 				float ny = fabsf(f.norm.y);
 				float nz = fabsf(f.norm.z);
-				if (nx > ny && nx > nz) C = 0;
-				else C = (ny > nz) ? 1 : 2;
+				if (nx > ny && nx > nz)
+				    C = 0;
+				else
+				    C = (ny > nz) ? 1 : 2;
 				A = (C + 1) % 3;
 				B = (A + 1) % 3;
 

@@ -20,11 +20,16 @@ public:
 
 	~SparseConjugateGradientSolver()
 	{
-		if (m_SparseA) delete m_SparseA;
-		if (r) delete[]r;
-		if (d) delete[]d;
-		if (q) delete[]q;
-		if (temp) delete[]temp;
+	    if (m_SparseA)
+		delete m_SparseA;
+	    if (r)
+		delete[] r;
+	    if (d)
+		delete[] d;
+	    if (q)
+		delete[] q;
+	    if (temp)
+		delete[] temp;
 	}
 
 	void InitSparseSolverCompressed3x3(const float* A, int n)

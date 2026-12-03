@@ -893,11 +893,13 @@ namespace Riemann
 			}
 			for (uint32_t index : meshDesc.Indices)
 			{
-				if (index >= meshDesc.Vertices.size()) return false;
+			    if (index >= meshDesc.Vertices.size())
+				return false;
 			}
 			for (uint32_t index : meshDesc.WireframeIndices)
 			{
-				if (index >= meshDesc.Vertices.size()) return false;
+			    if (index >= meshDesc.Vertices.size())
+				return false;
 			}
 			if ((meshDesc.Topology == RenderPrimitiveTopology::Triangles && meshDesc.Indices.size() % 3 != 0)
 				|| (meshDesc.Topology == RenderPrimitiveTopology::Lines && meshDesc.Indices.size() % 2 != 0))
@@ -981,12 +983,13 @@ namespace Riemann
 			{
 				if (mesh.Id == meshId)
 				{
-					if ((NSUInteger)vertexCount != mesh.VertexCount) return false;
-					id<MTLBuffer> replacement = [Device newBufferWithBytes:vertices length:sizeof(Vertex1) * static_cast<size_t>(vertexCount) options:MTLResourceStorageModeShared];
-					if (replacement == nil)
-					{
-						return false;
-					}
+				    if ((NSUInteger)vertexCount != mesh.VertexCount)
+					return false;
+				    id<MTLBuffer> replacement = [Device newBufferWithBytes:vertices length:sizeof(Vertex1) * static_cast<size_t>(vertexCount) options:MTLResourceStorageModeShared];
+				    if (replacement == nil)
+				    {
+					return false;
+				    }
 					ReleaseObject(mesh.VertexBuffer);
 					mesh.VertexBuffer = replacement;
 					mesh.VertexCount = static_cast<NSUInteger>(vertexCount);
@@ -1010,9 +1013,14 @@ namespace Riemann
 			MetalMesh* target = nullptr;
 			for (MetalMesh& mesh : Meshes)
 			{
-				if (mesh.Id == meshId) { target = &mesh; break; }
+			    if (mesh.Id == meshId)
+			    {
+				target = &mesh;
+				break;
+			    }
 			}
-			if (target == nullptr) return false;
+			if (target == nullptr)
+			    return false;
 			if (vertexCount == 0)
 			{
 				ReleaseObject(target->WireframeIndexBuffer);
@@ -1029,11 +1037,13 @@ namespace Riemann
 			}
 			for (int index = 0; index < indexCount; ++index)
 			{
-				if (indices[index] >= (uint32_t)vertexCount) return false;
+			    if (indices[index] >= (uint32_t)vertexCount)
+				return false;
 			}
 			id<MTLBuffer> vertexBuffer = [Device newBufferWithBytes:vertices
 				length:sizeof(Vertex1) * (size_t)vertexCount options:MTLResourceStorageModeShared];
-			if (vertexBuffer == nil) return false;
+			if (vertexBuffer == nil)
+			    return false;
 			id<MTLBuffer> indexBuffer = [Device newBufferWithBytes:indices
 				length:sizeof(uint32_t) * (size_t)indexCount options:MTLResourceStorageModeShared];
 			if (indexBuffer == nil)
@@ -1103,9 +1113,11 @@ namespace Riemann
 
 		RenderMode ResolveRenderMode(RenderFillMode fillMode) const
 		{
-			if (fillMode == RenderFillMode::Solid) return RenderMode::Solid;
-			if (fillMode == RenderFillMode::Wireframe) return RenderMode::Wireframe;
-			return Mode;
+		    if (fillMode == RenderFillMode::Solid)
+			return RenderMode::Solid;
+		    if (fillMode == RenderFillMode::Wireframe)
+			return RenderMode::Wireframe;
+		    return Mode;
 		}
 
 		bool ShouldRenderUnlit(const MetalMesh& mesh, bool shadowPass, bool outlinePass,

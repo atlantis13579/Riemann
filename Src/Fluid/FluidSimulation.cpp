@@ -1,4 +1,5 @@
 #include "FluidSimulation.h"
+#include "../RigidBodyDynamics/WorldState.h"
 #include "MACGridSampling.h"
 #include "FluidParallelFor.h"
 
@@ -41,7 +42,8 @@ namespace Riemann
 			const double DZ = (double)Point.z - (double)Center.z;
 			const double DistanceSquared = DX * DX + DY * DY + DZ * DZ;
 			const double RadiusSquared = (double)Radius * (double)Radius;
-			if (!(DistanceSquared < RadiusSquared)) return 0.0;
+			if (!(DistanceSquared < RadiusSquared))
+			    return 0.0;
 			const double Falloff = 1.0 - DistanceSquared / RadiusSquared;
 			return Falloff * Falloff * Falloff;
 		}
@@ -63,15 +65,22 @@ namespace Riemann
 			{
 				return true;
 			}
-			auto CountAxis = [Spacing](float AxisStart, float AxisEnd)
+			struct CountAxisCallable
 			{
-				double Ratio = ((double)AxisEnd - (double)AxisStart) / (double)Spacing;
-				const double Nearest = std::round(Ratio);
-				const double Tolerance = 8.0 * (double)std::numeric_limits<float>::epsilon()
-					* std::max(1.0, std::fabs(Ratio));
-				if (std::fabs(Ratio - Nearest) <= Tolerance) Ratio = Nearest;
-				return std::floor(Ratio) + 1.0;
+				float Spacing;
+
+				double operator()(float AxisStart, float AxisEnd) const
+				{
+					double Ratio = ((double)AxisEnd - (double)AxisStart) / (double)Spacing;
+					const double Nearest = std::round(Ratio);
+					const double Tolerance = 8.0 * (double)std::numeric_limits<float>::epsilon()
+						* std::max(1.0, std::fabs(Ratio));
+					if (std::fabs(Ratio - Nearest) <= Tolerance)
+					    Ratio = Nearest;
+					return std::floor(Ratio) + 1.0;
+				}
 			};
+			CountAxisCallable CountAxis{Spacing};
 			const double Counts[3] = { CountAxis(Start.x, End.x), CountAxis(Start.y, End.y),
 				CountAxis(Start.z, End.z) };
 			const size_t MaxParticleCount = (size_t)4 * 1024 * 1024;
@@ -155,6 +164,19 @@ namespace Riemann
 		, m_TimeRemainder(0.0f)
 	{
 		Initialize(Settings);
+	}
+
+	void FluidSimulation::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(m_Settings, m_CellSize, m_ContainerTransform, m_Initialized, m_TimeRemainder, m_BackendResult);
+		state.Save(m_GridDensity, m_GridVelocity, m_Particles);
+		state.AfterRestore([this]()
+		{
+			// The pressure solve overwrites both arrays before reading them.
+			m_Pressure.resize(m_GridDensity.size());
+			m_Divergence.resize(m_GridDensity.size());
+			RebuildParticleBuckets();
+		});
 	}
 
 	bool FluidSimulation::Initialize(const FluidSimulationSettings& Settings)
@@ -296,9 +318,12 @@ namespace Riemann
 	Vector3 FluidSimulation::GridFaceCenter(int X, int Y, int Z, int Component) const
 	{
 		Vector3 Position = GridCellCenter(X, Y, Z);
-		if (Component == 0) Position.x += 0.5f * m_CellSize.x;
-		if (Component == 1) Position.y += 0.5f * m_CellSize.y;
-		if (Component == 2) Position.z += 0.5f * m_CellSize.z;
+		if (Component == 0)
+		    Position.x += 0.5f * m_CellSize.x;
+		if (Component == 1)
+		    Position.y += 0.5f * m_CellSize.y;
+		if (Component == 2)
+		    Position.z += 0.5f * m_CellSize.z;
 		return Position;
 	}
 
@@ -353,9 +378,12 @@ namespace Riemann
 							&& Added[(size_t)GridIndex(X, Y + 1, Z)] != 0;
 						const bool AddedZ = Z + 1 < m_Settings.Resolution.z
 							&& Added[(size_t)GridIndex(X, Y, Z + 1)] != 0;
-						if (AddedHere || AddedX) FaceVelocity.x = InitialVelocity.x;
-						if (AddedHere || AddedY) FaceVelocity.y = InitialVelocity.y;
-						if (AddedHere || AddedZ) FaceVelocity.z = InitialVelocity.z;
+						if (AddedHere || AddedX)
+						    FaceVelocity.x = InitialVelocity.x;
+						if (AddedHere || AddedY)
+						    FaceVelocity.y = InitialVelocity.y;
+						if (AddedHere || AddedZ)
+						    FaceVelocity.z = InitialVelocity.z;
 					}
 				}
 			}
@@ -431,9 +459,12 @@ namespace Riemann
 							&& Added[(size_t)GridIndex(X, Y + 1, Z)] != 0;
 						const bool AddedZ = Z + 1 < m_Settings.Resolution.z
 							&& Added[(size_t)GridIndex(X, Y, Z + 1)] != 0;
-						if (AddedHere || AddedX) FaceVelocity.x = InitialVelocity.x;
-						if (AddedHere || AddedY) FaceVelocity.y = InitialVelocity.y;
-						if (AddedHere || AddedZ) FaceVelocity.z = InitialVelocity.z;
+						if (AddedHere || AddedX)
+						    FaceVelocity.x = InitialVelocity.x;
+						if (AddedHere || AddedY)
+						    FaceVelocity.y = InitialVelocity.y;
+						if (AddedHere || AddedZ)
+						    FaceVelocity.z = InitialVelocity.z;
 					}
 				}
 			}
@@ -507,10 +538,12 @@ namespace Riemann
 		{
 			const double CellVolume = (double)m_CellSize.x * (double)m_CellSize.y
 				* (double)m_CellSize.z;
-			if (!(CellVolume > 0.0) || !std::isfinite(CellVolume)) return false;
+			if (!(CellVolume > 0.0) || !std::isfinite(CellVolume))
+			    return false;
 			const bool Requested[3] = { Impulse.x != 0.0f, Impulse.y != 0.0f,
 				Impulse.z != 0.0f };
-			if (!Requested[0] && !Requested[1] && !Requested[2]) return true;
+			if (!Requested[0] && !Requested[1] && !Requested[2])
+			    return true;
 
 			int Begin[3] = { 0, 0, 0 };
 			int End[3] = { -1, -1, -1 };
@@ -521,7 +554,8 @@ namespace Riemann
 				const double MaximumIndex = std::floor(((double)Position[Axis] + (double)Radius
 					- (double)m_Settings.BoundsMin[Axis]) / (double)m_CellSize[Axis] - 0.5);
 				const int MaximumGridIndex = m_Settings.Resolution[Axis] - 1;
-				if (MaximumIndex < 0.0 || MinimumIndex > (double)MaximumGridIndex) return false;
+				if (MaximumIndex < 0.0 || MinimumIndex > (double)MaximumGridIndex)
+				    return false;
 				Begin[Axis] = (int)std::max(0.0, MinimumIndex);
 				End[Axis] = (int)std::min((double)MaximumGridIndex, MaximumIndex);
 			}
@@ -534,9 +568,11 @@ namespace Riemann
 			{
 				const int Index = GridIndex(X, Y, Z);
 				const float Density = m_GridDensity[(size_t)Index];
-				if (!std::isfinite(Density) || Density <= ActiveThreshold) continue;
+				if (!std::isfinite(Density) || Density <= ActiveThreshold)
+				    continue;
 				const double Weight = SmoothCompactSupportWeight(GridCellCenter(X, Y, Z), Position, Radius);
-				if (!(Weight > 0.0)) continue;
+				if (!(Weight > 0.0))
+				    continue;
 				const int Coordinate[3] = { X, Y, Z };
 				for (int Component = 0; Component < 3; ++Component)
 				{
@@ -552,7 +588,8 @@ namespace Riemann
 			for (int Component = 0; Component < 3; ++Component)
 			{
 				if (Requested[Component] && (!(WeightedMass[Component] > 0.0)
-					|| !std::isfinite(WeightedMass[Component]))) return false;
+					|| !std::isfinite(WeightedMass[Component])))
+					return false;
 			}
 
 			for (int Z = Begin[2]; Z <= End[2]; ++Z)
@@ -561,9 +598,11 @@ namespace Riemann
 			{
 				const int Index = GridIndex(X, Y, Z);
 				const float Density = m_GridDensity[(size_t)Index];
-				if (!std::isfinite(Density) || Density <= ActiveThreshold) continue;
+				if (!std::isfinite(Density) || Density <= ActiveThreshold)
+				    continue;
 				const double Weight = SmoothCompactSupportWeight(GridCellCenter(X, Y, Z), Position, Radius);
-				if (!(Weight > 0.0)) continue;
+				if (!(Weight > 0.0))
+				    continue;
 				const Vector3& Velocity = m_GridVelocity[(size_t)Index];
 				const int Coordinate[3] = { X, Y, Z };
 				for (int Component = 0; Component < 3; ++Component)
@@ -576,7 +615,8 @@ namespace Riemann
 					}
 					const double NewValue = (double)Velocity[Component]
 						+ (double)Impulse[Component] * Weight / WeightedMass[Component];
-					if (!std::isfinite(NewValue) || std::fabs(NewValue) > MaximumFloat) return false;
+					if (!std::isfinite(NewValue) || std::fabs(NewValue) > MaximumFloat)
+					    return false;
 				}
 			}
 
@@ -586,9 +626,11 @@ namespace Riemann
 			{
 				const int Index = GridIndex(X, Y, Z);
 				const float Density = m_GridDensity[(size_t)Index];
-				if (!std::isfinite(Density) || Density <= ActiveThreshold) continue;
+				if (!std::isfinite(Density) || Density <= ActiveThreshold)
+				    continue;
 				const double Weight = SmoothCompactSupportWeight(GridCellCenter(X, Y, Z), Position, Radius);
-				if (!(Weight > 0.0)) continue;
+				if (!(Weight > 0.0))
+				    continue;
 				Vector3& Velocity = m_GridVelocity[(size_t)Index];
 				const int Coordinate[3] = { X, Y, Z };
 				for (int Component = 0; Component < 3; ++Component)
@@ -607,8 +649,10 @@ namespace Riemann
 			return true;
 		}
 
-		if (m_Particles.empty()) return false;
-		if (m_ParticleBuckets.empty()) RebuildParticleBuckets();
+		if (m_Particles.empty())
+		    return false;
+		if (m_ParticleBuckets.empty())
+		    RebuildParticleBuckets();
 		const float BucketSize = m_Settings.SmoothingRadius;
 		int MinimumBucket[3];
 		int MaximumBucket[3];
@@ -622,7 +666,8 @@ namespace Riemann
 				- (double)m_Settings.BoundsMin[Axis]) / (double)BucketSize);
 			const double QueryMaximum = std::floor(((double)Position[Axis] + (double)Radius
 				- (double)m_Settings.BoundsMin[Axis]) / (double)BucketSize);
-			if (QueryMaximum < 0.0 || QueryMinimum > (double)DomainMaximum) return false;
+			if (QueryMaximum < 0.0 || QueryMinimum > (double)DomainMaximum)
+			    return false;
 			MinimumBucket[Axis] = (int)std::max(0.0, QueryMinimum);
 			MaximumBucket[Axis] = (int)std::min((double)DomainMaximum, QueryMaximum);
 			QueryBucketCount *= (double)(MaximumBucket[Axis] - MinimumBucket[Axis] + 1);
@@ -642,7 +687,7 @@ namespace Riemann
 			for (int X = MinimumBucket[0]; X <= MaximumBucket[0]; ++X)
 			{
 				const uint64_t Key = ParticleBucketKey(X, Y, Z);
-				auto It = m_ParticleBuckets.Find(Key);
+				const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
 				if (It != nullptr)
 					CandidateIndices.insert(CandidateIndices.end(), It->Indices.begin(), It->Indices.end());
 			}
@@ -661,9 +706,11 @@ namespace Riemann
 				continue;
 			}
 			const double Weight = SmoothCompactSupportWeight(Particle.Position, Position, Radius);
-			if (Weight > 0.0) WeightedMass += (double)Particle.Mass * Weight;
+			if (Weight > 0.0)
+			    WeightedMass += (double)Particle.Mass * Weight;
 		}
-		if (!(WeightedMass > 0.0) || !std::isfinite(WeightedMass)) return false;
+		if (!(WeightedMass > 0.0) || !std::isfinite(WeightedMass))
+		    return false;
 
 		for (int ParticleIndex : CandidateIndices)
 		{
@@ -674,7 +721,8 @@ namespace Riemann
 				continue;
 			}
 			const double Weight = SmoothCompactSupportWeight(Particle.Position, Position, Radius);
-			if (!(Weight > 0.0)) continue;
+			if (!(Weight > 0.0))
+			    continue;
 			const double NewX = (double)Particle.Velocity.x + (double)Impulse.x * Weight / WeightedMass;
 			const double NewY = (double)Particle.Velocity.y + (double)Impulse.y * Weight / WeightedMass;
 			const double NewZ = (double)Particle.Velocity.z + (double)Impulse.z * Weight / WeightedMass;
@@ -695,7 +743,8 @@ namespace Riemann
 				continue;
 			}
 			const double Weight = SmoothCompactSupportWeight(Particle.Position, Position, Radius);
-			if (!(Weight > 0.0)) continue;
+			if (!(Weight > 0.0))
+			    continue;
 			Particle.Velocity.x = (float)((double)Particle.Velocity.x
 				+ (double)Impulse.x * Weight / WeightedMass);
 			Particle.Velocity.y = (float)((double)Particle.Velocity.y
@@ -730,7 +779,8 @@ namespace Riemann
 			{
 				StepLagrangian(TimeStep);
 			}
-			if (!m_Initialized) break;
+			if (!m_Initialized)
+			    break;
 		}
 		m_TimeRemainder = std::max(0.0f, m_TimeRemainder - SimulatedDuration);
 	}
@@ -774,11 +824,12 @@ namespace Riemann
 
 	Vector3 FluidSimulation::SampleGridVector(const Vector3* Field, const Vector3& Position) const
 	{
-		if (Field == nullptr || !IsFiniteVector(Position)) return Vector3::Zero();
-		const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		return SampleMACVelocity(Field, m_Settings.Resolution, GridPosition);
+	    if (Field == nullptr || !IsFiniteVector(Position))
+		return Vector3::Zero();
+	    const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
+				       (Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
+				       (Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
+	    return SampleMACVelocity(Field, m_Settings.Resolution, GridPosition);
 	}
 
 	float FluidSimulation::SampleGridVelocityComponent(const Vector3* Field,
@@ -787,8 +838,10 @@ namespace Riemann
 		const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
 			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
 			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		if (Component == 0) return SampleMACComponent<0>(Field, m_Settings.Resolution, GridPosition);
-		if (Component == 1) return SampleMACComponent<1>(Field, m_Settings.Resolution, GridPosition);
+		if (Component == 0)
+		    return SampleMACComponent<0>(Field, m_Settings.Resolution, GridPosition);
+		if (Component == 1)
+		    return SampleMACComponent<1>(Field, m_Settings.Resolution, GridPosition);
 		return SampleMACComponent<2>(Field, m_Settings.Resolution, GridPosition);
 	}
 
@@ -798,9 +851,12 @@ namespace Riemann
 		int NeighborX = X;
 		int NeighborY = Y;
 		int NeighborZ = Z;
-		if (Component == 0) ++NeighborX;
-		if (Component == 1) ++NeighborY;
-		if (Component == 2) ++NeighborZ;
+		if (Component == 0)
+		    ++NeighborX;
+		if (Component == 1)
+		    ++NeighborY;
+		if (Component == 2)
+		    ++NeighborZ;
 		const float* Density = m_GridDensity.data();
 		const bool LeftActive = IsGridCoordinateValid(X, Y, Z)
 			&& Density[GridIndex(X, Y, Z)] > ActiveThreshold;
@@ -840,8 +896,9 @@ namespace Riemann
 		for (int DY = -1; DY <= 1; ++DY)
 		for (int DX = -1; DX <= 1; ++DX)
 		{
-			const auto* Bucket = m_ParticleBuckets.Find(ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ));
-			if (Bucket == nullptr) continue;
+			const Riemann::ParticleBucketGrid::Bucket* Bucket = m_ParticleBuckets.Find(ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ));
+			if (Bucket == nullptr)
+			    continue;
 			for (int Index : Bucket->Indices)
 			{
 				const FluidParticle& Particle = m_Particles[Index];
@@ -889,8 +946,9 @@ namespace Riemann
 		for (int DY = -1; DY <= 1; ++DY)
 		for (int DX = -1; DX <= 1; ++DX)
 		{
-			const auto* Bucket = m_ParticleBuckets.Find(ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ));
-			if (Bucket == nullptr) continue;
+			const Riemann::ParticleBucketGrid::Bucket* Bucket = m_ParticleBuckets.Find(ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ));
+			if (Bucket == nullptr)
+			    continue;
 			for (int Index : Bucket->Indices)
 			{
 				const FluidParticle& Particle = m_Particles[Index];
@@ -930,12 +988,13 @@ namespace Riemann
 
 	bool FluidSimulation::BuildDensityField(std::vector<float>* DensityField) const
 	{
-		if (!m_Initialized || DensityField == nullptr) return false;
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
-		{
-			*DensityField = m_GridDensity;
-			return true;
-		}
+	    if (!m_Initialized || DensityField == nullptr)
+		return false;
+	    if (m_Settings.Method == FluidSimulationMethod::Eulerian)
+	    {
+		*DensityField = m_GridDensity;
+		return true;
+	    }
 
 		DensityField->assign(m_GridDensity.size(), 0.0f);
 		const float H = m_Settings.SmoothingRadius;
@@ -955,8 +1014,9 @@ namespace Riemann
 			for (int DX = -1; DX <= 1; ++DX)
 			{
 				const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-				auto It = m_ParticleBuckets.Find(Key);
-				if (It == nullptr) continue;
+				const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+				if (It == nullptr)
+				    continue;
 				for (int ParticleIndex : It->Indices)
 				{
 					const FluidParticle& Particle = m_Particles[(size_t)ParticleIndex];
@@ -988,7 +1048,8 @@ namespace Riemann
 				for (int X = 0; X < m_Settings.Resolution.x; ++X)
 				{
 					const int Index = GridIndex(X, Y, Z);
-					if (m_GridDensity[(size_t)Index] <= ActiveThreshold) continue;
+					if (m_GridDensity[(size_t)Index] <= ActiveThreshold)
+					    continue;
 					const float RightU = m_GridVelocity[(size_t)Index].x;
 					const float LeftU = X > 0 ? m_GridVelocity[(size_t)GridIndex(X - 1, Y, Z)].x : 0.0f;
 					const float TopV = m_GridVelocity[(size_t)Index].y;
@@ -1008,7 +1069,8 @@ namespace Riemann
 	{
 		AdvectEulerian(DeltaTime);
 		ApplyEulerianForces(DeltaTime);
-		if (!m_Initialized) return;
+		if (!m_Initialized)
+		    return;
 		ProjectEulerian(DeltaTime);
 		EnforceEulerianBoundaries();
 		DrainEulerianOverflow(DeltaTime);
@@ -1046,9 +1108,12 @@ namespace Riemann
 				Source.z = ClampFloat(Source.z, m_Settings.BoundsMin.z, m_Settings.BoundsMax.z);
 				const float ComponentValue = SampleGridVelocityComponent(
 					OldVelocityData, Source, Component);
-				if (Component == 0) Value.x = ComponentValue;
-				if (Component == 1) Value.y = ComponentValue;
-				if (Component == 2) Value.z = ComponentValue;
+				if (Component == 0)
+				    Value.x = ComponentValue;
+				if (Component == 1)
+				    Value.y = ComponentValue;
+				if (Component == 2)
+				    Value.z = ComponentValue;
 			}
 		});
 		m_GridVelocity.swap(AdvectedVelocity);
@@ -1064,20 +1129,29 @@ namespace Riemann
 		const int ResolutionX = m_Settings.Resolution.x;
 		const int ResolutionY = m_Settings.Resolution.y;
 		const int SliceStride = ResolutionX * ResolutionY;
-		auto TransferAcrossFace = [&](int LeftIndex, int RightIndex, float Velocity, float Spacing)
+		struct TransferAcrossFaceCallable
 		{
-			if (Velocity == 0.0f) return;
-			const int SourceIndex = Velocity > 0.0f ? LeftIndex : RightIndex;
-			const int DestinationIndex = Velocity > 0.0f ? RightIndex : LeftIndex;
-			const double Desired = std::fabs((double)Velocity) * (double)DeltaTime
-				* (double)OldDensityData[SourceIndex] / (double)Spacing;
-			const float Available = std::max(0.0f, DensityData[SourceIndex]);
-			const float Capacity = std::max(0.0f,
-				m_Settings.RestDensity - DensityData[DestinationIndex]);
-			const float Amount = (float)std::min(Desired, (double)std::min(Available, Capacity));
-			DensityData[SourceIndex] -= Amount;
-			DensityData[DestinationIndex] += Amount;
+			FluidSimulation* capturedOwner;
+			float& DeltaTime;
+			const float *& OldDensityData;
+			float *& DensityData;
+
+			void operator()(int LeftIndex, int RightIndex, float Velocity, float Spacing) const
+			{
+			    if (Velocity == 0.0f)
+				return;
+			    const int SourceIndex = Velocity > 0.0f ? LeftIndex : RightIndex;
+			    const int DestinationIndex = Velocity > 0.0f ? RightIndex : LeftIndex;
+			    const double Desired = std::fabs((double)Velocity) * (double)DeltaTime * (double)OldDensityData[SourceIndex] / (double)Spacing;
+			    const float Available = std::max(0.0f, DensityData[SourceIndex]);
+			    const float Capacity = std::max(0.0f,
+							    capturedOwner->m_Settings.RestDensity - DensityData[DestinationIndex]);
+			    const float Amount = (float)std::min(Desired, (double)std::min(Available, Capacity));
+			    DensityData[SourceIndex] -= Amount;
+			    DensityData[DestinationIndex] += Amount;
+			}
 		};
+		TransferAcrossFaceCallable TransferAcrossFace{this, DeltaTime, OldDensityData, DensityData};
 
 		// Downstream cells release capacity before receiving from their upstream neighbor.
 		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
@@ -1089,13 +1163,15 @@ namespace Riemann
 				{
 					const int Index = RowOffset + X;
 					const float Velocity = OldVelocityData[Index].x;
-					if (Velocity > 0.0f) TransferAcrossFace(Index, Index + 1, Velocity, m_CellSize.x);
+					if (Velocity > 0.0f)
+					    TransferAcrossFace(Index, Index + 1, Velocity, m_CellSize.x);
 				}
 				for (int X = 0; X + 1 < m_Settings.Resolution.x; ++X)
 				{
 					const int Index = RowOffset + X;
 					const float Velocity = OldVelocityData[Index].x;
-					if (Velocity < 0.0f) TransferAcrossFace(Index, Index + 1, Velocity, m_CellSize.x);
+					if (Velocity < 0.0f)
+					    TransferAcrossFace(Index, Index + 1, Velocity, m_CellSize.x);
 				}
 			}
 		}
@@ -1107,13 +1183,15 @@ namespace Riemann
 				{
 					const int Index = X + ResolutionX * Y + SliceStride * Z;
 					const float Velocity = OldVelocityData[Index].y;
-					if (Velocity > 0.0f) TransferAcrossFace(Index, Index + ResolutionX, Velocity, m_CellSize.y);
+					if (Velocity > 0.0f)
+					    TransferAcrossFace(Index, Index + ResolutionX, Velocity, m_CellSize.y);
 				}
 				for (int Y = 0; Y + 1 < m_Settings.Resolution.y; ++Y)
 				{
 					const int Index = X + ResolutionX * Y + SliceStride * Z;
 					const float Velocity = OldVelocityData[Index].y;
-					if (Velocity < 0.0f) TransferAcrossFace(Index, Index + ResolutionX, Velocity, m_CellSize.y);
+					if (Velocity < 0.0f)
+					    TransferAcrossFace(Index, Index + ResolutionX, Velocity, m_CellSize.y);
 				}
 			}
 		}
@@ -1126,7 +1204,8 @@ namespace Riemann
 				{
 					const int Index = X + ResolutionX * TopY + SliceStride * Z;
 					const float Velocity = OldVelocityData[Index].y;
-					if (Velocity <= 0.0f) continue;
+					if (Velocity <= 0.0f)
+					    continue;
 					const double Desired = (double)Velocity * (double)DeltaTime
 						* (double)OldDensityData[Index] / (double)m_CellSize.y;
 					const float Available = std::max(0.0f, DensityData[Index]);
@@ -1142,13 +1221,15 @@ namespace Riemann
 				{
 					const int Index = X + ResolutionX * Y + SliceStride * Z;
 					const float Velocity = OldVelocityData[Index].z;
-					if (Velocity > 0.0f) TransferAcrossFace(Index, Index + SliceStride, Velocity, m_CellSize.z);
+					if (Velocity > 0.0f)
+					    TransferAcrossFace(Index, Index + SliceStride, Velocity, m_CellSize.z);
 				}
 				for (int Z = 0; Z + 1 < m_Settings.Resolution.z; ++Z)
 				{
 					const int Index = X + ResolutionX * Y + SliceStride * Z;
 					const float Velocity = OldVelocityData[Index].z;
-					if (Velocity < 0.0f) TransferAcrossFace(Index, Index + SliceStride, Velocity, m_CellSize.z);
+					if (Velocity < 0.0f)
+					    TransferAcrossFace(Index, Index + SliceStride, Velocity, m_CellSize.z);
 				}
 			}
 		}
@@ -1247,8 +1328,13 @@ namespace Riemann
 			m_GridVelocity.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
 			&m_BackendResult))
 		{
-			if (m_Settings.AllowBackendFallback) m_GridVelocity.swap(NewVelocity);
-			else { m_Initialized = false; return; }
+		    if (m_Settings.AllowBackendFallback)
+			m_GridVelocity.swap(NewVelocity);
+		    else
+		    {
+			m_Initialized = false;
+			return;
+		    }
 		}
 	}
 
@@ -1371,17 +1457,20 @@ namespace Riemann
 					const bool LeftActive = DensityData[Index] > ActiveThreshold;
 					Vector3& Velocity = VelocityData[Index];
 					if (X + 1 == ResolutionX || (!LeftActive
-						&& DensityData[Index + 1] <= ActiveThreshold)) Velocity.x = 0.0f;
+						&& DensityData[Index + 1] <= ActiveThreshold))
+						Velocity.x = 0.0f;
 					if (Y + 1 == ResolutionY)
 					{
-						if (!m_Settings.OpenTopBoundary || !LeftActive) Velocity.y = 0.0f;
+					    if (!m_Settings.OpenTopBoundary || !LeftActive)
+						Velocity.y = 0.0f;
 					}
 					else if (!LeftActive && DensityData[Index + ResolutionX] <= ActiveThreshold)
 					{
 						Velocity.y = 0.0f;
 					}
 					if (Z + 1 == ResolutionZ || (!LeftActive
-						&& DensityData[Index + SliceStride] <= ActiveThreshold)) Velocity.z = 0.0f;
+						&& DensityData[Index + SliceStride] <= ActiveThreshold))
+						Velocity.z = 0.0f;
 				}
 			}
 		}
@@ -1440,11 +1529,13 @@ namespace Riemann
 				{
 					const int Index = GridIndex(X, Y, Z);
 					float& Density = m_GridDensity[(size_t)Index];
-					if (Density <= 0.0f) continue;
+					if (Density <= 0.0f)
+					    continue;
 					const float Height = Up.Dot(m_ContainerTransform.LocalToWorld(
 						GridCellCenter(X, Y, Z)));
 					const float Head = Height - LipHeight;
-					if (Head <= 0.0f) continue;
+					if (Head <= 0.0f)
+					    continue;
 					const float DrainSpeed = std::sqrt(2.0f * GravityMagnitude * Head);
 					const float DrainFraction = ClampFloat(
 						DrainSpeed * DeltaTime / DrainLength, 0.0f, 1.0f);
@@ -1495,8 +1586,9 @@ namespace Riemann
 					for (int DX = -1; DX <= 1; ++DX)
 					{
 						const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-						auto It = m_ParticleBuckets.Find(Key);
-						if (It == nullptr) continue;
+						const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+						if (It == nullptr)
+						    continue;
 						for (int NeighborIndex : It->Indices)
 						{
 							const FluidParticle& Neighbor = m_Particles[(size_t)NeighborIndex];
@@ -1536,27 +1628,27 @@ namespace Riemann
 					for (int DX = -1; DX <= 1; ++DX)
 					{
 						const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-						auto It = m_ParticleBuckets.Find(Key);
-						if (It == nullptr) continue;
+						const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
+						if (It == nullptr)
+						    continue;
 						for (int NeighborIndex : It->Indices)
 						{
-							if (NeighborIndex == (int)ParticleIndex) continue;
-							const FluidParticle& Neighbor = m_Particles[(size_t)NeighborIndex];
-							const Vector3 Difference = Particle.Position - Neighbor.Position;
-							const float DistanceSquared = Difference.SquareLength();
-							if (DistanceSquared >= H * H) continue;
-							const float Distance = std::sqrt(DistanceSquared);
-							if (!(Distance > 1.0e-6f && Distance < H)) continue;
-							const float KernelDistance = H - Distance;
-							const Vector3 Gradient = Difference * (SpikyGradient
-								* KernelDistance * KernelDistance / Distance);
-							const float PressureScale = Neighbor.Mass * (Particle.Pressure
-								/ (Particle.Density * Particle.Density) + Neighbor.Pressure
-								/ (Neighbor.Density * Neighbor.Density));
-							Acceleration -= Gradient * PressureScale;
-							const float Laplacian = ViscosityLaplacian * KernelDistance;
-							Acceleration += (Neighbor.Velocity - Particle.Velocity)
-								* (m_Settings.DynamicViscosity * Neighbor.Mass * Laplacian / Neighbor.Density);
+						    if (NeighborIndex == (int)ParticleIndex)
+							continue;
+						    const FluidParticle &Neighbor = m_Particles[(size_t)NeighborIndex];
+						    const Vector3 Difference = Particle.Position - Neighbor.Position;
+						    const float DistanceSquared = Difference.SquareLength();
+						    if (DistanceSquared >= H * H)
+							continue;
+						    const float Distance = std::sqrt(DistanceSquared);
+						    if (!(Distance > 1.0e-6f && Distance < H))
+							continue;
+						    const float KernelDistance = H - Distance;
+						    const Vector3 Gradient = Difference * (SpikyGradient * KernelDistance * KernelDistance / Distance);
+						    const float PressureScale = Neighbor.Mass * (Particle.Pressure / (Particle.Density * Particle.Density) + Neighbor.Pressure / (Neighbor.Density * Neighbor.Density));
+						    Acceleration -= Gradient * PressureScale;
+						    const float Laplacian = ViscosityLaplacian * KernelDistance;
+						    Acceleration += (Neighbor.Velocity - Particle.Velocity) * (m_Settings.DynamicViscosity * Neighbor.Mass * Laplacian / Neighbor.Density);
 						}
 					}
 				}
@@ -1574,37 +1666,43 @@ namespace Riemann
 		if (Particle.Position.x < Min.x)
 		{
 			Particle.Position.x = Min.x;
-			if (Particle.Velocity.x < 0.0f) Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
+			if (Particle.Velocity.x < 0.0f)
+			    Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
 			Particle.Velocity.y *= TangentialScale; Particle.Velocity.z *= TangentialScale;
 		}
 		else if (Particle.Position.x > Max.x)
 		{
 			Particle.Position.x = Max.x;
-			if (Particle.Velocity.x > 0.0f) Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
+			if (Particle.Velocity.x > 0.0f)
+			    Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
 			Particle.Velocity.y *= TangentialScale; Particle.Velocity.z *= TangentialScale;
 		}
 		if (Particle.Position.y < Min.y)
 		{
 			Particle.Position.y = Min.y;
-			if (Particle.Velocity.y < 0.0f) Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
+			if (Particle.Velocity.y < 0.0f)
+			    Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
 			Particle.Velocity.x *= TangentialScale; Particle.Velocity.z *= TangentialScale;
 		}
 		else if (!m_Settings.OpenTopBoundary && Particle.Position.y > Max.y)
 		{
 			Particle.Position.y = Max.y;
-			if (Particle.Velocity.y > 0.0f) Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
+			if (Particle.Velocity.y > 0.0f)
+			    Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
 			Particle.Velocity.x *= TangentialScale; Particle.Velocity.z *= TangentialScale;
 		}
 		if (Particle.Position.z < Min.z)
 		{
 			Particle.Position.z = Min.z;
-			if (Particle.Velocity.z < 0.0f) Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
+			if (Particle.Velocity.z < 0.0f)
+			    Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
 			Particle.Velocity.x *= TangentialScale; Particle.Velocity.y *= TangentialScale;
 		}
 		else if (Particle.Position.z > Max.z)
 		{
 			Particle.Position.z = Max.z;
-			if (Particle.Velocity.z > 0.0f) Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
+			if (Particle.Velocity.z > 0.0f)
+			    Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
 			Particle.Velocity.x *= TangentialScale; Particle.Velocity.y *= TangentialScale;
 		}
 	}
@@ -1632,7 +1730,11 @@ namespace Riemann
 			Integrated.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
 			&m_BackendResult))
 		{
-			if (!m_Settings.AllowBackendFallback) { m_Initialized = false; return; }
+		    if (!m_Settings.AllowBackendFallback)
+		    {
+			m_Initialized = false;
+			return;
+		    }
 			for (size_t Index = 0; Index < Integrated.size(); ++Index)
 				Integrated[Index] = Velocity[Index] + Delta[Index];
 		}

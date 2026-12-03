@@ -76,9 +76,36 @@ namespace Riemann
 		Ref(Ref<T>&& r) : m_ptr(r.m_ptr) { r.m_ptr = nullptr; }
 		~Ref() { DecRefcount(); }
 
-		inline Ref<T>&		operator = (T* p) { if (m_ptr != p) { DecRefcount(); m_ptr = p; AddRefcount(); } return *this; }
-		inline Ref<T>&		operator = (const Ref<T>& r) { if (m_ptr != r.m_ptr) { DecRefcount(); m_ptr = r.m_ptr; AddRefcount(); } return *this; }
-		inline Ref<T>&		operator = (Ref<T>&& r) { if (m_ptr != r.m_ptr) { DecRefcount(); m_ptr = r.m_ptr; r.m_ptr = nullptr; } return *this; }
+		inline Ref<T> &operator=(T *p)
+		{
+		    if (m_ptr != p)
+		    {
+			DecRefcount();
+			m_ptr = p;
+			AddRefcount();
+		    }
+		    return *this;
+		}
+		inline Ref<T> &operator=(const Ref<T> &r)
+		{
+		    if (m_ptr != r.m_ptr)
+		    {
+			DecRefcount();
+			m_ptr = r.m_ptr;
+			AddRefcount();
+		    }
+		    return *this;
+		}
+		inline Ref<T> &operator=(Ref<T> &&r)
+		{
+		    if (m_ptr != r.m_ptr)
+		    {
+			DecRefcount();
+			m_ptr = r.m_ptr;
+			r.m_ptr = nullptr;
+		    }
+		    return *this;
+		}
 
 		inline				operator T* () const { return m_ptr; }
 		inline T*			operator -> () const { return m_ptr; }
@@ -93,8 +120,16 @@ namespace Riemann
 	private:
 		template <class> friend class ConstRef;
 
-		inline void			AddRefcount() { if (m_ptr != nullptr) m_ptr->AddRefcount(); }
-		inline void			DecRefcount() { if (m_ptr != nullptr) m_ptr->DecRefcount(); }
+		inline void AddRefcount()
+		{
+		    if (m_ptr != nullptr)
+			m_ptr->AddRefcount();
+		}
+		inline void DecRefcount()
+		{
+		    if (m_ptr != nullptr)
+			m_ptr->DecRefcount();
+		}
 
 		T* m_ptr;
 	};
@@ -111,11 +146,56 @@ namespace Riemann
 		ConstRef(Ref<T>&& r) : m_ptr(r.m_ptr) { r.m_ptr = nullptr; }
 		~ConstRef() { DecRefcount(); }
 
-		inline ConstRef<T>&	operator = (const T* r) { if (m_ptr != r) { DecRefcount(); m_ptr = r; AddRefcount(); } return *this; }
-		inline ConstRef<T>& operator = (const ConstRef<T>& r) { if (m_ptr != r.m_ptr) { DecRefcount(); m_ptr = r.m_ptr; AddRefcount(); } return *this; }
-		inline ConstRef<T>& operator = (ConstRef<T>&& r) { if (m_ptr != r.m_ptr) { DecRefcount(); m_ptr = r.m_ptr; r.m_ptr = nullptr; } return *this; }
-		inline ConstRef<T>& operator = (const Ref<T>& r) { if (m_ptr != r.m_ptr) { DecRefcount(); m_ptr = r.m_ptr; AddRefcount(); } return *this; }
-		inline ConstRef<T>& operator = (Ref<T>&& r) { if (m_ptr != r.m_ptr) { DecRefcount(); m_ptr = r.m_ptr; r.m_ptr = nullptr; } return *this; }
+		inline ConstRef<T> &operator=(const T *r)
+		{
+		    if (m_ptr != r)
+		    {
+			DecRefcount();
+			m_ptr = r;
+			AddRefcount();
+		    }
+		    return *this;
+		}
+		inline ConstRef<T> &operator=(const ConstRef<T> &r)
+		{
+		    if (m_ptr != r.m_ptr)
+		    {
+			DecRefcount();
+			m_ptr = r.m_ptr;
+			AddRefcount();
+		    }
+		    return *this;
+		}
+		inline ConstRef<T> &operator=(ConstRef<T> &&r)
+		{
+		    if (m_ptr != r.m_ptr)
+		    {
+			DecRefcount();
+			m_ptr = r.m_ptr;
+			r.m_ptr = nullptr;
+		    }
+		    return *this;
+		}
+		inline ConstRef<T> &operator=(const Ref<T> &r)
+		{
+		    if (m_ptr != r.m_ptr)
+		    {
+			DecRefcount();
+			m_ptr = r.m_ptr;
+			AddRefcount();
+		    }
+		    return *this;
+		}
+		inline ConstRef<T> &operator=(Ref<T> &&r)
+		{
+		    if (m_ptr != r.m_ptr)
+		    {
+			DecRefcount();
+			m_ptr = r.m_ptr;
+			r.m_ptr = nullptr;
+		    }
+		    return *this;
+		}
 
 		inline				operator const T* () const { return m_ptr; }
 		inline const T*		operator -> () const { return m_ptr; }
@@ -130,8 +210,16 @@ namespace Riemann
 		inline bool			operator != (const Ref<T>& r) const { return m_ptr != r.m_ptr; }
 
 	private:
-		inline void			AddRefcount() { if (m_ptr != nullptr) const_cast<T*>(m_ptr)->AddRefcount(); }
-		inline void			DecRefcount() { if (m_ptr != nullptr) const_cast<T*>(m_ptr)->DecRefcount(); }
+	  inline void AddRefcount()
+	  {
+	      if (m_ptr != nullptr)
+		  const_cast<T *>(m_ptr)->AddRefcount();
+	  }
+	  inline void DecRefcount()
+	  {
+	      if (m_ptr != nullptr)
+		  const_cast<T *>(m_ptr)->DecRefcount();
+	  }
 
 		const T* m_ptr;
 	};

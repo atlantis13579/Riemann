@@ -17,7 +17,11 @@ namespace
 		P.linearDamping = P.angularDamping = 1.0f; P.sleepThreshold = 0;
 		Geometry* Shape = GeometryFactory::CreateSphere(Position, 0.5f); Shape->SetSimulationEnabled(Collision);
 		RigidBody* Result = World.CreateRigidBody(Shape, P);
-		if (Dynamic) { Result->InvMass = 1; Result->InvInertia = Matrix3(1, 1, 1); }
+		if (Dynamic)
+		{
+		    Result->InvMass = 1;
+		    Result->InvInertia = Matrix3(1, 1, 1);
+		}
 		return Result;
 	}
 	ScalarJointDrive Spring(float Target, float Limit = 1000.0f)
@@ -33,21 +37,23 @@ namespace
 		for (bool Acceleration : { false, true })
 		{
 			PhysicsWorld World{ PhysicsWorldParam() };
-			auto* A = Body(World, Vector3::Zero(), false);
-			auto* B = Body(World, Vector3::Zero(), true); B->InvMass = InverseMass;
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false);
+			Riemann::RigidBody* B = Body(World, Vector3::Zero(), true); B->InvMass = InverseMass;
 			SliderConstraint Joint(A, B, Vector3::Zero(), Vector3::UnitX(), -10, 10);
-			auto Drive = Spring(1); Drive.Settings.Acceleration = Acceleration;
+			Riemann::ScalarJointDrive Drive = Spring(1); Drive.Settings.Acceleration = Acceleration;
 			Joint.SetDrive(Drive); Joint.BeginStep(Dt, false);
 			Joint.SolveVelocity(Dt);
 			const float ResponseMass = Acceleration ? 1.0f : InverseMass;
 			const float Expected = Dt * Drive.Settings.Stiffness * ResponseMass
 				/ (1.0f + Dt * (Drive.Settings.Damping + Dt * Drive.Settings.Stiffness) * ResponseMass);
 			EXPECT_NEAR(B->V.x, Expected, 1e-5f);
-			for (int I = 0; I < 32; ++I) Joint.SolveVelocity(Dt);
+			for (int I = 0; I < 32; ++I)
+			    Joint.SolveVelocity(Dt);
 			EXPECT_NEAR(B->V.x, Expected, 1e-5f);
 			// A motor has one force budget per step, regardless of solver sweeps.
 			Drive.Settings.MaxForce = 6; Joint.SetDrive(Drive); Joint.BeginStep(Dt, false); B->V = Vector3::Zero();
-			for (int I = 0; I < 32; ++I) Joint.SolveVelocity(Dt);
+			for (int I = 0; I < 32; ++I)
+			    Joint.SolveVelocity(Dt);
 			EXPECT_NEAR(Joint.GetDriveImpulse(), Drive.Settings.MaxForce * Dt, 1e-6f);
 			EXPECT_NEAR(B->V.x, Drive.Settings.MaxForce * Dt * InverseMass, 1e-6f);
 			Drive.Settings.PositionEnabled = false; Drive.Settings.VelocityEnabled = true;
@@ -57,8 +63,16 @@ namespace
 			Joint.BeginStep(Dt, false, false); B->V = Vector3::Zero(); Joint.SolveVelocity(Dt);
 			EXPECT(B->V == Vector3::Zero());
 			// Invalid tuning is rejected before replacing a working drive.
-			const auto Good = Joint.GetDrive(); Drive.Settings.Damping = -1;
-			bool Rejected = false; try { Joint.SetDrive(Drive); } catch (const std::invalid_argument&) { Rejected = true; }
+			const Riemann::ScalarJointDrive Good = Joint.GetDrive(); Drive.Settings.Damping = -1;
+			bool Rejected = false;
+			try
+			{
+			    Joint.SetDrive(Drive);
+			}
+			catch (const std::invalid_argument &)
+			{
+			    Rejected = true;
+			}
 			EXPECT(Rejected && Joint.GetDrive().Settings.Damping == Good.Settings.Damping);
 			B->CastDynamic()->Sleep(); Joint.SetDrive(Good); EXPECT(!B->CastDynamic()->Sleeping);
 		}
@@ -70,18 +84,20 @@ namespace
 	void TestMomentumAndLimits()
 	{
 		PhysicsWorld World{ PhysicsWorldParam() };
-		auto* A = Body(World, Vector3::Zero(), true);
-		auto* B = Body(World, Vector3(2, 0, 0), true);
+		Riemann::RigidBody* A = Body(World, Vector3::Zero(), true);
+		Riemann::RigidBody* B = Body(World, Vector3(2, 0, 0), true);
 		A->InvInertia = Matrix3(1, 2, 3); B->InvInertia = Matrix3(3, 1, 2);
 		SliderConstraint Joint(A, B, Vector3(0, 1, 0), Vector3::UnitX(), -5, 5);
 		Joint.SetDrive(Spring(1)); Joint.BeginStep(Dt, false);
-		for (int I = 0; I < 32; ++I) Joint.SolveVelocity(Dt);
+		for (int I = 0; I < 32; ++I)
+		    Joint.SolveVelocity(Dt);
 		EXPECT((A->V + B->V).Length() < 1e-5f);
 		EXPECT((AngularMomentum(A) + AngularMomentum(B)).Length() < 1e-4f);
 		// An outward motor cannot override a hard travel limit.
 		B->X.x += 5; A->V = B->V = A->W = B->W = Vector3::Zero();
 		Joint.SetDrive(Spring(8)); Joint.BeginStep(Dt, false);
-		for (int I = 0; I < 32; ++I) Joint.SolveVelocity(Dt);
+		for (int I = 0; I < 32; ++I)
+		    Joint.SolveVelocity(Dt);
 		const Vector3 Relative = B->V - A->V - A->W.Cross(B->X - A->X);
 		EXPECT(Relative.x < 1e-4f);
 	}
@@ -91,20 +107,25 @@ namespace
 		for (int Variant = 0; Variant < 3; ++Variant)
 		{
 			PhysicsWorld World{ PhysicsWorldParam() };
-			auto* A = Body(World, Vector3::Zero(), false);
-			auto* B = Body(World, Vector3::Zero(), true);
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false);
+			Riemann::RigidBody* B = Body(World, Vector3::Zero(), true);
 			Quaternion Common = Quaternion::One();
-			if (Variant == 1) Common.FromRotationAxis(Vector3(2, -1, 3).Unit(), 0.7f);
+			if (Variant == 1)
+			    Common.FromRotationAxis(Vector3(2, -1, 3).Unit(), 0.7f);
 			A->Q = B->Q = Common; B->InvInertia = Matrix3(1, 2, 3);
 			SixDOFConstraintSettings Limits; Limits.AngularMin = Vector3(-PI); Limits.AngularMax = Vector3(PI);
 			SixDOFConstraint Joint(A, B, Vector3::Zero(), Limits);
 			SixDOFDriveSettings Drives; Drives.AngularMode = AngularDriveMode::Slerp; Drives.Slerp = Spring(0, 6).Settings;
 			Drives.OrientationTarget.FromRotationAxis(Vector3(1, 2, 3).Unit(), 0.7f);
-			if (Variant == 2) Drives.OrientationTarget = -Drives.OrientationTarget;
+			if (Variant == 2)
+			    Drives.OrientationTarget = -Drives.OrientationTarget;
 			Joint.SetDrives(Drives); Joint.BeginStep(Dt, false);
-			for (int I = 0; I < 32; ++I) Joint.SolveVelocity(Dt);
-			if (Variant == 0) Reference = B->W;
-			else EXPECT((B->W - Common * Reference).Length() < 1e-4f);
+			for (int I = 0; I < 32; ++I)
+			    Joint.SolveVelocity(Dt);
+			if (Variant == 0)
+			    Reference = B->W;
+			else
+			    EXPECT((B->W - Common * Reference).Length() < 1e-4f);
 			EXPECT_NEAR(AngularMomentum(B).Length(), Drives.Slerp.MaxForce * Dt, 1e-5f);
 			Drives.OrientationTarget = Quaternion(0, 0, 0, 0);
 			EXPECT(!Drives.IsValid());
@@ -112,30 +133,30 @@ namespace
 	}
 	void TestWorldRoutes()
 	{
-		for (auto Solver : Solvers)
+		for (Riemann::ResolutionPhaseSolver Solver : Solvers)
 		for (bool Unified : { false, true })
 		{
 			PhysicsWorldParam P; P.resolutionSolver = Solver; P.unifiedConstraints = Unified;
 			PhysicsWorld World(P);
-			auto* A = Body(World, Vector3::Zero(), false);
-			auto* B = Body(World, Vector3::Zero(), true);
-			auto* Slider = World.CreateSliderConstraint(A, B, Vector3::Zero(), Vector3::UnitX(), -2, 2);
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false);
+			Riemann::RigidBody* B = Body(World, Vector3::Zero(), true);
+			Riemann::SliderConstraint* Slider = World.CreateSliderConstraint(A, B, Vector3::Zero(), Vector3::UnitX(), -2, 2);
 			Slider->SetDrive(Spring(1));
-			auto* C = Body(World, Vector3(4, 0, 0), false);
-			auto* D = Body(World, Vector3(4, 0, 0), true);
-			auto* Hinge = World.CreateHingeConstraint(C, D, D->X, Vector3::UnitZ(), -1, 1);
+			Riemann::RigidBody* C = Body(World, Vector3(4, 0, 0), false);
+			Riemann::RigidBody* D = Body(World, Vector3(4, 0, 0), true);
+			Riemann::HingeConstraint* Hinge = World.CreateHingeConstraint(C, D, D->X, Vector3::UnitZ(), -1, 1);
 			Hinge->SetDrive(Spring(0.5f));
-			auto* E = Body(World, Vector3(8, 0, 0), false);
-			auto* F = Body(World, Vector3(8, 0, 0), true);
+			Riemann::RigidBody* E = Body(World, Vector3(8, 0, 0), false);
+			Riemann::RigidBody* F = Body(World, Vector3(8, 0, 0), true);
 			SixDOFConstraintSettings Limits; Limits.AngularMin = Vector3(-1); Limits.AngularMax = Vector3(1);
-			auto* Six = World.CreateSixDOFConstraint(E, F, F->X, Limits);
+			Riemann::SixDOFConstraint* Six = World.CreateSixDOFConstraint(E, F, F->X, Limits);
 			SixDOFDriveSettings Drives; Drives.AngularMode = AngularDriveMode::Slerp;
 			Drives.Slerp = Spring(0).Settings; Drives.OrientationTarget.FromRotationAxis(Vector3(1, 2, 3).Unit(), 0.7f);
 			Six->SetDrives(Drives);
-			auto* G = Body(World, Vector3(12, 0, 0), false);
-			auto* H = Body(World, G->X, true);
+			Riemann::RigidBody* G = Body(World, Vector3(12, 0, 0), false);
+			Riemann::RigidBody* H = Body(World, G->X, true);
 			Limits.LinearMin = Vector3(-2); Limits.LinearMax = Vector3(2);
-			auto* Axes = World.CreateSixDOFConstraint(G, H, H->X, Limits);
+			Riemann::SixDOFConstraint* Axes = World.CreateSixDOFConstraint(G, H, H->X, Limits);
 			SixDOFDriveSettings AxisDrives;
 			const Vector3 Target(0.6f, -0.3f, 0.2f), Angles(0.2f, -0.3f, 0.25f);
 			for (int Axis = 0; Axis < 3; ++Axis)
@@ -144,7 +165,8 @@ namespace
 				AxisDrives.Angular[Axis] = Spring(Angles[Axis]);
 			}
 			Axes->SetDrives(AxisDrives);
-			for (int Frame = 0; Frame < 240; ++Frame) World.Simulate(Dt);
+			for (int Frame = 0; Frame < 240; ++Frame)
+			    World.Simulate(Dt);
 			printf("Drive world solver=%d unified=%d slide=%g hinge=%g orientationDot=%g\n", (int)Solver, Unified, Slider->GetCurrentPosition(), Hinge->GetCurrentAngle(), F->Q.Dot(Drives.OrientationTarget));
 			EXPECT_NEAR(Slider->GetCurrentPosition(), 1, 0.002f);
 			EXPECT_NEAR(Hinge->GetCurrentAngle(), 0.5f, 0.002f);
@@ -154,27 +176,30 @@ namespace
 			EXPECT((Actual - Angles).Length() < 0.002f);
 			World.SetJointDrivesEnabled(false); EXPECT(!Slider->HasActiveDrive());
 			const Vector3 AtRest = B->X; B->V = Vector3::Zero(); Slider->SetDrive(Spring(-1));
-			for (int Frame = 0; Frame < 30; ++Frame) World.Simulate(Dt);
+			for (int Frame = 0; Frame < 30; ++Frame)
+			    World.Simulate(Dt);
 			EXPECT((B->X - AtRest).Length() < 0.002f);
 			World.SetJointDrivesEnabled(true);
-			for (int Frame = 0; Frame < 240; ++Frame) World.Simulate(Dt);
+			for (int Frame = 0; Frame < 240; ++Frame)
+			    World.Simulate(Dt);
 			EXPECT_NEAR(Slider->GetCurrentPosition(), -1, 0.002f);
 		}
 	}
 
 	void TestContactDriveCoupling()
 	{
-		for (auto Type : Solvers)
-		for (auto Backend : { SolverBackend::CPU, SolverBackend::SIMD, SolverBackend::ComputeShader, SolverBackend::CUDA })
+		for (Riemann::ResolutionPhaseSolver Type : Solvers)
+		for (Riemann::SolverBackend Backend : { SolverBackend::CPU, SolverBackend::SIMD, SolverBackend::ComputeShader, SolverBackend::CUDA })
 		{
 			const bool SI = Type == ResolutionPhaseSolver::SequentialImpulse;
 			const bool LCP = Type == ResolutionPhaseSolver::LCPGlobal;
-			if (!PhysicsWorld::IsSolverBackendAvailable(Type, Backend)) continue;
+			if (!PhysicsWorld::IsSolverBackendAvailable(Type, Backend))
+			    continue;
 			for (float Step : { Dt / 2, Dt * 2 })
 			{
 				PhysicsWorld World{ PhysicsWorldParam() };
-				auto* Floor = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), RigidBodyParam());
-				auto* B = Body(World, Vector3(0, 0.5f, 0), true, true)->CastDynamic();
+				Riemann::RigidBody* Floor = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), RigidBodyParam());
+				Riemann::RigidBodyDynamic* B = Body(World, Vector3(0, 0.5f, 0), true, true)->CastDynamic();
 				Floor->SetRestitution(0); B->SetRestitution(0);
 				SliderConstraint Joint(Floor, B, B->X, Vector3::UnitY(), -10, 10);
 				Joint.SetDrive(Spring(-1, 6)); Joint.BeginStep(Step, Type == ResolutionPhaseSolver::XPBD);
@@ -186,7 +211,8 @@ namespace
 				std::vector<ContactManifold*> Contacts{ &M };
 				std::unique_ptr<ConstraintSolver> Native;
 				std::unique_ptr<PBDSolver> Position;
-				if (SI) Native.reset(ConstraintSolver::CreateSequentialImpulseSolver());
+				if (SI)
+				    Native.reset(ConstraintSolver::CreateSequentialImpulseSolver());
 				else if (LCP)
 				{
 					LCPSolverSettings Settings; Settings.Backend = Backend; Settings.AllowBackendFallback = false;
@@ -197,26 +223,42 @@ namespace
 					XPBDSolverSettings Settings; Settings.Backend = Backend; Settings.AllowBackendFallback = false;
 					Position.reset(Type == ResolutionPhaseSolver::PBD ? new PBDSolver(Settings) : new XPBDSolver(Settings));
 				}
-				if (Native) Native->BeginFrame(1);
-				else { Position->BeginStep({ B }, Step); Position->AddContacts(Geometries, { &M }); }
-				auto Solve = [&]()
+				if (Native)
+				    Native->BeginFrame(1);
+				else
 				{
-					if (Native)
+				    Position->BeginStep({B}, Step);
+				    Position->AddContacts(Geometries, {&M});
+				}
+				struct SolveCallable
+				{
+					std::unique_ptr<ConstraintSolver>& Native;
+					std::vector<Geometry *>& Geometries;
+					std::vector<PositionConstraint *>& Joints;
+					std::vector<ContactManifold *>& Contacts;
+					float& Step;
+					std::unique_ptr<PBDSolver>& Position;
+
+					void operator()() const
 					{
-						Native->PreResolve(Geometries, Joints);
-						Native->ResolveConstraints(Geometries, Contacts, Joints, Step, 32);
-						Native->PostResolve(Geometries);
-					}
-					else
-					{
-						for (int Iteration = 0; Iteration < 32; ++Iteration)
+						if (Native)
 						{
-							Position->SolveJointVelocities(Joints, Step);
-							Position->SolveVelocities(Step);
+							Native->PreResolve(Geometries, Joints);
+							Native->ResolveConstraints(Geometries, Contacts, Joints, Step, 32);
+							Native->PostResolve(Geometries);
 						}
-						Position->EndStep(Step);
+						else
+						{
+							for (int Iteration = 0; Iteration < 32; ++Iteration)
+							{
+								Position->SolveJointVelocities(Joints, Step);
+								Position->SolveVelocities(Step);
+							}
+							Position->EndStep(Step);
+						}
 					}
 				};
+				SolveCallable Solve{Native, Geometries, Joints, Contacts, Step, Position};
 				Solve();
 				EXPECT_NEAR(Joint.GetDriveImpulse(), -6 * Step, 1e-5f);
 				EXPECT(B->V.Length() < 0.001f);
@@ -226,8 +268,13 @@ namespace
 				Solve(); EXPECT_NEAR(Joint.GetDriveImpulse(), -6 * Step, 1e-5f);
 				EXPECT(B->V.Length() < 0.001f);
 				B->V.y = 2; Joint.BeginStep(Step, Type == ResolutionPhaseSolver::XPBD);
-				if (Native) Native->BeginFrame(2);
-				else { Position->BeginStep({ B }, Step); Position->AddContacts(Geometries, { &M }); }
+				if (Native)
+				    Native->BeginFrame(2);
+				else
+				{
+				    Position->BeginStep({B}, Step);
+				    Position->AddContacts(Geometries, {&M});
+				}
 				Solve();
 				Result = Native ? &M : Position->GetContactManifolds()[0];
 				EXPECT_NEAR(B->V.y, 2 - 6 * Step, 1e-4f);
@@ -242,14 +289,14 @@ namespace
 	{
 		PhysicsWorldParam P; P.jointDrives = false;
 		PhysicsWorld World(P);
-		auto* A = Body(World, Vector3::Zero(), false);
-		auto* B = Body(World, Vector3::Zero(), true);
-		auto* Joint = World.CreateSliderConstraint(A, B, B->X, Vector3::UnitX(), -10, 10);
+		Riemann::RigidBody* A = Body(World, Vector3::Zero(), false);
+		Riemann::RigidBody* B = Body(World, Vector3::Zero(), true);
+		Riemann::SliderConstraint* Joint = World.CreateSliderConstraint(A, B, B->X, Vector3::UnitX(), -10, 10);
 		Joint->SetDrive(Spring(1)); EXPECT(!Joint->HasActiveDrive());
 		World.SetJointDrivesEnabled(true);
 		for (float Step : { Dt / 4, Dt * 4 })
 		{
-			auto Drive = Spring(1, 6); Drive.Settings.Stiffness = std::numeric_limits<float>::max();
+			Riemann::ScalarJointDrive Drive = Spring(1, 6); Drive.Settings.Stiffness = std::numeric_limits<float>::max();
 			Joint->SetDrive(Drive); Joint->BeginStep(Step, false); B->V = Vector3::Zero();
 			Joint->SolveVelocity(Step); EXPECT_NEAR(B->V.x, 6 * Step, 1e-5f);
 			Drive.Settings.MaxForce = 0; Joint->SetDrive(Drive); Joint->BeginStep(Step, false); B->V = Vector3::Zero();
@@ -270,7 +317,7 @@ namespace
 		EXPECT_NEAR(B->W.y, 6 * Dt, 1e-5f);
 		// Velocity-only SLERP follows a moving kinematic frame and preserves its motion.
 		RigidBodyKinematics Kinematic;
-		auto* Moving = &Kinematic;
+		Riemann::RigidBodyKinematics* Moving = &Kinematic;
 		Moving->W = Vector3(0, 2, 0); B->W = Vector3::Zero(); B->InvInertia = Matrix3(1, 1, 1);
 		SixDOFConstraint Motor(Moving, B, B->X, Limits);
 		Drives.Slerp = JointDriveSettings(); Drives.Slerp.VelocityEnabled = true; Drives.Slerp.Damping = 16;
@@ -281,11 +328,12 @@ namespace
 		// Driving a free coordinate must not rigidify the XPBD support in another direction.
 		PhysicsWorldParam Soft; Soft.resolutionSolver = ResolutionPhaseSolver::XPBD; Soft.gravityAcc = Vector3(0, -10, 0);
 		PhysicsWorld SoftWorld(Soft);
-		auto* Support = Body(SoftWorld, Vector3::Zero(), false);
-		auto* Load = Body(SoftWorld, Vector3::Zero(), true);
-		auto* SoftJoint = SoftWorld.CreateSliderConstraint(Support, Load, Load->X, Vector3::UnitX(), -2, 2);
+		Riemann::RigidBody* Support = Body(SoftWorld, Vector3::Zero(), false);
+		Riemann::RigidBody* Load = Body(SoftWorld, Vector3::Zero(), true);
+		Riemann::SliderConstraint* SoftJoint = SoftWorld.CreateSliderConstraint(Support, Load, Load->X, Vector3::UnitX(), -2, 2);
 		SoftJoint->SetCompliance(0.005f, 0); SoftJoint->SetDrive(Spring(1));
-		for (int Frame = 0; Frame < 240; ++Frame) SoftWorld.Simulate(Dt);
+		for (int Frame = 0; Frame < 240; ++Frame)
+		    SoftWorld.Simulate(Dt);
 		EXPECT_NEAR(Load->X.x, 1, 0.002f); EXPECT_NEAR(Load->X.y, -0.05f, 0.002f);
 	}
 
@@ -314,9 +362,13 @@ namespace
 	{
 		RigidBodyParam P; P.rigidType = Dynamic ? RigidType::Dynamic : RigidType::Static;
 		P.linearDamping = P.angularDamping = 1; P.sleepThreshold = 0;
-		auto* Shape = GeometryFactory::CreateSphere(X, 0.5f); Shape->SetSimulationEnabled(Collision);
-		auto* Result = World.CreateRigidBody(Shape, P);
-		if (Dynamic) { Result->InvMass = 1; Result->InvInertia = Matrix3(1, 1, 1); }
+		Riemann::Geometry* Shape = GeometryFactory::CreateSphere(X, 0.5f); Shape->SetSimulationEnabled(Collision);
+		Riemann::RigidBody* Result = World.CreateRigidBody(Shape, P);
+		if (Dynamic)
+		{
+		    Result->InvMass = 1;
+		    Result->InvInertia = Matrix3(1, 1, 1);
+		}
 		Result->SetRestitution(0);
 		return Result;
 	}
@@ -345,15 +397,17 @@ namespace
 		for (float Step : { Dt / 2, Dt * 2 })
 		{
 			PhysicsWorld World{ PhysicsWorldParam() };
-			auto* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::UnitY(), true);
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::UnitY(), true);
 			PositionConstraint* C = Joint(World, Type, A, B);
 			C->BeginStep(Step, false); B->V = Vector3(0, -2, 0);
-			for (int I = 0; I < Iterations; ++I) C->SolveVelocity(Step);
+			for (int I = 0; I < Iterations; ++I)
+			    C->SolveVelocity(Step);
 			EXPECT(!C->EndStep());
 			EXPECT((C->GetReaction().Force - Vector3(0, 2 / Step, 0)).Length() < 0.001f);
 			EXPECT(C->GetReaction().Torque.Length() < 0.001f);
 			C->BeginStep(Step, false); B->W = Vector3::UnitZ();
-			for (int I = 0; I < Iterations; ++I) C->SolveVelocity(Step);
+			for (int I = 0; I < Iterations; ++I)
+			    C->SolveVelocity(Step);
 			C->EndStep();
 			const float ExpectedTorque = Type == 1 || Type == 2 ? 0 : -1 / Step;
 			EXPECT_NEAR(C->GetReaction().Torque.z, ExpectedTorque, 0.001f);
@@ -361,7 +415,7 @@ namespace
 			EXPECT(C->GetReaction().Force == Vector3::Zero() && C->GetReaction().Torque == Vector3::Zero());
 		}
 		PhysicsWorld World{ PhysicsWorldParam() };
-		auto* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
+		Riemann::RigidBody* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
 		PointConstraint Offset(A, B, Vector3::UnitX());
 		Offset.SetBreakSettings(BreakAt(1000, 0)); Offset.BeginStep(Dt, false); B->V = Vector3(0, -2, 0);
 		Offset.SolveVelocity(Dt); EXPECT(!Offset.EndStep());
@@ -377,8 +431,16 @@ namespace
 		Fixed.SetEnabled(true); EXPECT(!Fixed.IsEnabled());
 		B->V = Vector3(0, 3, 0); Fixed.SolveVelocity(Dt); EXPECT(B->V == Vector3(0, 3, 0));
 		Fixed.Repair(); EXPECT(Fixed.IsEnabled());
-		const auto Good = Fixed.GetBreakSettings(); auto Bad = Good; Bad.Force = -1;
-		bool Rejected = false; try { Fixed.SetBreakSettings(Bad); } catch (const std::invalid_argument&) { Rejected = true; }
+		const Riemann::JointBreakSettings Good = Fixed.GetBreakSettings(); Riemann::JointBreakSettings Bad = Good; Bad.Force = -1;
+		bool Rejected = false;
+		try
+		{
+		    Fixed.SetBreakSettings(Bad);
+		}
+		catch (const std::invalid_argument &)
+		{
+		    Rejected = true;
+		}
 		EXPECT(Rejected && Fixed.GetBreakSettings().Force == Good.Force);
 		// Report the load on B even when B is an immovable support.
 		PointConstraint Reversed(B, A, Vector3::Zero()); B->V = Vector3(0, -2, 0); B->W = Vector3::Zero();
@@ -388,7 +450,8 @@ namespace
 		ScalarJointDrive Drive; Drive.Settings.PositionEnabled = true; Drive.Settings.Stiffness = 100;
 		Drive.Settings.Damping = 20; Drive.Settings.MaxForce = 6; Drive.TargetPosition = 1;
 		Motor.SetDrive(Drive); Motor.SetBreakSettings(BreakAt(1000, 5)); Motor.BeginStep(Dt, false);
-		for (int I = 0; I < 32; ++I) Motor.SolveVelocity(Dt);
+		for (int I = 0; I < 32; ++I)
+		    Motor.SolveVelocity(Dt);
 		EXPECT(Motor.EndStep()); EXPECT_NEAR(Motor.GetReaction().Torque.y, 6, 0.001f);
 		EXPECT(Motor.GetReaction().Force.Length() < 0.001f);
 	}
@@ -399,10 +462,11 @@ namespace
 		for (float Step : { Dt / 2, Dt * 2 })
 		{
 			PhysicsWorld World{ PhysicsWorldParam() };
-			auto* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
 			PointConstraint C(A, B, Vector3::Zero()); C.SetCompliance(0.01f, 0);
 			C.BeginStep(Step, XPBD, true, PhysicalProjection); B->X.y = -0.1f;
-			for (int I = 0; I < 32; ++I) C.SolvePosition(Step);
+			for (int I = 0; I < 32; ++I)
+			    C.SolvePosition(Step);
 			C.EndStep();
 			const float Expected = XPBD ? 0.1f / (Step * Step + 0.01f) : PhysicalProjection ? 0.1f / (Step * Step) : 0;
 			EXPECT_NEAR(C.GetReaction().Force.y, Expected, 0.002f);
@@ -414,8 +478,8 @@ namespace
 			PhysicsWorld World(P);
 			// Fields supply SI loads after the legacy queued-impulse conversion in PreIntegrate.
 			World.AddForceField(new TorqueField());
-			auto* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
-			auto* C = World.CreateFixedConstraint(A, B); C->SetCompliance(0.005f, 0.005f);
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
+			Riemann::FixedConstraint* C = World.CreateFixedConstraint(A, B); C->SetCompliance(0.005f, 0.005f);
 			// The corresponding scalar spring has a closed implicit-Euler recurrence.
 			// More substeps reduce numerical damping, so after the same six seconds
 			// the refined spring can still oscillate; static equilibrium is not the oracle.
@@ -439,39 +503,57 @@ namespace
 	}
 	void TestWorldBreaking()
 	{
-		for (auto Solver : Solvers)
-		for (auto Backend : { SolverBackend::CPU, SolverBackend::SIMD, SolverBackend::ComputeShader, SolverBackend::CUDA })
+		for (Riemann::ResolutionPhaseSolver Solver : Solvers)
+		for (Riemann::SolverBackend Backend : { SolverBackend::CPU, SolverBackend::SIMD, SolverBackend::ComputeShader, SolverBackend::CUDA })
 		{
-			if (!PhysicsWorld::IsSolverBackendAvailable(Solver, Backend)) continue;
-			int Events = 0; PhysicsJointBreakInfo Snapshot{};
-			PhysicsWorldParam P; P.resolutionSolver = Solver; P.solverBackend = Backend; P.allowBackendFallback = false;
-			P.jointBreaking = false;
-			P.onJointBreak = [&](const PhysicsJointBreakInfo& Info)
-			{
-				++Events; Snapshot = Info;
-				EXPECT(Info.Constraint->IsBroken() && Info.Constraint->GetId() == Info.ConstraintId);
-			};
-			PhysicsWorld World(P);
-			auto* Floor = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), RigidBodyParam());
-			auto* B = Body(World, Vector3(0, 0.5f, 0), true, true);
-			Floor->SetRestitution(0);
-			auto* C = World.CreateSliderConstraint(Floor, B, B->X, Vector3::UnitY(), -2, 2);
-			ScalarJointDrive Drive; Drive.Settings.PositionEnabled = true; Drive.Settings.Stiffness = 100;
-			Drive.Settings.Damping = 20; Drive.Settings.MaxForce = 6; Drive.TargetPosition = -1;
-			C->SetDrive(Drive); C->SetBreakSettings(BreakAt(5));
-			for (int Frame = 0; Frame < 3; ++Frame) World.Simulate(Dt);
-			EXPECT_NEAR(C->GetReaction().Force.y, -6, 0.01f);
-			EXPECT(!C->IsBroken() && Events == 0);
-			World.SetJointBreakingEnabled(true); World.Simulate(Dt);
-			EXPECT(Events == 1 && C->IsBroken()); EXPECT_NEAR(Snapshot.Reaction.Force.y, -6, 0.01f);
-			EXPECT(Snapshot.BodyA == Floor && Snapshot.BodyB == B && Snapshot.Tick == 4 && Snapshot.DeltaTime == Dt);
-			for (int Frame = 0; Frame < 3; ++Frame) World.Simulate(Dt);
-			EXPECT(Events == 1 && C->GetReaction().Force == Vector3::Zero());
-			World.SetJointBreakingEnabled(false); C->Repair(); World.Simulate(Dt);
-			EXPECT(!C->IsBroken() && Events == 1);
-			World.SetJointBreakingEnabled(true); World.Simulate(Dt);
-			EXPECT(C->IsBroken() && Events == 2);
-			printf("Joint break solver=%d backend=%d force=%g events=%d\n", (int)Solver, (int)Backend, Snapshot.Reaction.Force.y, Events);
+		    if (!PhysicsWorld::IsSolverBackendAvailable(Solver, Backend))
+			continue;
+		    int Events = 0;
+		    PhysicsJointBreakInfo Snapshot{};
+		    PhysicsWorldParam P;
+		    P.resolutionSolver = Solver;
+		    P.solverBackend = Backend;
+		    P.allowBackendFallback = false;
+		    P.jointBreaking = false;
+		    P.onJointBreak = [&](const PhysicsJointBreakInfo &Info)
+		    {
+			++Events;
+			Snapshot = Info;
+			EXPECT(Info.Constraint->IsBroken() && Info.Constraint->GetId() == Info.ConstraintId);
+		    };
+		    PhysicsWorld World(P);
+		    Riemann::RigidBody *Floor = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY()), RigidBodyParam());
+		    Riemann::RigidBody *B = Body(World, Vector3(0, 0.5f, 0), true, true);
+		    Floor->SetRestitution(0);
+		    Riemann::SliderConstraint *C = World.CreateSliderConstraint(Floor, B, B->X, Vector3::UnitY(), -2, 2);
+		    ScalarJointDrive Drive;
+		    Drive.Settings.PositionEnabled = true;
+		    Drive.Settings.Stiffness = 100;
+		    Drive.Settings.Damping = 20;
+		    Drive.Settings.MaxForce = 6;
+		    Drive.TargetPosition = -1;
+		    C->SetDrive(Drive);
+		    C->SetBreakSettings(BreakAt(5));
+		    for (int Frame = 0; Frame < 3; ++Frame)
+			World.Simulate(Dt);
+		    EXPECT_NEAR(C->GetReaction().Force.y, -6, 0.01f);
+		    EXPECT(!C->IsBroken() && Events == 0);
+		    World.SetJointBreakingEnabled(true);
+		    World.Simulate(Dt);
+		    EXPECT(Events == 1 && C->IsBroken());
+		    EXPECT_NEAR(Snapshot.Reaction.Force.y, -6, 0.01f);
+		    EXPECT(Snapshot.BodyA == Floor && Snapshot.BodyB == B && Snapshot.Tick == 4 && Snapshot.DeltaTime == Dt);
+		    for (int Frame = 0; Frame < 3; ++Frame)
+			World.Simulate(Dt);
+		    EXPECT(Events == 1 && C->GetReaction().Force == Vector3::Zero());
+		    World.SetJointBreakingEnabled(false);
+		    C->Repair();
+		    World.Simulate(Dt);
+		    EXPECT(!C->IsBroken() && Events == 1);
+		    World.SetJointBreakingEnabled(true);
+		    World.Simulate(Dt);
+		    EXPECT(C->IsBroken() && Events == 2);
+		    printf("Joint break solver=%d backend=%d force=%g events=%d\n", (int)Solver, (int)Backend, Snapshot.Reaction.Force.y, Events);
 		}
 	}
 	void TestEventLifetime()
@@ -491,10 +573,10 @@ namespace
 				Replacement = Active->CreateFixedConstraint(Info.BodyA, Info.BodyB);
 			};
 			PhysicsWorld World(P); Active = &World;
-			auto* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
+			Riemann::RigidBody* A = Body(World, Vector3::Zero(), false), * B = Body(World, Vector3::Zero(), true);
 			OtherBody = Body(World, Vector3(3, 0, 0), true);
-			auto* First = World.CreateFixedConstraint(A, B); First->SetBreakSettings(BreakAt(5));
-			auto* Second = World.CreateFixedConstraint(A, OtherBody); Second->SetBreakSettings(BreakAt(5));
+			Riemann::FixedConstraint* First = World.CreateFixedConstraint(A, B); First->SetBreakSettings(BreakAt(5));
+			Riemann::FixedConstraint* Second = World.CreateFixedConstraint(A, OtherBody); Second->SetBreakSettings(BreakAt(5));
 			const uint64_t SecondId = Second->GetId();
 			World.Simulate(Dt);
 			EXPECT(Events == 1 && World.GetConstraintCount() == 1);
@@ -504,7 +586,7 @@ namespace
 	}
 	void TestChainLoads()
 	{
-		for (auto Solver : Solvers)
+		for (Riemann::ResolutionPhaseSolver Solver : Solvers)
 		for (bool Unified : { false, true })
 		{
 			PhysicsWorldParam P; P.resolutionSolver = Solver; P.gravityAcc = Vector3(0, -10, 0);
@@ -512,17 +594,18 @@ namespace
 			P.constraintIterations = 32; P.jointBreaking = false;
 			int Events = 0; P.onJointBreak = [&](const PhysicsJointBreakInfo&) { ++Events; };
 			PhysicsWorld World(P);
-			auto* Support = Body(World, Vector3(0, 3, 0), false);
-			auto* Upper = Body(World, Vector3(0, 2, 0), true), * Lower = Body(World, Vector3(0, 1, 0), true);
-			auto* First = World.CreateFixedConstraint(Support, Upper);
-			auto* Second = World.CreateFixedConstraint(Upper, Lower);
+			Riemann::RigidBody* Support = Body(World, Vector3(0, 3, 0), false);
+			Riemann::RigidBody* Upper = Body(World, Vector3(0, 2, 0), true), * Lower = Body(World, Vector3(0, 1, 0), true);
+			Riemann::FixedConstraint* First = World.CreateFixedConstraint(Support, Upper);
+			Riemann::FixedConstraint* Second = World.CreateFixedConstraint(Upper, Lower);
 			First->SetBreakSettings(BreakAt(15)); Second->SetBreakSettings(BreakAt(12));
 			World.Simulate(Dt);
 			EXPECT_NEAR(First->GetReaction().Force.y, 20, 0.01f);
 			EXPECT_NEAR(Second->GetReaction().Force.y, 10, 0.01f);
 			World.SetJointBreakingEnabled(true); World.Simulate(Dt);
 			EXPECT(First->IsBroken() && !Second->IsBroken() && Events == 1);
-			for (int Frame = 0; Frame < 10; ++Frame) World.Simulate(Dt);
+			for (int Frame = 0; Frame < 10; ++Frame)
+			    World.Simulate(Dt);
 			EXPECT(Second->GetReaction().Force.Length() < 0.01f && Events == 1);
 			EXPECT(Upper->V.y < -1 && Lower->V.y < -1);
 		}

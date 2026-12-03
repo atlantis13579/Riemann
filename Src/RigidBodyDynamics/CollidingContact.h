@@ -8,6 +8,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class Geometry;
 	struct GeometryWorldState;
 
@@ -25,6 +26,20 @@ namespace Riemann
 		float WarmStartFactor;
 		float MinTimeStepRatio;
 		float MaxTimeStepRatio;
+	};
+
+	struct ContactSurface
+	{
+		// Negative coefficients select the solver's usual material combination.
+		float DynamicFriction = -1.0f;
+		float StaticFriction = -1.0f;
+		float Restitution = -1.0f;
+		// Desired world-space tangential velocity of B relative to A.
+		Vector3 TargetVelocity = Vector3::Zero();
+
+		float ResolveDynamicFriction(float Default) const { return DynamicFriction >= 0 ? DynamicFriction : Default; }
+		float ResolveStaticFriction(float Default) const { return StaticFriction >= 0 ? StaticFriction : Default; }
+		float ResolveRestitution(float Default) const { return Restitution >= 0 ? Restitution : Default; }
 	};
 
 	struct Contact
@@ -59,6 +74,7 @@ namespace Riemann
 		uint32_t FeatureB = UINT32_MAX;
 		uint64_t PersistentId = 0;
 		float CachedDt = 0.0f;
+		ContactSurface Surface;
 	};
 
 #define MAX_CONTACT_POINTS 4
@@ -89,6 +105,7 @@ namespace Riemann
 	class ContactManifoldManager
 	{
 	public:
+		void CaptureState(PhysicsStateRecorder& state);
 		explicit ContactManifoldManager(const ContactPersistenceSettings& Settings = ContactPersistenceSettings());
 		~ContactManifoldManager();
 		void BeginFrame(uint64_t Frame);

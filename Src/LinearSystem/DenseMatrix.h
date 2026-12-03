@@ -46,7 +46,8 @@ public:
 	explicit TDenseMatrix(const TDenseMatrix& m) : mRows(m.mRows), mCols(m.mCols), mData(mCols* mRows)
 	{
 		pData = mData.empty() ? nullptr : mData.data();
-		if (!mData.empty()) memcpy(pData, m.pData, sizeof(T) * mRows * mCols);
+		if (!mData.empty())
+		    memcpy(pData, m.pData, sizeof(T) * mRows * mCols);
 	}
 
 	TDenseMatrix(TDenseMatrix&& m) : mRows(m.mRows), mCols(m.mCols)
@@ -112,7 +113,8 @@ public:
 	
 	void		SetRowZero(int i)
 	{
-		if (mCols > 0) memset(pData + i * mCols, 0, sizeof(T)*mCols);
+	    if (mCols > 0)
+		memset(pData + i * mCols, 0, sizeof(T) * mCols);
 	}
 	
 	void		SetColZero(int i)
@@ -132,12 +134,14 @@ public:
 	{
 		if (!HoldsMemory())
 		{
-			if (mRows > 0 && mCols > 0) memcpy(pData, rhs.GetData(), mRows * mCols * sizeof(T));
+		    if (mRows > 0 && mCols > 0)
+			memcpy(pData, rhs.GetData(), mRows * mCols * sizeof(T));
 		}
 		else
 		{
 			SetSize(rhs.GetRows(), rhs.GetCols());
-			if (mRows > 0 && mCols > 0) memcpy(pData, rhs.GetData(), mRows * mCols * sizeof(T));
+			if (mRows > 0 && mCols > 0)
+			    memcpy(pData, rhs.GetData(), mRows * mCols * sizeof(T));
 		}
 	}
 
@@ -449,7 +453,8 @@ public:
 
 	void		LoadZero()
 	{
-		if (mRows > 0 && mCols > 0) memset(pData, 0, sizeof(T) * mRows * mCols);
+	    if (mRows > 0 && mCols > 0)
+		memset(pData, 0, sizeof(T) * mRows * mCols);
 	}
 
 	void		LoadIdentity()

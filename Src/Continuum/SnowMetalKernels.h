@@ -407,6 +407,16 @@ kernel void SnowPrepare(device uint *b0 [[buffer(0)]], device uint *b1 [[buffer(
     WriteUInt(b3, Id, Previous);
 }
 
+kernel void SnowOrderCells(device uint *b0 [[buffer(0)]], device uint *b1 [[buffer(1)]], device uint *b2 [[buffer(2)]],
+                     device uint *b3 [[buffer(3)]], device uint *b4 [[buffer(4)]], device uint *b5 [[buffer(5)]],
+                     device uint *b6 [[buffer(6)]], device uint *b7 [[buffer(7)]],
+                     constant uint4 *constants [[buffer(8)]], threadgroup float *shared0 [[threadgroup(0)]],
+                     uint3 tid [[thread_position_in_grid]], uint3 lid [[thread_position_in_threadgroup]],
+                     uint3 gid [[threadgroup_position_in_grid]])
+)SHADER"
+#include "SnowOrderKernel.h"
+R"SHADER(
+
 kernel void SnowGrid(device uint *b0 [[buffer(0)]], device uint *b1 [[buffer(1)]], device uint *b2 [[buffer(2)]],
                      device uint *b3 [[buffer(3)]], device uint *b4 [[buffer(4)]], device uint *b5 [[buffer(5)]],
                      device uint *b6 [[buffer(6)]], device uint *b7 [[buffer(7)]],

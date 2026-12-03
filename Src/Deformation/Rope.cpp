@@ -1,3 +1,4 @@
+#include "../RigidBodyDynamics/WorldState.h"
 #include "Rope.h"
 
 #include <algorithm>
@@ -43,7 +44,8 @@ namespace Riemann
 		Vector3 RotationVelocity(const Quaternion& start, const Quaternion& end, float dt)
 		{
 			Quaternion delta = (end * start.Conjugate()).Unit();
-			if (delta.w < 0.0f) delta = -delta;
+			if (delta.w < 0.0f)
+			    delta = -delta;
 			// Invert the normalized quaternion update used by rigid-body integration.
 			const float scale = 2.0f / (dt * std::max(0.05f, delta.w));
 			return Vector3(delta.x, delta.y, delta.z) * scale;
@@ -66,7 +68,8 @@ namespace Riemann
 			const Vector3 offset = a + edge * result.Fraction - pose.pos;
 			const float length = offset.Length();
 			result.Normal = length > 1.0e-7f ? offset / length : edge.Cross(Vector3::UnitY()).SafeUnit();
-			if (result.Normal.IsZero()) result.Normal = Vector3::UnitX();
+			if (result.Normal.IsZero())
+			    result.Normal = Vector3::UnitX();
 			result.Distance = length - radius;
 			result.Surface = pose.pos + result.Normal * radius;
 			return result;
@@ -80,12 +83,14 @@ namespace Riemann
 			int count = 2;
 			for (int axis = 0; axis < 3; ++axis)
 			{
-				if (std::abs(direction[axis]) <= 1.0e-12f) continue;
-				for (int side = -1; side <= 1; side += 2)
-				{
-					const float t = (extent[axis] * side - start[axis]) / direction[axis];
-					if (t > 0.0f && t < 1.0f) cuts[count++] = t;
-				}
+			    if (std::abs(direction[axis]) <= 1.0e-12f)
+				continue;
+			    for (int side = -1; side <= 1; side += 2)
+			    {
+				const float t = (extent[axis] * side - start[axis]) / direction[axis];
+				if (t > 0.0f && t < 1.0f)
+				    cuts[count++] = t;
+			    }
 			}
 			std::sort(cuts, cuts + count);
 			float bestDistance = FLT_MAX;
@@ -98,7 +103,8 @@ namespace Riemann
 				for (int axis = 0; axis < 3; ++axis)
 				{
 					const float coordinate = start[axis] + direction[axis] * midpoint;
-					if (coordinate >= -extent[axis] && coordinate <= extent[axis]) continue;
+					if (coordinate >= -extent[axis] && coordinate <= extent[axis])
+					    continue;
 					const float boundary = coordinate < 0.0f ? -extent[axis] : extent[axis];
 					numerator += direction[axis] * (start[axis] - boundary);
 					denominator += direction[axis] * direction[axis];
@@ -108,7 +114,8 @@ namespace Riemann
 					? Clamp(-numerator / denominator, cuts[interval], cuts[interval + 1]) : midpoint;
 				const Vector3 point = start + direction * fraction;
 				Vector3 offset = Vector3::Zero();
-				for (int axis = 0; axis < 3; ++axis) offset[axis] = point[axis] - Clamp(point[axis], -extent[axis], extent[axis]);
+				for (int axis = 0; axis < 3; ++axis)
+				    offset[axis] = point[axis] - Clamp(point[axis], -extent[axis], extent[axis]);
 				const float squared = offset.SquareLength();
 				if (squared < bestDistance)
 				{
@@ -120,7 +127,8 @@ namespace Riemann
 			result.Fraction = bestFraction;
 			const Vector3 point = start + direction * bestFraction;
 			Vector3 surface = point;
-			for (int axis = 0; axis < 3; ++axis) surface[axis] = Clamp(point[axis], -extent[axis], extent[axis]);
+			for (int axis = 0; axis < 3; ++axis)
+			    surface[axis] = Clamp(point[axis], -extent[axis], extent[axis]);
 			Vector3 normal = point - surface;
 			result.Distance = normal.Length();
 			if (result.Distance > 1.0e-7f)
@@ -131,7 +139,8 @@ namespace Riemann
 			{
 				int axis = 0;
 				for (int i = 1; i < 3; ++i)
-					if (extent[i] - std::abs(point[i]) < extent[axis] - std::abs(point[axis])) axis = i;
+				    if (extent[i] - std::abs(point[i]) < extent[axis] - std::abs(point[axis]))
+					axis = i;
 				normal = Vector3::Zero();
 				normal[axis] = point[axis] < 0.0f ? -1.0f : 1.0f;
 				result.Distance = -(extent[axis] - std::abs(point[axis]));
@@ -170,7 +179,8 @@ namespace Riemann
 		m_Settings.Damping = std::isfinite(m_Settings.Damping) ? Clamp(m_Settings.Damping, 0.0f, 1.0f) : 0.995f;
 		m_Settings.StretchCompliance = std::isfinite(m_Settings.StretchCompliance) ? std::max(0.0f, m_Settings.StretchCompliance) : 0.0f;
 		m_Settings.CollisionFriction = std::isfinite(m_Settings.CollisionFriction) ? Clamp(m_Settings.CollisionFriction, 0.0f, 1.0f) : 0.1f;
-		if (!Finite(m_Settings.Gravity)) m_Settings.Gravity = Vector3::Zero();
+		if (!Finite(m_Settings.Gravity))
+		    m_Settings.Gravity = Vector3::Zero();
 		const Vector3 safeStart = Finite(start) ? start : Vector3::Zero();
 		const Vector3 safeEnd = Finite(end) ? end : safeStart;
 		m_SegmentRestLength = m_Settings.RestLength > 0.0f
@@ -234,11 +244,12 @@ namespace Riemann
 
 	bool RopeSystem::AttachRigidBody(int index, RigidBody* body, const Vector3& worldAnchor)
 	{
-		if (body && body->ReducedRagdoll) return false;
-		if (index < 0 || index >= GetParticleCount() || body == nullptr || !Finite(worldAnchor))
-		{
-			return false;
-		}
+	    if (body && body->ReducedRagdoll)
+		return false;
+	    if (index < 0 || index >= GetParticleCount() || body == nullptr || !Finite(worldAnchor))
+	    {
+		return false;
+	    }
 		DetachRigidBody(index);
 		BodyAttachment attachment;
 		attachment.ParticleIndex = index;
@@ -271,40 +282,46 @@ namespace Riemann
 
 	bool RopeSystem::SetParticleVelocity(int index, const Vector3& velocity)
 	{
-		if (index < 0 || index >= GetParticleCount() || !Finite(velocity)) return false;
-		RopeParticle& particle = m_Particles[(size_t)index];
-		particle.PreviousPosition = particle.Position - velocity * m_PreviousDt;
-		return true;
+	    if (index < 0 || index >= GetParticleCount() || !Finite(velocity))
+		return false;
+	    RopeParticle &particle = m_Particles[(size_t)index];
+	    particle.PreviousPosition = particle.Position - velocity * m_PreviousDt;
+	    return true;
 	}
 
 	Vector3 RopeSystem::GetParticleVelocity(int index) const
 	{
-		if (index < 0 || index >= GetParticleCount()) return Vector3::Zero();
-		const RopeParticle& particle = m_Particles[(size_t)index];
-		return particle.Pinned ? Vector3::Zero() : (particle.Position - particle.PreviousPosition) / m_PreviousDt;
+	    if (index < 0 || index >= GetParticleCount())
+		return Vector3::Zero();
+	    const RopeParticle &particle = m_Particles[(size_t)index];
+	    return particle.Pinned ? Vector3::Zero() : (particle.Position - particle.PreviousPosition) / m_PreviousDt;
 	}
 
 	bool RopeSystem::AddSphereCollider(RigidBody* body, float radius, const Vector3& worldCenter)
 	{
-		if (!Finite(worldCenter) || !std::isfinite(radius) || radius <= 0.0f) return false;
-		if (body && (!Finite(body->X) || !Finite(body->Q))) return false;
-		Collider collider;
-		collider.Body = body;
-		collider.Source = nullptr;
-		collider.LocalTransform = Transform(body ? body->WorldToBodyLocal(worldCenter) : worldCenter);
-		collider.WorldTransform = collider.PreviousTransform = Transform(worldCenter);
-		collider.HalfExtent = Vector3::Zero();
-		collider.Radius = radius;
-		collider.Sphere = true;
-		m_Colliders.push_back(collider);
-		return true;
+	    if (!Finite(worldCenter) || !std::isfinite(radius) || radius <= 0.0f)
+		return false;
+	    if (body && (!Finite(body->X) || !Finite(body->Q)))
+		return false;
+	    Collider collider;
+	    collider.Body = body;
+	    collider.Source = nullptr;
+	    collider.LocalTransform = Transform(body ? body->WorldToBodyLocal(worldCenter) : worldCenter);
+	    collider.WorldTransform = collider.PreviousTransform = Transform(worldCenter);
+	    collider.HalfExtent = Vector3::Zero();
+	    collider.Radius = radius;
+	    collider.Sphere = true;
+	    m_Colliders.push_back(collider);
+	    return true;
 	}
 
 	bool RopeSystem::AddBoxCollider(RigidBody* body, const Vector3& halfExtent, const Transform& worldTransform)
 	{
 		if (!Finite(halfExtent) || halfExtent.x <= 0.0f || halfExtent.y <= 0.0f || halfExtent.z <= 0.0f
-			|| !Finite(worldTransform.pos) || !Finite(worldTransform.quat)) return false;
-		if (body && (!Finite(body->X) || !Finite(body->Q))) return false;
+			|| !Finite(worldTransform.pos) || !Finite(worldTransform.quat))
+			return false;
+		if (body && (!Finite(body->X) || !Finite(body->Q)))
+		    return false;
 		Collider collider;
 		collider.Body = body;
 		collider.Source = nullptr;
@@ -320,29 +337,35 @@ namespace Riemann
 
 	bool RopeSystem::AddCollider(Geometry* geometry)
 	{
-		if (!geometry) return false;
-		RigidBody* body = geometry->GetParent<RigidBody>();
-		const Transform pose = body ? body->GetGeometryTransform(geometry) : *geometry->GetTransform();
-		bool added = false;
-		if (const Sphere3* sphere = geometry->GetShapeObj<Sphere3>())
-			added = AddSphereCollider(body, sphere->Radius, pose.LocalToWorld(sphere->Center));
-		else if (const AxisAlignedBox3* box = geometry->GetShapeObj<AxisAlignedBox3>())
-			added = AddBoxCollider(body, box->GetExtent(), Transform(pose.LocalToWorld(box->GetCenter()), pose.quat));
-		if (added)
-		{
-			RemoveCollider(geometry);
-			m_Colliders.back().Source = geometry;
-		}
+	    if (!geometry)
+		return false;
+	    RigidBody *body = geometry->GetParent<RigidBody>();
+	    const Transform pose = body ? body->GetGeometryTransform(geometry) : *geometry->GetTransform();
+	    bool added = false;
+	    if (const Sphere3 *sphere = geometry->GetShapeObj<Sphere3>())
+		added = AddSphereCollider(body, sphere->Radius, pose.LocalToWorld(sphere->Center));
+	    else if (const AxisAlignedBox3 *box = geometry->GetShapeObj<AxisAlignedBox3>())
+		added = AddBoxCollider(body, box->GetExtent(), Transform(pose.LocalToWorld(box->GetCenter()), pose.quat));
+	    if (added)
+	    {
+		RemoveCollider(geometry);
+		m_Colliders.back().Source = geometry;
+	    }
 		return added;
 	}
 
 	bool RopeSystem::RemoveCollider(const Geometry* geometry)
 	{
-		if (!geometry) return false;
-		const size_t count = m_Colliders.size();
-		m_Colliders.erase(std::remove_if(m_Colliders.begin(), m_Colliders.end(),
-			[geometry](const Collider& collider) { return collider.Source == geometry; }), m_Colliders.end());
-		return count != m_Colliders.size();
+	    if (!geometry)
+		return false;
+	    const size_t count = m_Colliders.size();
+	    m_Colliders.erase(std::remove_if(m_Colliders.begin(), m_Colliders.end(),
+					     [geometry](const Collider &collider)
+					     {
+						 return collider.Source == geometry;
+					     }),
+			      m_Colliders.end());
+	    return count != m_Colliders.size();
 	}
 
 	bool RopeSystem::RemoveColliders(RigidBody* body)
@@ -360,26 +383,30 @@ namespace Riemann
 
 	void RopeSystem::Simulate(float dt)
 	{
-		if (!std::isfinite(dt) || dt <= 1.0e-8f) return;
-		m_BodyStartStates.clear();
-		for (const BodyAttachment& attachment : m_BodyAttachments)
+	    if (!std::isfinite(dt) || dt <= 1.0e-8f)
+		return;
+	    m_BodyStartStates.clear();
+	    for (const BodyAttachment &attachment : m_BodyAttachments)
+	    {
+		RigidBodyDynamic *body = attachment.Body ? attachment.Body->CastDynamic() : nullptr;
+		if (body && !body->Freezing && body->InvMass > 0.0f)
 		{
-			RigidBodyDynamic* body = attachment.Body ? attachment.Body->CastDynamic() : nullptr;
-			if (body && !body->Freezing && body->InvMass > 0.0f)
-			{
-				const auto found = std::find_if(m_BodyStartStates.begin(), m_BodyStartStates.end(),
-					[body](const BodyState& entry) { return entry.Body == body; });
-				if (found == m_BodyStartStates.end())
-				{
-					BodyState state;
-					state.Body = body;
-					state.Position = body->X;
-					state.Rotation = body->Q;
-					m_BodyStartStates.push_back(state);
-					body->X += body->V * dt;
-					body->Q = AdvanceRotation(body->Q, body->W, dt);
-				}
-			}
+		    const auto found = std::find_if(m_BodyStartStates.begin(), m_BodyStartStates.end(),
+						    [body](const BodyState &entry)
+						    {
+							return entry.Body == body;
+						    });
+		    if (found == m_BodyStartStates.end())
+		    {
+			BodyState state;
+			state.Body = body;
+			state.Position = body->X;
+			state.Rotation = body->Q;
+			m_BodyStartStates.push_back(state);
+			body->X += body->V * dt;
+			body->Q = AdvanceRotation(body->Q, body->W, dt);
+		    }
+		}
 		}
 		for (Collider& collider : m_Colliders)
 		{
@@ -420,10 +447,13 @@ namespace Riemann
 			body->W = angularVelocity;
 			body->X = state.Position;
 			body->Q = state.Rotation;
-			if (changed) body->Wakeup();
+			if (changed)
+			    body->Wakeup();
 		}
-		for (size_t i = 0; i < m_Particles.size(); ++i) m_CollisionStartPositions[i] = m_Particles[i].Position;
-		for (Collider& collider : m_Colliders) collider.PreviousTransform = collider.WorldTransform;
+		for (size_t i = 0; i < m_Particles.size(); ++i)
+		    m_CollisionStartPositions[i] = m_Particles[i].Position;
+		for (Collider &collider : m_Colliders)
+		    collider.PreviousTransform = collider.WorldTransform;
 		m_PreviousDt = dt;
 		UpdateRenderGeometries();
 	}
@@ -450,7 +480,8 @@ namespace Riemann
 			}
 			float& multiplier = m_StretchMultipliers[(size_t)i];
 			float increment = (-(distance - m_SegmentRestLength) - alpha * multiplier) / (weightSum + alpha);
-			if (m_Settings.TensionOnly) increment = std::min(0.0f, multiplier + increment) - multiplier;
+			if (m_Settings.TensionOnly)
+			    increment = std::min(0.0f, multiplier + increment) - multiplier;
 			multiplier += increment;
 			const Vector3 correction = delta * (increment / distance);
 			particleA.Position -= correction * weightA;
@@ -493,7 +524,8 @@ namespace Riemann
 			const Matrix3 cross = Matrix3::Skew(arm);
 			Matrix3 effectiveMass = Matrix3(weightSum, weightSum, weightSum) - cross * inverseInertia * cross;
 			Vector3 impulse;
-			if (!effectiveMass.Solve(error, impulse)) continue;
+			if (!effectiveMass.Solve(error, impulse))
+			    continue;
 			particle.Position -= impulse * particleWeight;
 			if (bodyWeight > 0.0f)
 			{
@@ -507,24 +539,26 @@ namespace Riemann
 	void RopeSystem::ApplyCollision(int indexA, int indexB, float fraction, const Vector3& normal,
 		float depth, const Vector3& colliderDisplacement)
 	{
-		if (depth <= 0.0f || !std::isfinite(depth) || !Finite(normal)) return;
-		RopeParticle& a = m_Particles[(size_t)indexA];
-		RopeParticle& b = m_Particles[(size_t)indexB];
-		const float gradientA = indexA == indexB ? 1.0f : 1.0f - fraction;
-		const float gradientB = indexA == indexB ? 0.0f : fraction;
-		const float weightA = ParticleWeight(a);
-		const float weightB = ParticleWeight(b);
-		const float denominator = weightA * gradientA * gradientA + weightB * gradientB * gradientB;
-		if (denominator <= 1.0e-10f) return;
-		const Vector3 correctionA = normal * (depth * weightA * gradientA / denominator);
-		const Vector3 correctionB = normal * (depth * weightB * gradientB / denominator);
-		a.Position += correctionA;
-		a.PreviousPosition += correctionA;
-		if (indexA != indexB)
-		{
-			b.Position += correctionB;
-			b.PreviousPosition += correctionB;
-		}
+	    if (depth <= 0.0f || !std::isfinite(depth) || !Finite(normal))
+		return;
+	    RopeParticle &a = m_Particles[(size_t)indexA];
+	    RopeParticle &b = m_Particles[(size_t)indexB];
+	    const float gradientA = indexA == indexB ? 1.0f : 1.0f - fraction;
+	    const float gradientB = indexA == indexB ? 0.0f : fraction;
+	    const float weightA = ParticleWeight(a);
+	    const float weightB = ParticleWeight(b);
+	    const float denominator = weightA * gradientA * gradientA + weightB * gradientB * gradientB;
+	    if (denominator <= 1.0e-10f)
+		return;
+	    const Vector3 correctionA = normal * (depth * weightA * gradientA / denominator);
+	    const Vector3 correctionB = normal * (depth * weightB * gradientB / denominator);
+	    a.Position += correctionA;
+	    a.PreviousPosition += correctionA;
+	    if (indexA != indexB)
+	    {
+		b.Position += correctionB;
+		b.PreviousPosition += correctionB;
+	    }
 
 		// Remove incoming relative motion without adding energy from depenetration.
 		const Vector3 displacement = (a.Position - a.PreviousPosition) * gradientA
@@ -536,23 +570,31 @@ namespace Riemann
 			? std::min(1.0f, m_Settings.CollisionFriction * (depth + std::max(0.0f, -normalMotion)) / tangentLength) : 0.0f;
 		const Vector3 removed = normal * std::min(0.0f, normalMotion) + tangent * friction;
 		a.PreviousPosition += removed * (weightA * gradientA / denominator);
-		if (indexA != indexB) b.PreviousPosition += removed * (weightB * gradientB / denominator);
+		if (indexA != indexB)
+		    b.PreviousPosition += removed * (weightB * gradientB / denominator);
 	}
 
 	void RopeSystem::SolveSegmentCollision(int indexA, int indexB, const Collider& collider)
 	{
 		RopeParticle& a = m_Particles[(size_t)indexA];
 		RopeParticle& b = m_Particles[(size_t)indexB];
-		if (ParticleWeight(a) + ParticleWeight(b) <= 0.0f) return;
+		if (ParticleWeight(a) + ParticleWeight(b) <= 0.0f)
+		    return;
 		const Vector3 startA = m_CollisionStartPositions[(size_t)indexA];
 		const Vector3 startB = m_CollisionStartPositions[(size_t)indexB];
 		const Vector3 motionA = a.Position - startA;
 		const Vector3 motionB = b.Position - startB;
-		auto ContactAt = [&collider](const Vector3& pointA, const Vector3& pointB, const Transform& pose)
+		struct ContactAtCallable
 		{
-			return collider.Sphere ? SphereContact(pointA, pointB, pose, collider.Radius)
-				: BoxContact(pointA, pointB, pose, collider.HalfExtent);
+			const Collider& collider;
+
+			SegmentContact operator()(const Vector3& pointA, const Vector3& pointB, const Transform& pose) const
+			{
+				return collider.Sphere ? SphereContact(pointA, pointB, pose, collider.Radius)
+					: BoxContact(pointA, pointB, pose, collider.HalfExtent);
+			}
 		};
+		ContactAtCallable ContactAt{collider};
 		const float radius = m_Settings.ParticleRadius;
 		if (m_Settings.ContinuousCollision)
 		{
@@ -582,7 +624,8 @@ namespace Riemann
 					// The closest segment point moves no faster than its fastest endpoint.
 					// Adding collider translation and angular sweep keeps this conservative.
 					const float advance = (contact.Distance - radius) / speedBound;
-					if (advance <= 0.0f || time + advance > 1.0f) break;
+					if (advance <= 0.0f || time + advance > 1.0f)
+					    break;
 					time += advance;
 					pose = Transform(collider.PreviousTransform.pos
 						+ (collider.WorldTransform.pos - collider.PreviousTransform.pos) * time,
@@ -601,10 +644,20 @@ namespace Riemann
 	{
 		for (const Collider& collider : m_Colliders)
 		{
-			if (!Finite(collider.WorldTransform.pos) || !Finite(collider.WorldTransform.quat)) continue;
-			for (int i = 0; i < GetParticleCount(); ++i) SolveSegmentCollision(i, i, collider);
-			for (int i = 0; i < GetSegmentCount(); ++i) SolveSegmentCollision(i, i + 1, collider);
+		    if (!Finite(collider.WorldTransform.pos) || !Finite(collider.WorldTransform.quat))
+			continue;
+		    for (int i = 0; i < GetParticleCount(); ++i)
+			SolveSegmentCollision(i, i, collider);
+		    for (int i = 0; i < GetSegmentCount(); ++i)
+			SolveSegmentCollision(i, i + 1, collider);
 		}
+	}
+
+	void RopeSystem::CaptureState(PhysicsStateRecorder& state)
+	{
+		state.Save(m_Settings, m_SegmentRestLength, m_PreviousDt, m_Particles, m_StretchMultipliers,
+			m_BodyAttachments, m_BodyStartStates, m_Colliders, m_CollisionStartPositions);
+		state.AfterRestore([this]() { UpdateRenderGeometries(); });
 	}
 
 	void RopeSystem::UpdateRenderGeometries()

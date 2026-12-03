@@ -59,19 +59,21 @@ namespace Riemann
 		template<class Math>
 		RIEMANN_PBD_HD Vector InverseInertia(const PBDBackendBody& Body, const Vector& Value)
 		{
-			if (!Body.Flags.x) return Make(0, 0, 0);
-			const Vector InverseQ = Make(-Body.Rotation.x, -Body.Rotation.y, -Body.Rotation.z, Body.Rotation.w);
-			const Vector Local = RotateVector<Math>(InverseQ, Value);
-			const Vector Result = Make(Math::Dot(Body.InverseInertia0, Local),
-				Math::Dot(Body.InverseInertia1, Local), Math::Dot(Body.InverseInertia2, Local));
-			return RotateVector<Math>(Body.Rotation, Result);
+		    if (!Body.Flags.x)
+			return Make(0, 0, 0);
+		    const Vector InverseQ = Make(-Body.Rotation.x, -Body.Rotation.y, -Body.Rotation.z, Body.Rotation.w);
+		    const Vector Local = RotateVector<Math>(InverseQ, Value);
+		    const Vector Result = Make(Math::Dot(Body.InverseInertia0, Local),
+					       Math::Dot(Body.InverseInertia1, Local), Math::Dot(Body.InverseInertia2, Local));
+		    return RotateVector<Math>(Body.Rotation, Result);
 		}
 
 		template<class Math>
 		RIEMANN_PBD_HD void RotateBody(PBDBackendBody& Body, const Vector& Angular)
 		{
 			const float Angle = sqrtf(Math::Dot(Angular, Angular));
-			if (Angle <= 1.0e-8f) return;
+			if (Angle <= 1.0e-8f)
+			    return;
 			Vector Axis = Make(Angular.x / Angle, Angular.y / Angle, Angular.z / Angle);
 			const float AxisLength = sqrtf(Math::Dot(Axis, Axis));
 			Axis = Make(Axis.x / AxisLength, Axis.y / AxisLength, Axis.z / AxisLength);
@@ -87,20 +89,22 @@ namespace Riemann
 		template<class Math>
 		RIEMANN_PBD_HD void ApplyPosition(PBDBackendBody& Body, const Vector& Impulse, const Vector& Offset)
 		{
-			if (!Body.Flags.x || Math::Dot(Impulse, Impulse) <= 1.0e-20f) return;
-			const Vector Angular = InverseInertia<Math>(Body, Math::Cross(Offset, Impulse));
-			StoreXYZ(Body.Position, Math::Add(Body.Position, Math::Mul(Impulse, Body.Position.w)));
-			RotateBody<Math>(Body, Angular);
-			Body.Flags.z = 1;
+		    if (!Body.Flags.x || Math::Dot(Impulse, Impulse) <= 1.0e-20f)
+			return;
+		    const Vector Angular = InverseInertia<Math>(Body, Math::Cross(Offset, Impulse));
+		    StoreXYZ(Body.Position, Math::Add(Body.Position, Math::Mul(Impulse, Body.Position.w)));
+		    RotateBody<Math>(Body, Angular);
+		    Body.Flags.z = 1;
 		}
 
 		template<class Math>
 		RIEMANN_PBD_HD void ApplyVelocity(PBDBackendBody& Body, const Vector& Impulse, const Vector& Offset)
 		{
-			if (!Body.Flags.x || Math::Dot(Impulse, Impulse) <= 1.0e-20f) return;
-			StoreXYZ(Body.LinearVelocity, Math::Add(Body.LinearVelocity, Math::Mul(Impulse, Body.Position.w)));
-			StoreXYZ(Body.AngularVelocity, Math::Add(Body.AngularVelocity, InverseInertia<Math>(Body, Math::Cross(Offset, Impulse))));
-			Body.Flags.z = 1;
+		    if (!Body.Flags.x || Math::Dot(Impulse, Impulse) <= 1.0e-20f)
+			return;
+		    StoreXYZ(Body.LinearVelocity, Math::Add(Body.LinearVelocity, Math::Mul(Impulse, Body.Position.w)));
+		    StoreXYZ(Body.AngularVelocity, Math::Add(Body.AngularVelocity, InverseInertia<Math>(Body, Math::Cross(Offset, Impulse))));
+		    Body.Flags.z = 1;
 		}
 
 		template<class Math>
@@ -134,7 +138,8 @@ namespace Riemann
 				return;
 			}
 			const float EffectiveMass = Weight<Math>(A, B, RA, RB, Contact.Normal);
-			if (!Finite(EffectiveMass) || EffectiveMass <= 1.0e-9f) return;
+			if (!Finite(EffectiveMass) || EffectiveMass <= 1.0e-9f)
+			    return;
 			if (Stage == PBDBackendStage::Position)
 			{
 				const Vector PA = Math::Add(A.Position, RA), PB = Math::Add(B.Position, RB);
@@ -142,14 +147,17 @@ namespace Riemann
 				const float Error = Math::Dot(Math::Sub(PB, PA), Contact.Normal) - Contact.Material.w + Slop;
 				float Delta = ProjectNonnegative(Error, EffectiveMass, Contact.Lambda.x,
 					Parameters.Alpha);
-				if (!Finite(Delta)) return;
+				if (!Finite(Delta))
+				    return;
 				const float Translation = Max(A.Position.w, B.Position.w) * fabsf(Delta);
 				const Vector AngularA = InverseInertia<Math>(A, Math::Cross(RA, Contact.Normal));
 				const Vector AngularB = InverseInertia<Math>(B, Math::Cross(RB, Contact.Normal));
 				const float Rotation = Max(sqrtf(Math::Dot(AngularA, AngularA)), sqrtf(Math::Dot(AngularB, AngularB))) * fabsf(Delta);
 				float Scale = 1.0f;
-				if (Translation > Parameters.MaxPositionCorrection) Scale = Min(Scale, Parameters.MaxPositionCorrection / Translation);
-				if (Rotation > Parameters.MaxAngularCorrection) Scale = Min(Scale, Parameters.MaxAngularCorrection / Rotation);
+				if (Translation > Parameters.MaxPositionCorrection)
+				    Scale = Min(Scale, Parameters.MaxPositionCorrection / Translation);
+				if (Rotation > Parameters.MaxAngularCorrection)
+				    Scale = Min(Scale, Parameters.MaxAngularCorrection / Rotation);
 				Delta *= Scale;
 				Contact.Lambda.x += Delta;
 				ApplyPosition<Math>(A, Math::Mul(Contact.Normal, -Delta), RA);
@@ -168,7 +176,8 @@ namespace Riemann
 			Contact.Lambda.y += Delta;
 			ApplyVelocity<Math>(A, Math::Mul(Contact.Normal, -Delta), RA);
 			ApplyVelocity<Math>(B, Math::Mul(Contact.Normal, Delta), RB);
-			if (Contact.Bodies.w) return; // The shared patch block owns tangential impulses.
+			if (Contact.Bodies.w)
+			    return; // The shared patch block owns tangential impulses.
 
 			const Vector Relative = Math::Sub(PointVelocity<Math>(B, RB), PointVelocity<Math>(A, RA));
 			const float KT = Weight<Math>(A, B, RA, RB, Contact.Tangent);
@@ -176,8 +185,10 @@ namespace Riemann
 			const float KTB = Math::Dot(Math::Cross(RA, Contact.Tangent), InverseInertia<Math>(A, Math::Cross(RA, Contact.Binormal)))
 				+ Math::Dot(Math::Cross(RB, Contact.Tangent), InverseInertia<Math>(B, Math::Cross(RB, Contact.Binormal)));
 			const float Determinant = KT * KB - KTB * KTB;
-			if (!Finite(Determinant) || Determinant <= 1.0e-12f) return;
-			const float VT = Math::Dot(Relative, Contact.Tangent), VB = Math::Dot(Relative, Contact.Binormal);
+			if (!Finite(Determinant) || Determinant <= 1.0e-12f)
+			    return;
+			const float VT = Math::Dot(Relative, Contact.Tangent) - Contact.Tangent.w;
+			const float VB = Math::Dot(Relative, Contact.Binormal) - Contact.Binormal.w;
 			float Tangent = Contact.Lambda.z - (KB * VT - KTB * VB) / Determinant;
 			float Binormal = Contact.Lambda.w - (KT * VB - KTB * VT) / Determinant;
 			const float Magnitude = sqrtf(Tangent * Tangent + Binormal * Binormal);

@@ -30,6 +30,7 @@ struct Vertex1
 
 	Vector3 Pos;
 	Vector3 Normal;
+	float Moisture = 0;
 };
 
 namespace Riemann

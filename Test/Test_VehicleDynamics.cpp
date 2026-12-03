@@ -27,38 +27,46 @@ namespace
 	{
 		RigidBodyParam P; P.rigidType = Dynamic ? RigidType::Dynamic : RigidType::Static;
 		P.linearDamping = P.angularDamping = 1; P.sleepThreshold = 0;
-		auto* B = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0, -0.5f, 0), Vector3(100, 0.5f, 100)), P);
+		Riemann::RigidBody* B = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0, -0.5f, 0), Vector3(100, 0.5f, 100)), P);
 		B->SetFriction(1, 1); B->SetRestitution(0);
-		if (Dynamic) { B->InvMass = 1 / (Mass * 2); B->InvInertia = Matrix3(0, 0, 0); }
+		if (Dynamic)
+		{
+		    B->InvMass = 1 / (Mass * 2);
+		    B->InvInertia = Matrix3(0, 0, 0);
+		}
 		return B;
 	}
 	RigidBodyDynamic* Chassis(PhysicsWorld& World, const Vector3& Position = Vector3(0, 0.55f, 0))
 	{
 		RigidBodyParam P; P.rigidType = RigidType::Dynamic; P.linearDamping = P.angularDamping = 1;
 		P.sleepThreshold = 0; P.maxContactImpulse = std::numeric_limits<float>::max();
-		auto* B = World.CreateRigidBody(GeometryFactory::CreateOBB(Position, Vector3(0.8f, 0.2f, 1.8f)), P)->CastDynamic();
+		Riemann::RigidBodyDynamic* B = World.CreateRigidBody(GeometryFactory::CreateOBB(Position, Vector3(0.8f, 0.2f, 1.8f)), P)->CastDynamic();
 		B->InvMass = 1 / Mass;
 		B->InvInertia = Matrix3(1 / 1500.0f, 1 / 1800.0f, 1 / 600.0f);
 		B->SetRestitution(0); return B;
 	}
 	VehicleDynamicsSettings Settings()
 	{
-		auto S = VehicleDynamicsSettings::Roadster();
+		Riemann::VehicleDynamicsSettings S = VehicleDynamicsSettings::Roadster();
 		S.IdleGovernor = 0;
 		S.SolverIterations = 32;
 		return S;
 	}
-	void Step(PhysicsWorld& World, int Count, float StepDt = Dt) { for (int I = 0; I < Count; ++I) World.Simulate(StepDt); }
+	void Step(PhysicsWorld &World, int Count, float StepDt = Dt)
+	{
+	    for (int I = 0; I < Count; ++I)
+		World.Simulate(StepDt);
+	}
 	VehicleControls Park() { VehicleControls C; C.Gear = 0; C.Brake = 1; return C; }
 	void CheckFinite(VehicleDynamics* V)
 	{
-		const auto* B = V->GetChassis();
+		const Riemann::RigidBodyDynamic* B = V->GetChassis();
 		EXPECT(std::isfinite(B->X.Length()) && std::isfinite(B->V.Length()) && std::isfinite(B->W.Length()));
 		EXPECT_NEAR(B->Q.SquareLength(), 1, 0.001f);
 		EXPECT(std::isfinite(V->GetEngineSpeed()));
 		for (size_t I = 0; I < V->GetWheels().size(); ++I)
 		{
-			const auto& W = V->GetWheels()[I]; const auto& S = V->GetSettings().Wheels[I];
+			const Riemann::VehicleWheelState& W = V->GetWheels()[I]; const Riemann::VehicleWheelSettings& S = V->GetSettings().Wheels[I];
 			EXPECT(std::isfinite(W.AngularSpeed) && std::isfinite(W.LongitudinalSlip) && std::isfinite(W.LateralSlip));
 			EXPECT(W.SuspensionForce >= 0 && W.SuspensionForce <= S.MaximumSuspensionForce + 1);
 			EXPECT(W.SuspensionLength >= 0 && W.SuspensionLength <= S.Travel);
@@ -67,15 +75,19 @@ namespace
 	}
 	void SuspensionAndDriving()
 	{
-		for (auto Solver : { ResolutionPhaseSolver::SequentialImpulse, ResolutionPhaseSolver::LCPGlobal, ResolutionPhaseSolver::PBD, ResolutionPhaseSolver::XPBD })
+		for (Riemann::ResolutionPhaseSolver Solver : { ResolutionPhaseSolver::SequentialImpulse, ResolutionPhaseSolver::LCPGlobal, ResolutionPhaseSolver::PBD, ResolutionPhaseSolver::XPBD })
 		for (int Substeps : { 1, 4 })
 		{
 			PhysicsWorld World(Parameters(Solver, Substeps)); Road(World);
-			auto* B = Chassis(World); auto* V = World.CreateVehicle(B, Settings()); V->SetControls(Park());
+			Riemann::RigidBodyDynamic* B = Chassis(World); Riemann::VehicleDynamics* V = World.CreateVehicle(B, Settings()); V->SetControls(Park());
 			Step(World, 360); CheckFinite(V);
 			float Load = 0;
-			for (const auto& W : V->GetWheels()) { EXPECT(W.Grounded); Load += W.SuspensionForce; }
-			const auto& S = V->GetSettings().Wheels[0];
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			{
+			    EXPECT(W.Grounded);
+			    Load += W.SuspensionForce;
+			}
+			const Riemann::VehicleWheelSettings& S = V->GetSettings().Wheels[0];
 			const float Equilibrium = S.Radius + S.RestLength - Mass * Gravity / (4 * S.SpringStiffness);
 			printf("Vehicle solver=%d substeps=%d ride=%.5f load=%.3f\n", (int)Solver, Substeps, B->X.y, Load);
 			EXPECT_NEAR(B->X.y, Equilibrium, 0.008f); EXPECT_NEAR(Load, Mass * Gravity, 100);
@@ -92,16 +104,24 @@ namespace
 	{
 		for (float Mu : { 0.0f, 1.0f })
 		{
-			PhysicsWorld World(Parameters()); auto* Ground = Road(World); Ground->SetFriction(Mu, Mu);
-			auto* B = Chassis(World); auto* V = World.CreateVehicle(B, Settings()); V->SetControls(Park()); Step(World, 240);
+			PhysicsWorld World(Parameters()); Riemann::RigidBody* Ground = Road(World); Ground->SetFriction(Mu, Mu);
+			Riemann::RigidBodyDynamic* B = Chassis(World); Riemann::VehicleDynamics* V = World.CreateVehicle(B, Settings()); V->SetControls(Park()); Step(World, 240);
 			VehicleControls C; C.Throttle = 0.7f; C.Steering = 0.5f; V->SetControls(C); Step(World, 240);
 			printf("Vehicle friction=%.2f speed=%.4f yaw=%.4f x=%.4f\n", Mu, B->V.Length(), B->W.y, B->X.x);
 			EXPECT(V->GetWheels()[1].SteeringAngle > V->GetWheels()[0].SteeringAngle);
-			if (Mu == 0) { EXPECT(B->V.Length() < 0.05f); EXPECT(B->X.Length() < 1); }
-			else { EXPECT(B->X.x > 0.5f); EXPECT(B->W.y > 0.05f); }
+			if (Mu == 0)
+			{
+			    EXPECT(B->V.Length() < 0.05f);
+			    EXPECT(B->X.Length() < 1);
+			}
+			else
+			{
+			    EXPECT(B->X.x > 0.5f);
+			    EXPECT(B->W.y > 0.05f);
+			}
 			for (size_t I = 0; I < 4; ++I)
 			{
-				const auto& W = V->GetWheels()[I];
+				const Riemann::VehicleWheelState& W = V->GetWheels()[I];
 				EXPECT(std::hypot(W.LongitudinalForce, W.LateralForce) <= Mu * W.SuspensionForce + 1);
 			}
 			CheckFinite(V);
@@ -113,11 +133,11 @@ namespace
 		for (int Mode = 0; Mode < 3; ++Mode)
 		{
 			PhysicsWorldParam P = Parameters(); P.gravityAcc = Vector3::Zero(); PhysicsWorld World(P);
-			auto S = Settings(); S.Differential = (VehicleDifferential)Mode;
+			Riemann::VehicleDynamicsSettings S = Settings(); S.Differential = (VehicleDifferential)Mode;
 			S.DifferentialStrength = 100; S.MaximumDifferentialTorque = 1500;
 			// Unequal rotor inertias expose torque splitting without road/contact noise.
 			S.Wheels[2].Inertia *= 4;
-			auto* V = World.CreateVehicle(Chassis(World, Vector3(0, 20, 0)), S);
+			Riemann::VehicleDynamics* V = World.CreateVehicle(Chassis(World, Vector3(0, 20, 0)), S);
 			VehicleControls C; C.Throttle = 1; V->SetControls(C); Step(World, 120);
 			Differences[Mode] = std::abs(V->GetWheels()[2].AngularSpeed - V->GetWheels()[3].AngularSpeed);
 			printf("Vehicle differential=%d rotor difference=%.6f\n", Mode, Differences[Mode]);
@@ -126,15 +146,16 @@ namespace
 			Step(World, 60); EXPECT(std::abs(V->GetClutchTorque()) > 0);
 			C.Clutch = 0; V->SetControls(C); World.Simulate(Dt); EXPECT_NEAR(V->GetClutchTorque(), 0, 1e-5f);
 			C.Throttle = 0; C.Brake = 1; V->SetControls(C); Step(World, 120);
-			for (const auto& W : V->GetWheels()) EXPECT_NEAR(W.AngularSpeed, 0, 1e-5f);
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			    EXPECT_NEAR(W.AngularSpeed, 0, 1e-5f);
 		}
 		EXPECT(Differences[0] > 1); EXPECT(Differences[1] < Differences[0]); EXPECT(Differences[2] < 1e-4f);
 	}
 	void DynamicRoadAndSleep()
 	{
 		PhysicsWorldParam P = Parameters(); P.gravityAcc = Vector3::Zero(); PhysicsWorld World(P);
-		auto* Ground = Road(World, true); auto* B = Chassis(World);
-		auto* V = World.CreateVehicle(B, Settings()); V->SetControls(Park()); World.Simulate(Dt);
+		Riemann::RigidBody* Ground = Road(World, true); Riemann::RigidBodyDynamic* B = Chassis(World);
+		Riemann::VehicleDynamics* V = World.CreateVehicle(B, Settings()); V->SetControls(Park()); World.Simulate(Dt);
 		const Vector3 Momentum = B->V * Mass + Ground->V * (Mass * 2);
 		EXPECT(Momentum.Length() < 0.1f); EXPECT(B->V.y > 0); EXPECT(Ground->V.y < 0);
 		Ground->V = Ground->W = Vector3::Zero(); Ground->CastDynamic()->Freeze();
@@ -152,38 +173,70 @@ namespace
 			Ground->X.x += 0.1f; Sleeping.Simulate(Dt); EXPECT(!B->Sleeping);
 			VehicleControls C; C.Throttle = 1; V->SetControls(C); Step(Sleeping, 60); EXPECT(B->V.z > 0.2f);
 			EXPECT(Sleeping.RemoveRigidBody(Ground)); Ground->ReleaseGeometries(); delete Ground;
-			Step(Sleeping, 10); for (const auto& W : V->GetWheels()) EXPECT(!W.Grounded);
+			Step(Sleeping, 10);
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			    EXPECT(!W.Grounded);
 			CheckFinite(V);
 		}
 	}
 	void OwnershipAndValidation()
 	{
-		PhysicsWorld World(Parameters()); auto* B = Chassis(World); auto S = Settings();
-		auto Reject = [&](const VehicleDynamicsSettings& Bad) { bool Threw = false; try { World.CreateVehicle(B, Bad); } catch (const std::invalid_argument&) { Threw = true; } EXPECT(Threw); };
-		auto Bad = S; Bad.Wheels.clear(); Reject(Bad); Bad = S; Bad.Wheels[0].Radius = 0; Reject(Bad);
+		PhysicsWorld World(Parameters()); Riemann::RigidBodyDynamic* B = Chassis(World); Riemann::VehicleDynamicsSettings S = Settings();
+		struct RejectCallable
+		{
+			PhysicsWorld& World;
+			Riemann::RigidBodyDynamic *& B;
+
+			void operator()(const VehicleDynamicsSettings &Bad) const
+			{
+			    bool Threw = false;
+			    try
+			    {
+				World.CreateVehicle(B, Bad);
+			    }
+			    catch (const std::invalid_argument &)
+			    {
+				Threw = true;
+			    }
+			    EXPECT(Threw);
+			}
+		};
+		RejectCallable Reject{World, B};
+		Riemann::VehicleDynamicsSettings Bad = S; Bad.Wheels.clear(); Reject(Bad); Bad = S; Bad.Wheels[0].Radius = 0; Reject(Bad);
 		Bad = S; Bad.Up = Bad.Forward; Reject(Bad); Bad = S; Bad.EngineInertia = 0; Reject(Bad);
 		Bad = S; Bad.ForwardGears[0] = std::numeric_limits<float>::infinity(); Reject(Bad);
 		Bad = S; Bad.Wheels[0].Attachment.x = std::numeric_limits<float>::quiet_NaN(); Reject(Bad);
-		auto* V = World.CreateVehicle(B, S); EXPECT(World.GetVehicleCount() == 1); Reject(S);
-		VehicleControls C; C.Throttle = 2; bool Threw = false; try { V->SetControls(C); } catch (const std::invalid_argument&) { Threw = true; } EXPECT(Threw);
+		Riemann::VehicleDynamics* V = World.CreateVehicle(B, S); EXPECT(World.GetVehicleCount() == 1); Reject(S);
+		VehicleControls C;
+		C.Throttle = 2;
+		bool Threw = false;
+		try
+		{
+		    V->SetControls(C);
+		}
+		catch (const std::invalid_argument &)
+		{
+		    Threw = true;
+		}
+		EXPECT(Threw);
 		EXPECT(World.RemoveRigidBody(B)); EXPECT(World.GetVehicleCount() == 0); B->ReleaseGeometries(); delete B;
 		B = Chassis(World); V = World.CreateVehicle(B, S); EXPECT(World.RemoveVehicle(V)); EXPECT(!World.RemoveVehicle(V));
 		World.CreateVehicle(B, S); World.Reset(); EXPECT(World.GetVehicleCount() == 0);
 		S.Up = Vector3::UnitZ(); S.Forward = Vector3::UnitX();
 		V = World.CreateVehicle(Chassis(World), S);
-		const auto Frame = V->GetWheelTransform(0); EXPECT_SAME(Frame.quat * Vector3::UnitX(), Vector3::UnitY());
+		const Maths::Transform Frame = V->GetWheelTransform(0); EXPECT_SAME(Frame.quat * Vector3::UnitX(), Vector3::UnitY());
 		EXPECT_SAME(Frame.quat * Vector3::UnitZ(), Vector3::UnitX());
 	}
 	void RoadsterLoadTransfer()
 	{
-		auto Car = VehicleDynamicsSettings::Roadster();
+		Riemann::VehicleDynamicsSettings Car = VehicleDynamicsSettings::Roadster();
 		EXPECT(Car.IsValid());
 		PhysicsWorld World(Parameters());
 		const Vector3 Normal = Vector3(0.06f, 1.0f, -0.08f).Unit();
-		auto* Pavement = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Normal), RigidBodyParam());
+		Riemann::RigidBody* Pavement = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), Normal), RigidBodyParam());
 		Pavement->SetFriction(1, 1);
-		auto* B = Chassis(World);
-		auto* V = World.CreateVehicle(B, Car);
+		Riemann::RigidBodyDynamic* B = Chassis(World);
+		Riemann::VehicleDynamics* V = World.CreateVehicle(B, Car);
 		V->SetControls(Park());
 		Step(World, 180);
 		VehicleControls C;
@@ -191,8 +244,15 @@ namespace
 		V->SetControls(C);
 		Step(World, 240);
 		EXPECT(B->V.z > 3 && B->V.y > 0);
-		const auto& Wheels = V->GetWheels();
-		auto FrontLoad = [&]() { return Wheels[0].SuspensionForce + Wheels[1].SuspensionForce; };
+		const std::vector<Riemann::VehicleWheelState>& Wheels = V->GetWheels();
+		struct FrontLoadCallable
+		{
+			const std::vector<Riemann::VehicleWheelState>& Wheels;
+
+			float operator()() const
+			{ return Wheels[0].SuspensionForce + Wheels[1].SuspensionForce; }
+		};
+		FrontLoadCallable FrontLoad{Wheels};
 		const float AcceleratingLoad = FrontLoad();
 		const float InitialCrossLoad = Wheels[0].SuspensionForce - Wheels[1].SuspensionForce;
 		C.Throttle = 0; C.Gear = 0; C.Brake = 0.8f; C.Steering = 0.3f;
@@ -203,7 +263,7 @@ namespace
 		printf("Roadster front load %.1f -> %.1f N, cross load %.1f -> %.1f N\n",
 			AcceleratingLoad, FrontLoad(), InitialCrossLoad, CorneringCrossLoad);
 		EXPECT(CorneringCrossLoad > InitialCrossLoad + 50);
-		for (const auto& Wheel : Wheels)
+		for (const Riemann::VehicleWheelState& Wheel : Wheels)
 		{
 			EXPECT(Wheel.Grounded && Wheel.ContactNormal.Dot(Normal) > 0.99f);
 			EXPECT(std::hypot(Wheel.LongitudinalForce, Wheel.LateralForce) <= Wheel.SuspensionForce + 1);
@@ -213,17 +273,18 @@ namespace
 
 	void RoadsterAeroAndAntiRoll()
 	{
-		auto Params = Parameters(); Params.gravityAcc = Vector3::Zero();
-		auto Car = VehicleDynamicsSettings::Roadster();
+		Riemann::PhysicsWorldParam Params = Parameters(); Params.gravityAcc = Vector3::Zero();
+		Riemann::VehicleDynamicsSettings Car = VehicleDynamicsSettings::Roadster();
 		PhysicsWorld Air(Params);
-		auto* B = Chassis(Air, Vector3(0, 10, 0));
-		auto* V = Air.CreateVehicle(B, Car);
+		Riemann::RigidBodyDynamic* B = Chassis(Air, Vector3(0, 10, 0));
+		Riemann::VehicleDynamics* V = Air.CreateVehicle(B, Car);
 		B->V = Vector3(0, 0, 40);
 		Air.Simulate(Dt);
 		const float Pressure = 0.5f * Car.AirDensity * 40 * 40;
 		EXPECT_NEAR(B->V.z, 40 - Pressure * Car.DragArea * Dt / Mass, 1e-5f);
 		EXPECT_NEAR(B->V.y, -Pressure * Car.DownforceArea * Dt / Mass, 1e-5f);
-		for (const auto& Wheel : V->GetWheels()) EXPECT(!Wheel.Grounded && Wheel.SuspensionForce == 0);
+		for (const Riemann::VehicleWheelState &Wheel : V->GetWheels())
+		    EXPECT(!Wheel.Grounded && Wheel.SuspensionForce == 0);
 
 		// Raise the road under the left wheels with the same initial chassis pose.
 		float LoadDifference[2];
@@ -233,10 +294,10 @@ namespace
 			Road(World);
 			World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(-1, -0.45f, 0), Vector3(0.6f, 0.5f, 4)), RigidBodyParam());
 			Car.AntiRollStiffness = WithBar * 9000.0f;
-			auto* OnRoad = World.CreateVehicle(Chassis(World), Car);
+			Riemann::VehicleDynamics* OnRoad = World.CreateVehicle(Chassis(World), Car);
 			OnRoad->SetControls(Park());
 			World.Simulate(Dt);
-			const auto& Wheels = OnRoad->GetWheels();
+			const std::vector<Riemann::VehicleWheelState>& Wheels = OnRoad->GetWheels();
 			EXPECT(Wheels[0].SuspensionLength < Wheels[1].SuspensionLength);
 			LoadDifference[WithBar] = Wheels[0].SuspensionForce - Wheels[1].SuspensionForce;
 		}
@@ -251,16 +312,17 @@ namespace
 			PhysicsWorld World(Parameters());
 			for (float Side : { -1.0f, 1.0f })
 			{
-				auto* Ground = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(Side * 50, -0.5f, 0), Vector3(50, 0.5f, 100)), RigidBodyParam());
+				Riemann::RigidBody* Ground = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(Side * 50, -0.5f, 0), Vector3(50, 0.5f, 100)), RigidBodyParam());
 				Ground->SetFriction(Side < 0 ? 1.0f : 0.0f, Side < 0 ? 1.0f : 0.0f);
 			}
-			auto S = Settings(); S.Differential = (VehicleDifferential)Mode; S.DifferentialStrength = 100;
-			auto* B = Chassis(World); B->InvInertia = Matrix3(0, 0, 0);
-			auto* V = World.CreateVehicle(B, S); V->SetControls(Park()); Step(World, 240);
+			Riemann::VehicleDynamicsSettings S = Settings(); S.Differential = (VehicleDifferential)Mode; S.DifferentialStrength = 100;
+			Riemann::RigidBodyDynamic* B = Chassis(World); B->InvInertia = Matrix3(0, 0, 0);
+			Riemann::VehicleDynamics* V = World.CreateVehicle(B, S); V->SetControls(Park()); Step(World, 240);
 			VehicleControls C; C.Throttle = 1; V->SetControls(C); Step(World, 240);
 			Speeds[Mode] = B->V.z;
 			printf("Vehicle split traction mode=%d speed=%.4f rotor delta=%.4f\n", Mode, B->V.z, V->GetWheels()[2].AngularSpeed - V->GetWheels()[3].AngularSpeed);
-			if (Mode == 2) EXPECT_NEAR(V->GetWheels()[2].AngularSpeed, V->GetWheels()[3].AngularSpeed, 1e-4f);
+			if (Mode == 2)
+			    EXPECT_NEAR(V->GetWheels()[2].AngularSpeed, V->GetWheels()[3].AngularSpeed, 1e-4f);
 			CheckFinite(V);
 		}
 		EXPECT(Speeds[1] > Speeds[0] * 2); EXPECT(Speeds[2] > Speeds[0] * 2);
@@ -270,53 +332,73 @@ namespace
 		for (int Kind = 0; Kind < 3; ++Kind)
 		{
 			PhysicsWorld World(Parameters()); Geometry* Shape;
-			if (Kind == 0) Shape = GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
+			if (Kind == 0)
+			    Shape = GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
 			else if (Kind == 1)
 			{
-				Shape = GeometryFactory::CreateTriangleMesh(); auto* M = Shape->GetShapeObj<TriangleMesh>();
-				for (auto P : { Vector3(-4, 0, -4), Vector3(-4, 0, 4), Vector3(4, 0, 4), Vector3(4, 0, -4) }) M->AddVertex(P);
+				Shape = GeometryFactory::CreateTriangleMesh(); Riemann::TriangleMesh* M = Shape->GetShapeObj<TriangleMesh>();
+				for (Vector3 P : {Vector3(-4, 0, -4), Vector3(-4, 0, 4), Vector3(4, 0, 4), Vector3(4, 0, -4)})
+				    M->AddVertex(P);
 				M->AddTriangle(0, 1, 2); M->AddTriangle(0, 2, 3); M->Compact(); M->BuildBVH(); Shape->UpdateVolumeProperties();
 			}
 			else
 			{
 				Shape = GeometryFactory::CreateHeightField(Box3(Vector3(-4, -1, -4), Vector3(4, 1, 4)), 8, 8);
-				auto* H = Shape->GetShapeObj<HeightField3>(); H->HeightScale = 0.001f; H->AllocMemory();
-				for (int Z = 0; Z < 8; ++Z) for (int X = 0; X < 8; ++X) EXPECT(H->SetHeight(X, Z, 0));
+				Riemann::HeightField3* H = Shape->GetShapeObj<HeightField3>(); H->HeightScale = 0.001f; H->AllocMemory();
+				for (int Z = 0; Z < 8; ++Z)
+				    for (int X = 0; X < 8; ++X)
+					EXPECT(H->SetHeight(X, Z, 0));
 				Shape->UpdateVolumeProperties();
 			}
 			World.CreateRigidBody(Shape, RigidBodyParam());
-			auto* V = World.CreateVehicle(Chassis(World), Settings()); V->SetControls(Park()); Step(World, 240);
-			for (const auto& W : V->GetWheels()) EXPECT(W.Grounded);
+			Riemann::VehicleDynamics* V = World.CreateVehicle(Chassis(World), Settings()); V->SetControls(Park()); Step(World, 240);
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			    EXPECT(W.Grounded);
 			EXPECT_NEAR(V->GetChassis()->X.y, 0.552f, 0.01f); CheckFinite(V);
 		}
-		for (auto Tree : { SceneQueryType::StaticAABB, SceneQueryType::DynamicAABB })
+		for (Riemann::SceneQueryType Tree : { SceneQueryType::StaticAABB, SceneQueryType::DynamicAABB })
 		{
-			auto P = Parameters(); P.sceneQueryType = Tree; P.collisionFilter.reset(CollisionFilter::CreateLayerMask()); PhysicsWorld World(P);
-			auto* Ground = Road(World); auto* B = Chassis(World);
+			Riemann::PhysicsWorldParam P = Parameters(); P.sceneQueryType = Tree; P.collisionFilter.reset(CollisionFilter::CreateLayerMask()); PhysicsWorld World(P);
+			Riemann::RigidBody* Ground = Road(World); Riemann::RigidBodyDynamic* B = Chassis(World);
 			// Trigger, query-only and rejected-layer surfaces lie above the true road.
 			for (int Kind = 0; Kind < 3; ++Kind)
 			{
-				auto* Fake = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0, 0.05f * (Kind + 1), 0), Vector3(3, 0.02f, 3)), RigidBodyParam());
-				auto* G = Fake->mGeometries[0];
-				if (Kind == 0) G->SetTriggerEnabled(true); else if (Kind == 1) G->SetSimulationEnabled(false); else G->SetFilterData(CollisionData::ForLayer(2));
+				Riemann::RigidBody* Fake = World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(0, 0.05f * (Kind + 1), 0), Vector3(3, 0.02f, 3)), RigidBodyParam());
+				Riemann::Geometry* G = Fake->mGeometries[0];
+				if (Kind == 0)
+				    G->SetTriggerEnabled(true);
+				else if (Kind == 1)
+				    G->SetSimulationEnabled(false);
+				else
+				    G->SetFilterData(CollisionData::ForLayer(2));
 			}
-			auto S = Settings(); S.FilterData = CollisionData::ForLayer(1, 1u);
-			auto* V = World.CreateVehicle(B, S); V->SetControls(Park()); World.Simulate(Dt);
-			for (const auto& W : V->GetWheels()) { EXPECT(W.Grounded); EXPECT_NEAR(W.ContactPoint.y, 0, 0.002f); }
+			Riemann::VehicleDynamicsSettings S = Settings(); S.FilterData = CollisionData::ForLayer(1, 1u);
+			Riemann::VehicleDynamics* V = World.CreateVehicle(B, S); V->SetControls(Park()); World.Simulate(Dt);
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			{
+			    EXPECT(W.Grounded);
+			    EXPECT_NEAR(W.ContactPoint.y, 0, 0.002f);
+			}
 			Ground->mGeometries[0]->SetQueryEnabled(false); World.Simulate(Dt);
-			for (const auto& W : V->GetWheels()) EXPECT(!W.Grounded);
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			    EXPECT(!W.Grounded);
 			V->SetEnabled(false); EXPECT(!V->IsEnabled()); Step(World, 5); CheckFinite(V);
 			Ground->mGeometries[0]->SetQueryEnabled(true); V->SetEnabled(true); World.Simulate(Dt);
-			for (const auto& W : V->GetWheels()) EXPECT(W.Grounded);
+			for (const Riemann::VehicleWheelState &W : V->GetWheels())
+			    EXPECT(W.Grounded);
 		}
 	}
 	void SubstepsAndPassiveRotors()
 	{
 		PhysicsWorld Automatic(Parameters(ResolutionPhaseSolver::SequentialImpulse, 4)), Manual(Parameters());
 		Road(Automatic); Road(Manual);
-		auto* A = Automatic.CreateVehicle(Chassis(Automatic), Settings()); auto* B = Manual.CreateVehicle(Chassis(Manual), Settings());
+		Riemann::VehicleDynamics* A = Automatic.CreateVehicle(Chassis(Automatic), Settings()); Riemann::VehicleDynamics* B = Manual.CreateVehicle(Chassis(Manual), Settings());
 		VehicleControls C; C.Throttle = 0.7f; A->SetControls(C); B->SetControls(C);
-		for (int I = 0; I < 60; ++I) { Automatic.Simulate(Dt * 4); Step(Manual, 4); }
+		for (int I = 0; I < 60; ++I)
+		{
+		    Automatic.Simulate(Dt * 4);
+		    Step(Manual, 4);
+		}
 		EXPECT_NEAR((A->GetChassis()->X - B->GetChassis()->X).Length(), 0, 1e-4f);
 		EXPECT_NEAR((A->GetChassis()->V - B->GetChassis()->V).Length(), 0, 1e-4f);
 		EXPECT_NEAR(A->GetEngineSpeed(), B->GetEngineSpeed(), 1e-4f);
@@ -324,18 +406,27 @@ namespace
 		// an imaginary shaft. A connected passive clutch may only lose energy.
 		for (bool Driven : { false, true })
 		{
-			auto P = Parameters(); P.gravityAcc = Vector3::Zero(); PhysicsWorld World(P);
-			auto S = Settings(); S.EngineDamping = 0; S.IdleGovernor = 0;
-			for (auto& W : S.Wheels) { W.DriveWeight = Driven ? 1.0f : 0.0f; W.AngularDamping = 0; }
-			auto* V = World.CreateVehicle(Chassis(World, Vector3(0, 20, 0)), S);
+			Riemann::PhysicsWorldParam P = Parameters(); P.gravityAcc = Vector3::Zero(); PhysicsWorld World(P);
+			Riemann::VehicleDynamicsSettings S = Settings(); S.EngineDamping = 0; S.IdleGovernor = 0;
+			for (Riemann::VehicleWheelSettings &W : S.Wheels)
+			{
+			    W.DriveWeight = Driven ? 1.0f : 0.0f;
+			    W.AngularDamping = 0;
+			}
+			Riemann::VehicleDynamics* V = World.CreateVehicle(Chassis(World, Vector3(0, 20, 0)), S);
 			float PreviousEnergy = S.EngineInertia * S.IdleEngineSpeed * S.IdleEngineSpeed / 2;
 			for (int I = 0; I < 120; ++I)
 			{
 				World.Simulate(Dt); float Energy = S.EngineInertia * V->GetEngineSpeed() * V->GetEngineSpeed() / 2;
-				for (size_t Wheel = 0; Wheel < 4; ++Wheel) Energy += S.Wheels[Wheel].Inertia * V->GetWheels()[Wheel].AngularSpeed * V->GetWheels()[Wheel].AngularSpeed / 2;
+				for (size_t Wheel = 0; Wheel < 4; ++Wheel)
+				    Energy += S.Wheels[Wheel].Inertia * V->GetWheels()[Wheel].AngularSpeed * V->GetWheels()[Wheel].AngularSpeed / 2;
 				EXPECT(Energy <= PreviousEnergy + 0.001f); PreviousEnergy = Energy;
 			}
-			if (!Driven) { EXPECT_NEAR(V->GetEngineSpeed(), S.IdleEngineSpeed, 1e-5f); EXPECT_NEAR(V->GetClutchTorque(), 0, 1e-5f); }
+			if (!Driven)
+			{
+			    EXPECT_NEAR(V->GetEngineSpeed(), S.IdleEngineSpeed, 1e-5f);
+			    EXPECT_NEAR(V->GetClutchTorque(), 0, 1e-5f);
+			}
 		}
 	}
 }
@@ -405,7 +496,8 @@ namespace
 	void CompareCages(const VehicleDeformation& a, const VehicleDeformation& b, float tolerance)
 	{
 		EXPECT(a.GetCage().GetParticleCount() == b.GetCage().GetParticleCount());
-		if (a.GetCage().GetParticleCount() != b.GetCage().GetParticleCount()) return;
+		if (a.GetCage().GetParticleCount() != b.GetCage().GetParticleCount())
+		    return;
 		for (int i = 0; i < a.GetCage().GetParticleCount(); ++i)
 		{
 			EXPECT((a.GetCage().GetParticle(i).Position - b.GetCage().GetParticle(i).Position).Length() < tolerance);
@@ -441,7 +533,8 @@ namespace
 			EXPECT(cage.GetTetrahedra().size() == 384);
 			EXPECT(cage.GetSurfaceTriangles().size() == 224);
 			int pinned = 0;
-			for (const DeformableParticle& particle : cage.GetParticles()) pinned += particle.Pinned ? 1 : 0;
+			for (const DeformableParticle &particle : cage.GetParticles())
+			    pinned += particle.Pinned ? 1 : 0;
 			EXPECT(pinned == 9);
 			double volume = 0.0, surfaceVolume = 0.0;
 			for (int i = 0; i < (int)cage.GetTetrahedra().size(); ++i)
@@ -460,17 +553,23 @@ namespace
 				for (int side = 0; side < 3; ++side)
 				{
 					const int from = triangle[side], to = triangle[(side + 1) % 3];
-					auto& entry = edges[{ std::min(from, to), std::max(from, to) }];
+					std::pair<int, int>& entry = edges[{ std::min(from, to), std::max(from, to) }];
 					++entry.first;
 					entry.second += from < to ? 1 : -1;
 				}
 			}
-			for (const auto& edge : edges) { EXPECT(edge.second.first == 2); EXPECT(edge.second.second == 0); }
+			for (const std::pair<const std::pair<int, int>, std::pair<int, int>> &edge : edges)
+			{
+			    EXPECT(edge.second.first == 2);
+			    EXPECT(edge.second.second == 0);
+			}
 			EXPECT_NEAR(volume, surfaceVolume, 1.0e-4);
-			if (cabin == 0.0f) EXPECT_NEAR(volume, 8.0f * settings.HalfExtent.x * settings.HalfExtent.y * settings.HalfExtent.z, 1.0e-4);
+			if (cabin == 0.0f)
+			    EXPECT_NEAR(volume, 8.0f * settings.HalfExtent.x * settings.HalfExtent.y * settings.HalfExtent.z, 1.0e-4);
 			Geometry* surface = fixture.Vehicle.GetRenderGeometry();
 			EXPECT(surface != nullptr);
-			if (!surface) continue;
+			if (!surface)
+			    continue;
 			EXPECT(surface->GetParent<RigidBody>() == nullptr);
 			EXPECT_FALSE(surface->IsSimulationEnabled());
 			EXPECT_FALSE(surface->IsQueryEnabled());
@@ -579,12 +678,14 @@ namespace
 		for (int hit = 0; hit < 6; ++hit)
 		{
 			ImpactFront(vehicle, 400.0f);
-			for (int step = 0; step < 60; ++step) vehicle.Simulate(VehicleStep);
+			for (int step = 0; step < 60; ++step)
+			    vehicle.Simulate(VehicleStep);
 			CheckVehicleFinite(vehicle);
 		}
 		EXPECT(vehicle.GetMaxPlasticStrain() <= vehicle.GetSettings().Material.MaxPlasticStrain + 1.0e-5f);
 		EXPECT(vehicle.GetMaxDisplacement() < 1.0f);
-		for (int i = 0; i < (int)vehicle.GetCage().GetTetrahedra().size(); ++i) EXPECT(vehicle.GetCage().GetTetrahedronVolume(i) > 0.0f);
+		for (int i = 0; i < (int)vehicle.GetCage().GetTetrahedra().size(); ++i)
+		    EXPECT(vehicle.GetCage().GetTetrahedronVolume(i) > 0.0f);
 		EXPECT(surface == vehicle.GetRenderGeometry());
 		ImpactFront(vehicle, 400.0f);
 		EXPECT(vehicle.GetPendingImpactCount() > 0);
@@ -621,7 +722,8 @@ namespace
 	{
 		VehicleFixture one, many;
 		ImpactFront(one.Vehicle, 400.0f);
-		for (int i = 0; i < 4; ++i) ImpactFront(many.Vehicle, 400.0f);
+		for (int i = 0; i < 4; ++i)
+		    ImpactFront(many.Vehicle, 400.0f);
 		one.Vehicle.Simulate(VehicleStep);
 		many.Vehicle.Simulate(VehicleStep);
 		CompareCages(one.Vehicle, many.Vehicle, 1.0e-4f);

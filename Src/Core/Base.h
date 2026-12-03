@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <algorithm>
+#include <iterator>
 #include <codecvt>
 #include <stdint.h>
 #include <vector>
@@ -18,8 +19,16 @@
 #define OFFSETOF(_st, _m)	((size_t)&(((_st *)0)->_m))
 #endif
 
-#define SAFE_DELETE(_p)			if (_p) { delete _p; _p = nullptr; }
-#define SAFE_DELETE_ARRAY(_p)	if (_p) { delete []_p; _p = nullptr; }
+#define SAFE_DELETE(_p)			if (_p) \
+    { \
+        delete _p; \
+        _p = nullptr; \
+    }
+#define SAFE_DELETE_ARRAY(_p)	if (_p) \
+    { \
+        delete []_p; \
+        _p = nullptr; \
+    }
 
 #ifdef _DEBUG
 #define DEBUG_CODE(_expr)       _expr;
@@ -33,7 +42,8 @@ inline void AssertBreakPoint()
 	(void)_nbp;
 }
 
-#define	ASSERT(_expr)		if(!(_expr)) AssertBreakPoint();
+#define	ASSERT(_expr)		if(!(_expr)) \
+    AssertBreakPoint();
 #define	ASSERT_TRUE(_expr)	ASSERT(_expr)
 #define	ASSERT_FALSE(_expr)	ASSERT(!(_expr))
 
@@ -111,10 +121,10 @@ V* MapFind(ADT& map, const K& key)
 template <class ForwardIt, class T, class Compare>
 ForwardIt BranchlessLowerBound(ForwardIt first, ForwardIt last, const T& value, Compare comp)
 {
-	auto length = last - first;
+	typename std::iterator_traits<ForwardIt>::difference_type length = last - first;
 	while (length > 0)
 	{
-		auto half = length / 2;
+		typename std::iterator_traits<ForwardIt>::difference_type half = length / 2;
 		// multiplication (by 1) is needed for GCC to generate CMOW
 		first += comp(first[half], value) * (length - half);
 		length = half;

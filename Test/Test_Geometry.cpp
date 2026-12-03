@@ -21,6 +21,8 @@
 #include "../Src/Geometry/Polygon3.h"
 #include "../Src/Geometry/VoxelField.h"
 #include "../Src/Geometry/Delaunay.h"
+#include "../Src/Geometry/ConvexHull2.h"
+#include "../Src/Geometry/ConvexHull3.h"
 #include "../Src/Geometry/Voronoi2.h"
 #include "../Src/Geometry/Voronoi3.h"
 #include "../Src/Geometry/DenseTensorField3.h"
@@ -680,24 +682,33 @@ static bool IntersectionsAvoidInputVertices(DynamicMesh& mesh1, DynamicMesh& mes
 	bool hasIntersection = !result.Points.empty() || !result.Segments.empty() || !result.Polygons.empty();
 	bool hitInputVertex = false;
 
-	auto testPoint = [&](const Vector3& point)
+	struct TestPointCallable
 	{
-		if (IsPointOnMeshVertex(mesh1, point, tolerance) || IsPointOnMeshVertex(mesh2, point, tolerance))
+		DynamicMesh& mesh1;
+		float& tolerance;
+		DynamicMesh& mesh2;
+		bool& hitInputVertex;
+
+		void operator()(const Vector3& point) const
 		{
-			hitInputVertex = true;
+			if (IsPointOnMeshVertex(mesh1, point, tolerance) || IsPointOnMeshVertex(mesh2, point, tolerance))
+			{
+				hitInputVertex = true;
+			}
 		}
 	};
+	TestPointCallable testPoint{mesh1, tolerance, mesh2, hitInputVertex};
 
-	for (const auto& intersection : result.Points)
+	for (const Riemann::IntersectionsQueryResult::PointIntersection& intersection : result.Points)
 	{
 		testPoint(intersection.Point);
 	}
-	for (const auto& intersection : result.Segments)
+	for (const Riemann::IntersectionsQueryResult::SegmentIntersection& intersection : result.Segments)
 	{
 		testPoint(intersection.Point[0]);
 		testPoint(intersection.Point[1]);
 	}
-	for (const auto& intersection : result.Polygons)
+	for (const Riemann::IntersectionsQueryResult::PolygonIntersection& intersection : result.Polygons)
 	{
 		for (int i = 0; i < intersection.Quantity; ++i)
 		{
@@ -952,7 +963,7 @@ void TestMeshCutAlgorithms()
 	double volume = 0.0;
 	for (const FracturePiece& piece : pieces)
 	{
-		const auto report = MeshValidator::Validate(piece.Mesh);
+		const Riemann::MeshValidationReport report = MeshValidator::Validate(piece.Mesh);
 		EXPECT(report.BoundaryEdgeCount == 0 && report.NonManifoldEdgeCount == 0);
 		volume += report.AbsoluteVolume;
 	}
@@ -1048,9 +1059,9 @@ void TestMeshCutAlgorithms()
 	volume = 0.0;
 	MeshValidationOptions validation;
 	validation.AreaEpsilon = 0;
-	for (const auto& piece : pieces)
+	for (const Riemann::FracturePiece& piece : pieces)
 	{
-		const auto report = MeshValidator::Validate(piece.Mesh, validation);
+		const Riemann::MeshValidationReport report = MeshValidator::Validate(piece.Mesh, validation);
 		EXPECT(report.BoundaryEdgeCount == 0 && report.NonManifoldEdgeCount == 0);
 		volume += report.AbsoluteVolume;
 	}
@@ -1121,8 +1132,44 @@ void TestOctree()
 	return;
 }
 
+template<typename Scalar>
+static void TestHullPrecision(Scalar origin)
+{
+	using Point2 = Maths::TVector2<Scalar>;
+	using Point3 = Maths::TVector3<Scalar>;
+	const std::vector<Point2> points = {Point2(origin, origin), Point2(origin + 2, origin),
+		Point2(origin + 2, origin + 2), Point2(origin, origin + 2), Point2(origin + 1, origin + 1)};
+	std::vector<Point2> hull;
+	ConvexHull_GrahamScan(points, &hull);
+	EXPECT(hull.size() == 4);
+	ConvexHull_GiftWrapping(points, &hull);
+	EXPECT(hull.size() == 4);
+	int a, b;
+	RotatingCaliper(hull, &a, &b);
+	EXPECT((hull[a] - hull[b]).SquareLength() == 8);
+
+	TDelaunay<Scalar> delaunay;
+	EXPECT(delaunay.Triangulate(points));
+	EXPECT(delaunay.GetNumTriangles() == 4);
+	EXPECT(!delaunay.Triangulate({points[0], points[0], points[0]}));
+	EXPECT(delaunay.GetNumTriangles() == 0);
+	std::vector<DelaunayEdge> edges = {{0, 1}, {1, 2}, {2, 3}, {3, 0}};
+	TConstrainedDelaunay<Scalar> constrained;
+	EXPECT(constrained.Triangulate(points, edges));
+	EXPECT(constrained.GetNumTriangles() == 4);
+	EXPECT(constrained.Points[4].x == origin + 1);
+
+	const std::vector<Point3> tetra = {Point3(origin, origin, origin), Point3(origin + 1, origin, origin),
+		Point3(origin, origin + 1, origin), Point3(origin, origin, origin + 1)};
+	TConvexHull3<Scalar> volume;
+	EXPECT(BuildConvexHull3(tetra, volume));
+	EXPECT(volume.verts.size() == 4 && volume.faces.size() == 4);
+}
+
 void TestGeometry()
 {
+	TestHullPrecision(0.0f);
+	TestHullPrecision(1.0e12);
 	TestHashGrid();
 	TestOctree();
 	TestParseObj();

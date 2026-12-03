@@ -85,7 +85,7 @@ namespace Riemann
 			adjs.resize(n*n, false);
 			for (size_t i = 0; i < edges.size(); ++i)
 			{
-				auto e = edges[i];
+				Edge e = edges[i];
 				adjs[e.n0 * n + e.n1] = true;
 			}
 		}
@@ -96,7 +96,7 @@ namespace Riemann
 			degrees.resize(n, 0);
 			for (size_t i = 0; i < edges.size(); ++i)
 			{
-				auto e = edges[i];
+				Edge e = edges[i];
 				degrees[e.n1] += 1;
 			}
 		}
@@ -106,11 +106,16 @@ namespace Riemann
 			std::vector<Edge>	edges1 = edges;
 			std::vector<Edge>	edges2 = edges;
 
-			auto sort = [](const Edge& a, const Edge& b) {
-				if (a.n0 == b.n0)
-					return a.n1 < b.n1;
-				return a.n0 < b.n0;
+			struct EdgeOrder
+			{
+				bool operator()(const Edge& a, const Edge& b) const
+				{
+					if (a.n0 == b.n0)
+						return a.n1 < b.n1;
+					return a.n0 < b.n0;
+				}
 			};
+			const EdgeOrder sort{};
 		
 			// Make Edge Ascending
 			for (size_t i = 0; i < edges1.size(); ++i)
@@ -236,11 +241,16 @@ namespace Riemann
 				}
 			}
 
-			auto sort = [](const Edge& a, const Edge& b) {
-				if (a.n0 == b.n0)
-					return a.n1 < b.n1;
-				return a.n0 < b.n0;
+			struct EdgeOrder
+			{
+				bool operator()(const Edge& a, const Edge& b) const
+				{
+					if (a.n0 == b.n0)
+						return a.n1 < b.n1;
+					return a.n0 < b.n0;
+				}
 			};
+			const EdgeOrder sort{};
 
 			std::sort(edges1.begin(), edges1.end(), sort);
 

@@ -677,44 +677,62 @@ namespace Riemann
 			{ 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }
 		};
 
-		auto CellIndex = [&](int X, int Y, int Z) -> int
+		struct CellIndexCallable
 		{
-			return (Z * CellsY + Y) * CellsX + X;
-		};
+			const SignedDistanceField3* capturedOwner;
 
-		auto AddTriangle = [&](int A, int B, int C)
-		{
-			if (A != B && B != C && C != A)
+			int operator()(int X, int Y, int Z) const
 			{
-				OutTriangles.push_back(Index3(A, B, C));
+				return (Z * capturedOwner->CellsY + Y) * capturedOwner->CellsX + X;
 			}
 		};
+		CellIndexCallable CellIndex{this};
 
-		auto AddQuad = [&](const std::vector<int>& CellVertices, int C0, int C1, int C2, int C3, bool bFlip)
+		struct AddTriangleCallable
 		{
-			if (C0 < 0 || C1 < 0 || C2 < 0 || C3 < 0)
+			std::vector<Index3>& OutTriangles;
+
+			void operator()(int A, int B, int C) const
 			{
-				return;
-			}
-			const int V0 = CellVertices[C0];
-			const int V1 = CellVertices[C1];
-			const int V2 = CellVertices[C2];
-			const int V3 = CellVertices[C3];
-			if (V0 < 0 || V1 < 0 || V2 < 0 || V3 < 0)
-			{
-				return;
-			}
-			if (bFlip)
-			{
-				AddTriangle(V0, V2, V1);
-				AddTriangle(V0, V3, V2);
-			}
-			else
-			{
-				AddTriangle(V0, V1, V2);
-				AddTriangle(V0, V2, V3);
+				if (A != B && B != C && C != A)
+				{
+					OutTriangles.push_back(Index3(A, B, C));
+				}
 			}
 		};
+		AddTriangleCallable AddTriangle{OutTriangles};
+
+		struct AddQuadCallable
+		{
+			AddTriangleCallable& AddTriangle;
+
+			void operator()(const std::vector<int>& CellVertices, int C0, int C1, int C2, int C3, bool bFlip) const
+			{
+				if (C0 < 0 || C1 < 0 || C2 < 0 || C3 < 0)
+				{
+					return;
+				}
+				const int V0 = CellVertices[C0];
+				const int V1 = CellVertices[C1];
+				const int V2 = CellVertices[C2];
+				const int V3 = CellVertices[C3];
+				if (V0 < 0 || V1 < 0 || V2 < 0 || V3 < 0)
+				{
+					return;
+				}
+				if (bFlip)
+				{
+					AddTriangle(V0, V2, V1);
+					AddTriangle(V0, V3, V2);
+				}
+				else
+				{
+					AddTriangle(V0, V1, V2);
+					AddTriangle(V0, V2, V3);
+				}
+			}
+		};
+		AddQuadCallable AddQuad{AddTriangle};
 
 		std::vector<int> CellVertices((size_t)CellsX * (size_t)CellsY * (size_t)CellsZ, -1);
 		for (int Z = 0; Z < CellsZ; ++Z)

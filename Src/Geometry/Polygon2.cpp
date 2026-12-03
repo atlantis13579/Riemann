@@ -43,12 +43,16 @@ namespace Riemann
 		float dy = point.y - P0.y;
 		float d = pqy * pqy + pqx * pqx;
 		float t = pqy * dy + pqx * dx;
-		if (d > 0) t /= d;
-		if (t < 0) t = 0;
-		else if (t > 1) t = 1;
+		if (d > 0)
+		    t /= d;
+		if (t < 0)
+		    t = 0;
+		else if (t > 1)
+		    t = 1;
 		dy = P0.y + t * pqy - point.y;
 		dx = P0.x + t * pqx - point.x;
-		if (dt) *dt = t;
+		if (dt)
+		    *dt = t;
 		return dy * dy + dx * dx;
 	}
 

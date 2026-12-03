@@ -40,26 +40,55 @@ namespace Riemann
 			RIEMANN_MPM_HD Vector Column(int C) const { return {Data[C], Data[3 + C], Data[6 + C]}; }
 			RIEMANN_MPM_HD void SetColumn(int C, Vector V) { Data[C] = V.x; Data[3 + C] = V.y; Data[6 + C] = V.z; }
 			RIEMANN_MPM_HD Matrix operator+(const Matrix& B) const
-			{ Matrix M; for (int I = 0; I < 9; ++I) M.Data[I] = Data[I] + B.Data[I]; return M; }
+			{
+			    Matrix M;
+			    for (int I = 0; I < 9; ++I)
+				M.Data[I] = Data[I] + B.Data[I];
+			    return M;
+			}
 			RIEMANN_MPM_HD Matrix operator-(const Matrix& B) const
-			{ Matrix M; for (int I = 0; I < 9; ++I) M.Data[I] = Data[I] - B.Data[I]; return M; }
+			{
+			    Matrix M;
+			    for (int I = 0; I < 9; ++I)
+				M.Data[I] = Data[I] - B.Data[I];
+			    return M;
+			}
 			RIEMANN_MPM_HD Matrix operator*(float S) const
-			{ Matrix M; for (int I = 0; I < 9; ++I) M.Data[I] = Data[I] * S; return M; }
+			{
+			    Matrix M;
+			    for (int I = 0; I < 9; ++I)
+				M.Data[I] = Data[I] * S;
+			    return M;
+			}
 			RIEMANN_MPM_HD Matrix operator*(const Matrix& B) const
 			{
 				Matrix M;
-				for (int R = 0; R < 3; ++R) for (int C = 0; C < 3; ++C)
-					for (int K = 0; K < 3; ++K) M(R,C) += (*this)(R,K) * B(K,C);
+				for (int R = 0; R < 3; ++R)
+				    for (int C = 0; C < 3; ++C)
+					for (int K = 0; K < 3; ++K)
+					    M(R, C) += (*this)(R, K) * B(K, C);
 				return M;
 			}
 			RIEMANN_MPM_HD Vector operator*(Vector V) const
 			{ return {Data[0]*V.x + Data[1]*V.y + Data[2]*V.z, Data[3]*V.x + Data[4]*V.y + Data[5]*V.z, Data[6]*V.x + Data[7]*V.y + Data[8]*V.z}; }
 			RIEMANN_MPM_HD Matrix Transpose() const
-			{ Matrix M; for (int R = 0; R < 3; ++R) for (int C = 0; C < 3; ++C) M(R,C) = (*this)(C,R); return M; }
+			{
+			    Matrix M;
+			    for (int R = 0; R < 3; ++R)
+				for (int C = 0; C < 3; ++C)
+				    M(R, C) = (*this)(C, R);
+			    return M;
+			}
 			RIEMANN_MPM_HD float Determinant() const { return Column(0).Dot(Column(1).Cross(Column(2))); }
 		};
 		RIEMANN_MPM_HD inline Matrix Outer(Vector A, Vector B)
-		{ Matrix M; for (int R = 0; R < 3; ++R) for (int C = 0; C < 3; ++C) M(R,C) = A[R] * B[C]; return M; }
+		{
+		    Matrix M;
+		    for (int R = 0; R < 3; ++R)
+			for (int C = 0; C < 3; ++C)
+			    M(R, C) = A[R] * B[C];
+		    return M;
+		}
 		RIEMANN_MPM_HD inline Matrix Diagonal(Vector V)
 		{ Matrix M; M(0,0) = V.x; M(1,1) = V.y; M(2,2) = V.z; return M; }
 
@@ -69,11 +98,13 @@ namespace Riemann
 			Matrix V = Matrix::Identity();
 			// One-sided Jacobi avoids squaring the condition number of F.
 			for (int Sweep = 0; Sweep < 6; ++Sweep)
-				for (int P = 0; P < 2; ++P) for (int Q = P + 1; Q < 3; ++Q)
+			    for (int P = 0; P < 2; ++P)
+				for (int Q = P + 1; Q < 3; ++Q)
 				{
 					const Vector A = F.Column(P), B = F.Column(Q);
 					const float AA = A.Dot(A), BB = B.Dot(B), AB = A.Dot(B);
-					if (fabsf(AB) <= 1.e-7f * sqrtf(AA * BB) || fabsf(AB) < 1.e-20f) continue;
+					if (fabsf(AB) <= 1.e-7f * sqrtf(AA * BB) || fabsf(AB) < 1.e-20f)
+					    continue;
 					const float Tau = (BB - AA) / (2 * AB);
 					const float T = (Tau >= 0 ? 1.0f : -1.0f) / (fabsf(Tau) + sqrtf(1 + Tau * Tau));
 					const float C = 1 / sqrtf(1 + T * T), S = C * T;
@@ -83,8 +114,10 @@ namespace Riemann
 				}
 			SVD Result;
 			Result.V = V;
-			for (int I = 0; I < 3; ++I) Result.Stretch[I] = fmaxf(F.Column(I).Length(), 1.e-6f);
-			for (int P = 0; P < 2; ++P) for (int Q = P + 1; Q < 3; ++Q)
+			for (int I = 0; I < 3; ++I)
+			    Result.Stretch[I] = fmaxf(F.Column(I).Length(), 1.e-6f);
+			for (int P = 0; P < 2; ++P)
+			    for (int Q = P + 1; Q < 3; ++Q)
 				if (Result.Stretch[P] < Result.Stretch[Q])
 				{
 					const float Temp = Result.Stretch[P]; Result.Stretch[P] = Result.Stretch[Q]; Result.Stretch[Q] = Temp;
@@ -93,9 +126,11 @@ namespace Riemann
 					Result.V.SetColumn(P, Result.V.Column(Q)); Result.V.SetColumn(Q, B);
 				}
 			Vector U0 = F.Column(0) / Result.Stretch.x;
-			if (U0.Length() < 0.5f) U0 = {1,0,0};
+			if (U0.Length() < 0.5f)
+			    U0 = {1, 0, 0};
 			Vector U1 = F.Column(1) - U0 * U0.Dot(F.Column(1));
-			if (U1.Length() < 1.e-6f) U1 = U0.Cross(fabsf(U0.x) < 0.8f ? Vector(1,0,0) : Vector(0,1,0));
+			if (U1.Length() < 1.e-6f)
+			    U1 = U0.Cross(fabsf(U0.x) < 0.8f ? Vector(1, 0, 0) : Vector(0, 1, 0));
 			U1 = U1 / fmaxf(U1.Length(), 1.e-6f);
 			const Vector U2 = U0.Cross(U1) * (Result.V.Determinant() < 0 ? -1.0f : 1.0f);
 			Result.U.SetColumn(0, U0); Result.U.SetColumn(1, U1); Result.U.SetColumn(2, U2);
@@ -132,14 +167,17 @@ namespace Riemann
 			float Mu, Lambda; Lame(M, Jp, Mu, Lambda);
 			Vector Strain(logf(S.Stretch.x), logf(S.Stretch.y), logf(S.Stretch.z));
 			// Stress-free dilation must close before the grains resist compression.
-			if (LogVolumeCorrection) Strain = Strain + Vector(1,1,1) * (*LogVolumeCorrection / 3);
+			if (LogVolumeCorrection)
+			    Strain = Strain + Vector(1, 1, 1) * (*LogVolumeCorrection / 3);
 			const float Trace = Strain.x + Strain.y + Strain.z;
 			const Vector Deviator = Strain - Vector(1,1,1) * (Trace / 3);
 			const float Norm = Deviator.Length(), Sine = sinf(M.FrictionAngle * 0.01745329252f);
 			const float Alpha = 0.81649658093f * 2 * Sine / (3 - Sine);
 			const float Shear = Norm + (3 * Lambda + 2 * Mu) / (2 * Mu) * Trace * Alpha;
-			if (Trace >= 0) Strain = {};
-			else if (Shear > 0 && Norm > 1.e-8f) Strain = Strain - Deviator * (Shear / Norm);
+			if (Trace >= 0)
+			    Strain = {};
+			else if (Shear > 0 && Norm > 1.e-8f)
+			    Strain = Strain - Deviator * (Shear / Norm);
 			Vector Stretch;
 			for (int I = 0; I < 3; ++I)
 				Stretch[I] = expf(M.SnowFraction * logf(Clamp(S.Stretch[I], 1 - M.CompressionYield, 1 + M.StretchYield)) + (1 - M.SnowFraction) * Strain[I]);

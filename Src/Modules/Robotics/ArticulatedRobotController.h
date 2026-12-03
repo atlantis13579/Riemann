@@ -24,6 +24,8 @@ namespace Riemann
 		double Friction = 1;
 		// Writes generalized actuator forces for one physics tick.
 		std::function<void(const FeatherstoneSolver&, const Vector3&, size_t, std::vector<double>&)> Actuate;
+		// Enroll mutable actuator data held outside the callback itself.
+		std::function<void(PhysicsStateRecorder&)> CaptureActuatorState;
 	};
 
 	class ArticulatedRobotController final : public RobotController
@@ -41,6 +43,7 @@ namespace Riemann
 	private:
 		friend class PhysicsWorld;
 		ArticulatedRobotController(PhysicsWorld& World, const ArticulatedRobotSettings& Settings);
+		void CaptureState(PhysicsStateRecorder& state) override;
 		void Simulate(float Dt) override;
 		void Step();
 		struct Collider

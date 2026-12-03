@@ -269,7 +269,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	const float fixedDt = 1.0f / 60.0f;
 	const std::chrono::steady_clock::duration fixedStep = std::chrono::duration_cast<
 		std::chrono::steady_clock::duration>(std::chrono::duration<double>(fixedDt));
-	auto last = std::chrono::steady_clock::now();
+	std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
 
 	MSG msg = { 0 };
 	while (WM_QUIT != msg.message)
@@ -281,11 +281,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		}
 		else
 		{
-			const auto curr = std::chrono::steady_clock::now();
-			const auto nextStep = last + fixedStep;
+			const std::chrono::steady_clock::time_point curr = std::chrono::steady_clock::now();
+			const std::chrono::steady_clock::time_point nextStep = last + fixedStep;
 			if (curr < nextStep)
 			{
-				const auto remaining = nextStep - curr;
+				const std::chrono::steady_clock::duration remaining = nextStep - curr;
 				if (remaining > std::chrono::milliseconds(1))
 				{
 					std::this_thread::sleep_for(remaining - std::chrono::milliseconds(1));
@@ -329,12 +329,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	switch (message)
 	{
 	case WM_ACTIVATEAPP:
-		if (g_RenderThread) g_RenderThread->SetActive(wParam != 0);
-		if (wParam != 0 && g_Viewer) g_Viewer->UpdateCamera();
-		break;
+	    if (g_RenderThread)
+		g_RenderThread->SetActive(wParam != 0);
+	    if (wParam != 0 && g_Viewer)
+		g_Viewer->UpdateCamera();
+	    break;
 	case WM_SIZE:
-		if (g_Viewer) g_Viewer->SetViewportSize(LOWORD(lParam), HIWORD(lParam));
-		break;
+	    if (g_Viewer)
+		g_Viewer->SetViewportSize(LOWORD(lParam), HIWORD(lParam));
+	    break;
 	case WM_PAINT:
 		hdc = BeginPaint(hWnd, &ps);
 		EndPaint(hWnd, &ps);

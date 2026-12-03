@@ -14,7 +14,8 @@ namespace Riemann
 		const uint32_t h2 = 0xd8163841; // here arbitrarialy chosen primes
 		uint32_t n = h1 * x + h2 * y;
 		n = n % bucketSize;
-		if (n < 0) n += bucketSize;
+		if (n < 0)
+		    n += bucketSize;
 		return n;
 	}
 
@@ -158,7 +159,8 @@ namespace Riemann
 		const uint32_t h3 = 0xcb1ab31f;
 		uint32_t n = h1 * x + h2 * y + h3 * z;
 		n = n % bucketSize;
-		if (n < 0) n += bucketSize;
+		if (n < 0)
+		    n += bucketSize;
 		return n;
 	}
 

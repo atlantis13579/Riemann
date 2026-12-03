@@ -1,3 +1,4 @@
+#include "../RigidBodyDynamics/WorldState.h"
 #include "AerodynamicsGPUBackend.h"
 #include "AerodynamicsTypes.h"
 #include "../Compute/MetalCompute.h"
@@ -88,7 +89,7 @@ namespace Riemann
                 m_Device = CreateMetalDevice();
                 if (!m_Device || Settings.Emitters.size() > 8)
                     return false;
-                const auto N = Settings.Resolution;
+                const Vector3i N = Settings.Resolution;
                 const size_t Count = size_t(N.x) * N.y * N.z;
                 if (N.x <= 0 || N.y <= 0 || N.z <= 0 || Count > 65535u * 256u || Solid.size() != Count)
                     return false;
@@ -121,7 +122,7 @@ namespace Riemann
                 std::vector<Vector4> Emitters(24, Vector4(0, 0, 0, 0));
                 for (size_t I = 0; I < Settings.Emitters.size(); ++I)
                 {
-                    const auto &E = Settings.Emitters[I];
+                    const AerodynamicsEmitter &E = Settings.Emitters[I];
                     Emitters[I * 3] = Vector4(E.Position.x, E.Position.y, E.Position.z, E.Radius);
                     Emitters[I * 3 + 1] = Vector4(E.Velocity.x, E.Velocity.y, E.Velocity.z, 0);
                     Emitters[I * 3 + 2] = Vector4(E.Density, E.Temperature, 0, 0);
@@ -142,6 +143,22 @@ namespace Riemann
                 Reset();
                 return true;
             }
+            void CaptureBuffer(PhysicsStateRecorder& state, const SharedBuffer& buffer)
+            {
+                const std::shared_ptr<std::vector<uint8_t>> bytes = std::make_shared<std::vector<uint8_t>>(buffer->Size);
+                m_Device->Download({{buffer, bytes->data(), buffer->Size}});
+                state.AfterRestore([this, buffer, bytes]() { m_Device->Upload(buffer, bytes->data(), bytes->size()); });
+            }
+
+            void CaptureState(PhysicsStateRecorder& state) override
+            {
+                state.Save(m_P, m_V, m_S[0], m_S[1], m_S[2], m_MaxRate, m_WallUpload);
+                CaptureBuffer(state, m_Velocity);
+                CaptureBuffer(state, m_Scalar);
+                CaptureBuffer(state, m_Pressure);
+                CaptureBuffer(state, m_Wall);
+            }
+
             void Reset() override
             {
                 Zero(m_Velocity);
@@ -156,7 +173,7 @@ namespace Riemann
                     return false;
                 try
                 {
-                    const auto N = m_Settings.Resolution;
+                    const Vector3i N = m_Settings.Resolution;
                     const Vector3i Lo = Region ? Region->Min : Vector3i(0), Hi = Region ? Region->Max : N;
                     if (Lo.x < 0 || Lo.y < 0 || Lo.z < 0 || Hi.x > N.x || Hi.y > N.y || Hi.z > N.z)
                         return false;
@@ -166,7 +183,7 @@ namespace Riemann
                             for (int X = Lo.x; X < Hi.x; ++X)
                             {
                                 const int I = X + N.x * (Y + N.y * Z);
-                                const auto V = Velocity[I];
+                                const Vector3 V = Velocity[I];
                                 m_WallUpload[I] = Vector4(V.x, V.y, V.z, Solid[I] ? 1.0f : 0.0f);
                                 for (int A = 0; A < 3; ++A)
                                     m_MaxRate = std::max(m_MaxRate, std::fabs(V[A]) * N[A] / H[A]);
@@ -227,11 +244,11 @@ namespace Riemann
                 m_P.Float(23, Radius);
                 Dispatch(Impulse);
                 m_V = 1 - m_V;
-                const auto H = m_Settings.BoundsMax - m_Settings.BoundsMin;
-                const auto N = m_Settings.Resolution;
+                const Vector3 H = m_Settings.BoundsMax - m_Settings.BoundsMin;
+                const Vector3i N = m_Settings.Resolution;
                 m_MaxRate += Change.Length() / std::min(H.x / N.x, std::min(H.y / N.y, H.z / N.z));
             }
-            bool Readback(std::vector<float> &Density, std::vector<float> &Temperature) override
+            bool Readback(std::vector<float> &Density, std::vector<float> &Temperature, std::vector<float>&, std::vector<float>&) override
             {
                 try
                 {
@@ -320,14 +337,21 @@ namespace Riemann
                     P.Integer(22, m_Count * 5);
                     P.Integer(23, m_V * m_Count * 4);
                     std::vector<uint32_t> Packed;
-                    auto Append = [&](int Slot, const void *Values, size_t Bytes)
+                    struct PackedAppender
                     {
-                        P.Integer(Slot, static_cast<int>(Packed.size()));
-                        const size_t Offset = Packed.size();
-                        Packed.resize(Offset + Bytes / 4);
-                        if (Bytes)
-                            std::memcpy(Packed.data() + Offset, Values, Bytes);
+                        Constants& Parameters;
+                        std::vector<uint32_t>& Data;
+
+                        void operator()(int Slot, const void *Values, size_t Bytes) const
+                        {
+                            Parameters.Integer(Slot, static_cast<int>(Data.size()));
+                            const size_t Offset = Data.size();
+                            Data.resize(Offset + Bytes / 4);
+                            if (Bytes)
+                                std::memcpy(Data.data() + Offset, Values, Bytes);
+                        }
                     };
+                    const PackedAppender Append{P, Packed};
                     Append(12, S.RowOffsets.data(), S.RowOffsets.size() * 4);
                     Append(13, S.RowEntries.data(), S.RowEntries.size() * sizeof(AerodynamicsPressureEntry));
                     std::vector<int> Ranges(m_Count * 2, 0);
@@ -346,7 +370,7 @@ namespace Riemann
                     std::vector<uint32_t> Lookup(m_Count * 3, UINT32_MAX);
                     for (size_t I = 0; I < S.Faces.size(); ++I)
                     {
-                        const auto &F = S.Faces[I];
+                        const AerodynamicsPressureFace &F = S.Faces[I];
                         if (F.Cell < 0 || F.Cell >= m_Count || F.Axis < 0 || F.Axis >= 3)
                             return false;
                         Lookup[F.Cell * 3 + F.Axis] = static_cast<uint32_t>(I);
@@ -357,16 +381,25 @@ namespace Riemann
                     ReserveMetalBuffer(*m_Device, m_Response, size_t(std::max(1, Rows)) * 4);
                     m_Device->Upload(m_System, Packed.data(), Packed.size() * 4);
                     const Bindings B{m_State, m_Velocity, m_Wall, m_System, m_Response, m_Pressure};
-                    auto DispatchPressure = [&](int Kernel)
+                    struct PressureDispatcher
                     {
-                        m_Device->Dispatch(m_Coupling[Kernel], B, P,
-                                           Kernel == SurfaceResponse ? std::max(1, Rows) : m_Count);
-                        if (Kernel == RelaxPressure)
+                        MetalAerodynamics& Owner;
+                        const Bindings& Buffers;
+                        Constants& Parameters;
+                        const int& Rows;
+
+                        void operator()(int Kernel) const
                         {
-                            std::swap(P.Words[21], P.Words[20]);
-                            std::swap(P.Words[20], P.Words[22]);
+                            Owner.m_Device->Dispatch(Owner.m_Coupling[Kernel], Buffers, Parameters,
+                                Kernel == MetalAerodynamics::SurfaceResponse ? std::max(1, Rows) : Owner.m_Count);
+                            if (Kernel == MetalAerodynamics::RelaxPressure)
+                            {
+                                std::swap(Parameters.Words[21], Parameters.Words[20]);
+                                std::swap(Parameters.Words[20], Parameters.Words[22]);
+                            }
                         }
                     };
+                    const PressureDispatcher DispatchPressure{*this, B, P, Rows};
                     DispatchPressure(InitializeState);
                     float Alpha = 0;
                     constexpr float Theta = 1.001f, Delta = 0.999f;
@@ -391,9 +424,11 @@ namespace Riemann
                     DispatchPressure(ApplyCorrection);
                     std::vector<float> Values(Rows);
                     std::vector<MetalCompute::Readback> Requests{{m_Wall, m_WallUpload.data(), m_Wall->Size}};
-                    if (Rows > 0) Requests.push_back({m_Response, Values.data(), Values.size() * sizeof(float)});
+                    if (Rows > 0)
+                        Requests.push_back({m_Response, Values.data(), Values.size() * sizeof(float)});
                     m_Device->Download(Requests);
-                    if (!Finite(Values)) return false;
+                    if (!Finite(Values))
+                        return false;
                     Response.swap(Values);
                     return true;
                 }

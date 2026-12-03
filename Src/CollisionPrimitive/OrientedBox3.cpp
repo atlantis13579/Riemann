@@ -109,7 +109,8 @@ static bool OBBIntersectOBB(const Vector3& ca, const Vector3& ea, const Matrix3&
 	{
 		ra = ea[i];
 		rb = eb[0] * AbsR[i][0] + eb[1] * AbsR[i][1] + eb[2] * AbsR[i][2];
-		if (fabsf(t[i]) > ra + rb)		return false;
+		if (fabsf(t[i]) > ra + rb)
+		    return false;
 	}
 
 	// Test axes L = B0, L = B1, L = B2
@@ -117,52 +118,62 @@ static bool OBBIntersectOBB(const Vector3& ca, const Vector3& ea, const Matrix3&
 	{
 		ra = ea[0] * AbsR[0][j] + ea[1] * AbsR[1][j] + ea[2] * AbsR[2][j];
 		rb = eb[j];
-		if (fabsf(t[0] * R[0][j] + t[1] * R[1][j] + t[2] * R[2][j]) > ra + rb)	return false;
+		if (fabsf(t[0] * R[0][j] + t[1] * R[1][j] + t[2] * R[2][j]) > ra + rb)
+		    return false;
 	}
 
 	// Test Axis L = A0 x B0
 	ra = ea[1] * AbsR[2][0] + ea[2] * AbsR[1][0];
 	rb = eb[1] * AbsR[0][2] + eb[2] * AbsR[0][1];
-	if (fabsf(t[2] * R[1][0] - t[1] * R[2][0]) > ra + rb)	return false;
+	if (fabsf(t[2] * R[1][0] - t[1] * R[2][0]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A0 x B1
 	ra = ea[1] * AbsR[2][1] + ea[2] * AbsR[1][1];
 	rb = eb[0] * AbsR[0][2] + eb[2] * AbsR[0][0];
-	if (fabsf(t[2] * R[1][1] - t[1] * R[2][1]) > ra + rb)	return false;
+	if (fabsf(t[2] * R[1][1] - t[1] * R[2][1]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A0 x B2
 	ra = ea[1] * AbsR[2][2] + ea[2] * AbsR[1][2];
-	if (fabsf(t[2] * R[1][2] - t[1] * R[2][2]) > ra + rb)	return false;
+	if (fabsf(t[2] * R[1][2] - t[1] * R[2][2]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A1 x B0
 	ra = ea[0] * AbsR[2][0] + ea[2] * AbsR[0][0];
 	rb = eb[1] * AbsR[1][2] + eb[2] * AbsR[1][1];
-	if (fabsf(t[0] * R[2][0] - t[2] * R[0][0]) > ra + rb)	return false;
+	if (fabsf(t[0] * R[2][0] - t[2] * R[0][0]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A1 x B1
 	ra = ea[0] * AbsR[2][1] + ea[2] * AbsR[0][1];
 	rb = eb[0] * AbsR[1][2] + eb[2] * AbsR[1][0];
-	if (fabsf(t[0] * R[2][1] - t[2] * R[0][1]) > ra + rb)	return false;
+	if (fabsf(t[0] * R[2][1] - t[2] * R[0][1]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A1 x B2
 	ra = ea[0] * AbsR[2][2] + ea[2] * AbsR[0][2];
 	rb = eb[0] * AbsR[1][1] + eb[1] * AbsR[1][0];
-	if (fabsf(t[0] * R[2][2] - t[2] * R[0][2]) > ra + rb)	return false;
+	if (fabsf(t[0] * R[2][2] - t[2] * R[0][2]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A2 x B0
 	ra = ea[0] * AbsR[1][0] + ea[1] * AbsR[0][0];
 	rb = eb[1] * AbsR[2][2] + eb[2] * AbsR[2][1];
-	if (fabsf(t[1] * R[0][0] - t[0] * R[1][0]) > ra + rb)	return false;
+	if (fabsf(t[1] * R[0][0] - t[0] * R[1][0]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A2 x B1
 	ra = ea[0] * AbsR[1][1] + ea[1] * AbsR[0][1];
 	rb = eb[0] * AbsR[2][2] + eb[2] * AbsR[2][0];
-	if (fabsf(t[1] * R[0][1] - t[0] * R[1][1]) > ra + rb)	return false;
+	if (fabsf(t[1] * R[0][1] - t[0] * R[1][1]) > ra + rb)
+	    return false;
 
 	// Test Axis L = A2 x B2
 	ra = ea[0] * AbsR[1][2] + ea[1] * AbsR[0][2];
 	rb = eb[0] * AbsR[2][1] + eb[1] * AbsR[2][0];
-	if (fabsf(t[1] * R[0][2] - t[0] * R[1][2]) > ra + rb)	return false;
+	if (fabsf(t[1] * R[0][2] - t[0] * R[1][2]) > ra + rb)
+	    return false;
 
 	return true;
 }
@@ -543,7 +554,7 @@ bool OrientedBox3::SweepTriangle(const Vector3& Direction, const Vector3 &A, con
 	return hit;
 }
 
-bool OrientedBox3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t) const
+bool OrientedBox3::SweepHeightField(const Vector3& Direction, const HeightField3* hf, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (hf == nullptr || hf->Cells == nullptr || hf->nX < 2 || hf->nZ < 2 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -629,6 +640,8 @@ bool OrientedBox3::SweepHeightField(const Vector3& Direction, const HeightField3
 				{
 					hit = true;
 					bestDistance = localT;
+					if (FaceIndex)
+						*FaceIndex = hf->GetTriangleFaceIndex(i, j, k / 3);
 					bestAlignment = alignment;
 					bestPosition = localPosition;
 					bestNormal = localNormal;
@@ -668,9 +681,10 @@ struct OBBMeshSweepContext
 	Vector3 BestPosition;
 	Vector3 BestNormal;
 	bool Hit;
+	uint32_t FaceIndex;
 };
 
-static void TestOBBMeshSweepTriangle(void* Context, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
+static void TestOBBMeshSweepTriangle(void* Context, uint32_t TriangleIndex, const Vector3& A, const Vector3& B, const Vector3& C, float& BestDistance)
 {
 	OBBMeshSweepContext* Sweep = static_cast<OBBMeshSweepContext*>(Context);
 	const Vector3 LocalA = OBBWorldToLocalPoint(*Sweep->Shape, A);
@@ -693,6 +707,7 @@ static void TestOBBMeshSweepTriangle(void* Context, const Vector3& A, const Vect
 	if (!Sweep->Hit || Triangle3::IsBetterTriangle(HitTime, Alignment, BestDistance, Sweep->BestAlignment))
 	{
 		Sweep->Hit = true;
+		Sweep->FaceIndex = TriangleIndex;
 		BestDistance = HitTime;
 		Sweep->BestAlignment = Alignment;
 		Sweep->BestPosition = LocalPosition;
@@ -700,7 +715,7 @@ static void TestOBBMeshSweepTriangle(void* Context, const Vector3& A, const Vect
 	}
 }
 
-bool OrientedBox3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t) const
+bool OrientedBox3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* trimesh, Vector3* p, Vector3* n, float* t, uint32_t* FaceIndex) const
 {
 	if (trimesh == nullptr || trimesh->NumTriangles == 0 || Direction.SquareLength() <= 1.0e-12f)
 	{
@@ -727,6 +742,8 @@ bool OrientedBox3::SweepTriangleMesh(const Vector3& Direction, const TriangleMes
 	{
 		return false;
 	}
+	if (FaceIndex)
+		*FaceIndex = Context.FaceIndex;
 
 	if (t)
 	{

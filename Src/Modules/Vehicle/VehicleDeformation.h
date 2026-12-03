@@ -53,6 +53,7 @@ namespace Riemann
 		void OnContact(const PhysicsContactInfo& contactInfo) override;
 		// Call once after the world's rigid-body step; the cage is not registered with World.
 		void Simulate(float dt);
+		void CaptureState(PhysicsStateRecorder& state);
 		// Restore shape and material state, retaining the attachment and chassis pose.
 		void Reset();
 

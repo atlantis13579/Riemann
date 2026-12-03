@@ -5,6 +5,7 @@ struct MetalVertex
 {
 	packed_float3 position;
 	packed_float3 normal;
+	float moisture;
 };
 
 struct Uniforms
@@ -28,6 +29,7 @@ struct VSOut
 	float3 positionWorld;
 	float3 normal;
 	float4 positionLight;
+	float moisture;
 };
 
 struct ShadowOut
@@ -59,6 +61,7 @@ vertex VSOut RiemannMainVS(
 	out.position = MulRow(MulRow(worldPosition, uniforms.view), uniforms.projection);
 	out.positionLight = MulRow(MulRow(worldPosition, uniforms.lightView), uniforms.lightProjection);
 	out.normal = normalize(MulRow(float4(float3(vertexData.normal), 0.0), uniforms.world).xyz);
+	out.moisture = vertexData.moisture;
 	return out;
 }
 
@@ -93,6 +96,7 @@ vertex VSOut RiemannOutlineVS(
 	out.position = MulRow(MulRow(worldPosition, uniforms.view), uniforms.projection);
 	out.positionLight = float4(0.0, 0.0, 0.0, 1.0);
 	out.normal = worldNormal;
+	out.moisture = 0;
 	return out;
 }
 
@@ -184,7 +188,11 @@ fragment float4 RiemannMainFS(
 	float specular = pow(saturate(dot(normal, halfVector)), 64.0);
 	float shadow = SampleShadow(in.positionLight, shadowMap, shadowSampler);
 
-	if (uniforms.renderParams.z > 0.5) return float4(ShadeSnowSand(in.positionWorld,normal,toLight,toEye,uniforms.lightColor.rgb,shadow,uniforms.lightDir.w,uniforms.renderParams.w),1);
+	if (uniforms.renderParams.z > 0.5)
+	{
+		float3 surface = ShadeSnowSand(in.positionWorld, normal, toLight, toEye, uniforms.lightColor.rgb, shadow, uniforms.lightDir.w, uniforms.renderParams.w);
+		return float4(surface * (1.0 - 0.68 * clamp(in.moisture, 0.0, 1.0) * (1.0 - uniforms.renderParams.w)), 1);
+	}
 
 	float3 baseColor = uniforms.materialColor.rgb;
 	float ambient = uniforms.lightDir.w;

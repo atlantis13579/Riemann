@@ -73,7 +73,7 @@ namespace Riemann
 
 		void AllIteration(std::function<void(const T &value)> func) const
 		{
-			for (auto it : m_Elements)
+			for (std::pair<const Vector3i, T> it : m_Elements)
 			{
 				func(it.second);
 			}

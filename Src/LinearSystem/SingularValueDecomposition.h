@@ -296,7 +296,8 @@ private:
 			}
 		}
 
-		if (heap_mem) delete []heap_mem;
+		if (heap_mem)
+		    delete[] heap_mem;
 
 		return true;
 	}
@@ -319,9 +320,18 @@ private:
 	static T PYTHAG(T a, T b)
 	{
 		T at = fabs(a), bt = fabs(b), ct, result;
-		if (at > bt) { ct = bt / at; result = at * sqrt((T)1 + ct * ct); }
-		else if (bt > 0) { ct = at / bt; result = bt * sqrt((T)1 + ct * ct); }
-		else result = 0;
+		if (at > bt)
+		{
+		    ct = bt / at;
+		    result = at * sqrt((T)1 + ct * ct);
+		}
+		else if (bt > 0)
+		{
+		    ct = at / bt;
+		    result = bt * sqrt((T)1 + ct * ct);
+		}
+		else
+		    result = 0;
 		return(result);
 	}
 };

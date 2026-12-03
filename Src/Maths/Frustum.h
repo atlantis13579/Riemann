@@ -129,12 +129,36 @@ namespace Maths
 			}
 
 			int out;
-			out = 0; for (int i = 0; i < 8; i++) out += ((m_Points[i].x > mMax.x) ? 1 : 0); if (out == 8) return false;
-			out = 0; for (int i = 0; i < 8; i++) out += ((m_Points[i].x < mMin.x) ? 1 : 0); if (out == 8) return false;
-			out = 0; for (int i = 0; i < 8; i++) out += ((m_Points[i].y > mMax.y) ? 1 : 0); if (out == 8) return false;
-			out = 0; for (int i = 0; i < 8; i++) out += ((m_Points[i].y < mMin.y) ? 1 : 0); if (out == 8) return false;
-			out = 0; for (int i = 0; i < 8; i++) out += ((m_Points[i].z > mMax.z) ? 1 : 0); if (out == 8) return false;
-			out = 0; for (int i = 0; i < 8; i++) out += ((m_Points[i].z < mMin.z) ? 1 : 0); if (out == 8) return false;
+			out = 0;
+			for (int i = 0; i < 8; i++)
+			    out += ((m_Points[i].x > mMax.x) ? 1 : 0);
+			if (out == 8)
+			    return false;
+			out = 0;
+			for (int i = 0; i < 8; i++)
+			    out += ((m_Points[i].x < mMin.x) ? 1 : 0);
+			if (out == 8)
+			    return false;
+			out = 0;
+			for (int i = 0; i < 8; i++)
+			    out += ((m_Points[i].y > mMax.y) ? 1 : 0);
+			if (out == 8)
+			    return false;
+			out = 0;
+			for (int i = 0; i < 8; i++)
+			    out += ((m_Points[i].y < mMin.y) ? 1 : 0);
+			if (out == 8)
+			    return false;
+			out = 0;
+			for (int i = 0; i < 8; i++)
+			    out += ((m_Points[i].z > mMax.z) ? 1 : 0);
+			if (out == 8)
+			    return false;
+			out = 0;
+			for (int i = 0; i < 8; i++)
+			    out += ((m_Points[i].z < mMin.z) ? 1 : 0);
+			if (out == 8)
+			    return false;
 
 			return true;
 		}

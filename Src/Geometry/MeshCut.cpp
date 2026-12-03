@@ -542,29 +542,35 @@ namespace Riemann
 			const Vector3 normal = Plane.Normal;
 			int drop = 0;
 			for (int d = 1; d < 3; ++d)
-				if (std::abs(normal[d]) > std::abs(normal[drop])) drop = d;
+			    if (std::abs(normal[d]) > std::abs(normal[drop]))
+				drop = d;
 			for (int e = 0; e < Mesh.GetEdgeCount(); ++e)
 			{
-				if (!Mesh.IsEdgeFast(e) || !Mesh.IsBoundaryEdge(e)) continue;
-				const Index2 v = Mesh.GetEdgeV(e);
-				if (!Mesh.IsVertex(v.a) || !Mesh.IsVertex(v.b) ||
-					(size_t)v.a >= OnPlane.size() || (size_t)v.b >= OnPlane.size())
-				{
-					return false;
-				}
-				if (!OnPlane[v.a] || !OnPlane[v.b]) continue;
-				for (int id : {v.a, v.b})
-				{
-					if (index[id] >= 0) continue;
-					index[id] = (int)vertices.size();
-					vertices.push_back(id);
-					const Vector3 p = Mesh.GetVertex(id);
-					points.emplace_back(p[(drop + 1) % 3], p[(drop + 2) % 3]);
-				}
+			    if (!Mesh.IsEdgeFast(e) || !Mesh.IsBoundaryEdge(e))
+				continue;
+			    const Index2 v = Mesh.GetEdgeV(e);
+			    if (!Mesh.IsVertex(v.a) || !Mesh.IsVertex(v.b) ||
+				(size_t)v.a >= OnPlane.size() || (size_t)v.b >= OnPlane.size())
+			    {
+				return false;
+			    }
+			    if (!OnPlane[v.a] || !OnPlane[v.b])
+				continue;
+			    for (int id : {v.a, v.b})
+			    {
+				if (index[id] >= 0)
+				    continue;
+				index[id] = (int)vertices.size();
+				vertices.push_back(id);
+				const Vector3 p = Mesh.GetVertex(id);
+				points.emplace_back(p[(drop + 1) % 3], p[(drop + 2) % 3]);
+			    }
 				edges.emplace_back(index[v.a], index[v.b]);
 			}
-			if (edges.empty()) return true;
-			if (edges.size() < 3) return false;
+			if (edges.empty())
+			    return true;
+			if (edges.size() < 3)
+			    return false;
 			std::vector<std::vector<int>> adjacency(vertices.size());
 			for (const DelaunayEdge& edge : edges)
 			{
@@ -615,10 +621,12 @@ namespace Riemann
 
 			// A planar constraint graph cannot contain distinct vertices at the same point.
 			std::set<std::pair<float, float>> unique;
-			for (const auto& p : points)
-				if (!std::isfinite(p.x) || !std::isfinite(p.y) || !unique.emplace(p.x, p.y).second) return false;
+			for (const Vector2& p : points)
+			    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !unique.emplace(p.x, p.y).second)
+				return false;
 			ConstrainedDelaunay triangulation;
-			if (!triangulation.Triangulate(points, edges)) return false;
+			if (!triangulation.Triangulate(points, edges))
+			    return false;
 			for (const DelaunayTriangle& triangle : triangulation.Triangles)
 			{
 				for (int Corner = 0; Corner < 3; ++Corner)
@@ -636,27 +644,33 @@ namespace Riemann
 			// Match the source winding along the rim. The triangulator gives every
 			// cap triangle the same planar winding, including contours around holes.
 			bool flip = false, foundRim = false;
-			for (const auto& t : triangulation.Triangles)
+			for (const Riemann::DelaunayTriangle& t : triangulation.Triangles)
 			{
 				for (int k = 0; k < 3; ++k)
 				{
 					const int a = vertices[t[k]], b = vertices[t[(k + 1) % 3]];
 					const int edge = Mesh.FindEdge(a, b);
-					if (edge < 0 || !Mesh.IsBoundaryEdge(edge)) continue;
+					if (edge < 0 || !Mesh.IsBoundaryEdge(edge))
+					    continue;
 					const Index3 face = Mesh.GetTriangle(Mesh.GetEdgeT(edge).a);
 					for (int j = 0; j < 3; ++j)
-						if (face[j] == a && face[(j + 1) % 3] == b) flip = true;
+					    if (face[j] == a && face[(j + 1) % 3] == b)
+						flip = true;
 					foundRim = true;
 					break;
 				}
-				if (foundRim) break;
+				if (foundRim)
+				    break;
 			}
-			for (const auto& t : triangulation.Triangles)
+			for (const Riemann::DelaunayTriangle& t : triangulation.Triangles)
 			{
 				int a = vertices[t.v1], b = vertices[t.v2], c = vertices[t.v3];
-				if (flip) std::swap(b, c);
-				if (!Mesh.IsVertex(a) || !Mesh.IsVertex(b) || !Mesh.IsVertex(c)) return false;
-				if (Mesh.AppendTriangle(a, b, c) < 0) return false;
+				if (flip)
+				    std::swap(b, c);
+				if (!Mesh.IsVertex(a) || !Mesh.IsVertex(b) || !Mesh.IsVertex(c))
+				    return false;
+				if (Mesh.AppendTriangle(a, b, c) < 0)
+				    return false;
 			}
 			return true;
 		}
@@ -672,28 +686,37 @@ namespace Riemann
 			bool inside = false, outside = false;
 			for (int v = 0; v < Mesh.GetVertexCount(); ++v)
 			{
-				if (!Mesh.IsReferencedVertex(v)) continue;
-				const Vector3 p = Mesh.GetVertex(v);
-				const double d = (double)Plane.Normal.x * p.x + (double)Plane.Normal.y * p.y +
-					(double)Plane.Normal.z * p.z - Plane.W;
-				if (!std::isfinite(d)) return false;
-				distances[v] = std::abs(d) <= Tolerance ? 0.0f : d;
-				inside |= distances[v] < 0;
-				outside |= distances[v] > 0;
+			    if (!Mesh.IsReferencedVertex(v))
+				continue;
+			    const Vector3 p = Mesh.GetVertex(v);
+			    const double d = (double)Plane.Normal.x * p.x + (double)Plane.Normal.y * p.y +
+					     (double)Plane.Normal.z * p.z - Plane.W;
+			    if (!std::isfinite(d))
+				return false;
+			    distances[v] = std::abs(d) <= Tolerance ? 0.0f : d;
+			    inside |= distances[v] < 0;
+			    outside |= distances[v] > 0;
 			}
-			if (!outside) return true;
-			if (!inside) { Mesh.Clear(); return true; }
+			if (!outside)
+			    return true;
+			if (!inside)
+			{
+			    Mesh.Clear();
+			    return true;
+			}
 			DynamicMesh clipped;
 			std::vector<int> kept(Mesh.GetVertexCount(), -1), split(Mesh.GetEdgeCount(), -1);
 			std::vector<bool> onPlane;
 			for (int tid = 0; tid < Mesh.GetTriangleCount(); ++tid)
 			{
-				if (!Mesh.IsTriangleFast(tid)) continue;
-				const Index3 tri = Mesh.GetTriangle(tid);
-				for (int Corner = 0; Corner < 3; ++Corner)
-				{
-					if (!Mesh.IsVertex(tri[Corner])) return false;
-				}
+			    if (!Mesh.IsTriangleFast(tid))
+				continue;
+			    const Index3 tri = Mesh.GetTriangle(tid);
+			    for (int Corner = 0; Corner < 3; ++Corner)
+			    {
+				if (!Mesh.IsVertex(tri[Corner]))
+				    return false;
+			    }
 				int polygon[4], n = 0;
 				for (int i = 0; i < 3; ++i)
 				{
@@ -712,9 +735,11 @@ namespace Riemann
 						}
 						polygon[n++] = kept[a];
 					}
-					if (distances[a] == 0 || distances[b] == 0 || (distances[a] < 0) == (distances[b] < 0)) continue;
+					if (distances[a] == 0 || distances[b] == 0 || (distances[a] < 0) == (distances[b] < 0))
+					    continue;
 					const int edge = Mesh.GetTriEdges(tid, i);
-					if (edge < 0 || (size_t)edge >= split.size()) return false;
+					if (edge < 0 || (size_t)edge >= split.size())
+					    return false;
 					int& intersection = split[(size_t)edge];
 					if (intersection < 0)
 					{
@@ -734,11 +759,14 @@ namespace Riemann
 				}
 				for (int i = 2; i < n; ++i)
 				{
-					if (!clipped.IsVertex(polygon[0]) || !clipped.IsVertex(polygon[i - 1]) || !clipped.IsVertex(polygon[i])) return false;
-					if (clipped.AppendTriangle(polygon[0], polygon[i - 1], polygon[i]) < 0) return false;
+				    if (!clipped.IsVertex(polygon[0]) || !clipped.IsVertex(polygon[i - 1]) || !clipped.IsVertex(polygon[i]))
+					return false;
+				    if (clipped.AppendTriangle(polygon[0], polygon[i - 1], polygon[i]) < 0)
+					return false;
 				}
 			}
-			if (Cap && !CapPlaneBoundary(clipped, onPlane, Plane, Tolerance, UseConvexCap)) return false;
+			if (Cap && !CapPlaneBoundary(clipped, onPlane, Plane, Tolerance, UseConvexCap))
+			    return false;
 			Mesh = std::move(clipped);
 			return true;
 		}
@@ -753,14 +781,18 @@ namespace Riemann
 			{
 				const Index2 pair = Cells.PlaneCells[i];
 				const PlanarCutPlane& p = Cells.Planes[i];
-				if (pair.a >= 0 && pair.a < Cells.NumCells) boundaries[(size_t)pair.a].push_back(p);
-				if (pair.b >= 0 && pair.b < Cells.NumCells) boundaries[(size_t)pair.b].emplace_back(-p.Normal, -p.W);
+				if (pair.a >= 0 && pair.a < Cells.NumCells)
+				    boundaries[(size_t)pair.a].push_back(p);
+				if (pair.b >= 0 && pair.b < Cells.NumCells)
+				    boundaries[(size_t)pair.b].emplace_back(-p.Normal, -p.W);
 				if (i < Cells.PlaneBoundaries.size())
 				{
 					for (int vertexID : Cells.PlaneBoundaries[i])
 					{
-						if (pair.a >= 0 && pair.a < Cells.NumCells) boundaryVertices[(size_t)pair.a].insert(vertexID);
-						if (pair.b >= 0 && pair.b < Cells.NumCells) boundaryVertices[(size_t)pair.b].insert(vertexID);
+					    if (pair.a >= 0 && pair.a < Cells.NumCells)
+						boundaryVertices[(size_t)pair.a].insert(vertexID);
+					    if (pair.b >= 0 && pair.b < Cells.NumCells)
+						boundaryVertices[(size_t)pair.b].insert(vertexID);
 					}
 				}
 			}
@@ -774,23 +806,28 @@ namespace Riemann
 				for (int cellIndex = 0; cellIndex < Cells.NumCells; ++cellIndex)
 				{
 					const std::set<int>& vertexIDs = boundaryVertices[(size_t)cellIndex];
-					if (boundaries[(size_t)cellIndex].empty()) continue;
-					if (vertexIDs.empty()) return false;
+					if (boundaries[(size_t)cellIndex].empty())
+					    continue;
+					if (vertexIDs.empty())
+					    return false;
 
 					std::map<QuantizedPointKey, Vector3> uniquePositions;
 					const float vertexTolerance = std::max(Options.SnapTolerance, 1e-6f);
 					for (int vertexID : vertexIDs)
 					{
-						if (vertexID < 0 || vertexID >= (int)Cells.PlaneBoundaryVertices.size()) return false;
-						const Vector3& position = Cells.PlaneBoundaryVertices[(size_t)vertexID];
-						if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) return false;
-						uniquePositions.emplace(MakePointKey(position, vertexTolerance), position);
+					    if (vertexID < 0 || vertexID >= (int)Cells.PlaneBoundaryVertices.size())
+						return false;
+					    const Vector3 &position = Cells.PlaneBoundaryVertices[(size_t)vertexID];
+					    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+						return false;
+					    uniquePositions.emplace(MakePointKey(position, vertexTolerance), position);
 					}
-					if (uniquePositions.empty()) return false;
+					if (uniquePositions.empty())
+					    return false;
 
 					Box3 bounds = Box3::Empty();
 					Vector3 center = Vector3::Zero();
-					for (const auto& entry : uniquePositions)
+					for (const std::pair<const Riemann::QuantizedPointKey, Maths::TVector3<float>>& entry : uniquePositions)
 					{
 						const Vector3& position = entry.second;
 						bounds.Encapsulate(position);
@@ -812,24 +849,27 @@ namespace Riemann
 			}
 			for (int i = 0; i < Cells.NumCells; ++i)
 			{
-				if (boundaries[(size_t)i].empty() || discardCell[(size_t)i]) continue;
-				PlanarCutPiece piece;
-				piece.Mesh = Source;
-				for (const PlanarCutPlane& plane : boundaries[(size_t)i])
+			    if (boundaries[(size_t)i].empty() || discardCell[(size_t)i])
+				continue;
+			    PlanarCutPiece piece;
+			    piece.Mesh = Source;
+			    for (const PlanarCutPlane &plane : boundaries[(size_t)i])
+			    {
+				if (!ClipToPlane(piece.Mesh, plane, Options.SnapTolerance, Options.CapCutFaces, useConvexCap))
 				{
-					if (!ClipToPlane(piece.Mesh, plane, Options.SnapTolerance, Options.CapCutFaces, useConvexCap))
-					{
-						Pieces.clear();
-						return false;
-					}
-					if (piece.Mesh.GetTriangleCount() == 0) break;
+				    Pieces.clear();
+				    return false;
 				}
-				if (CountValidTriangles(piece.Mesh) < std::max(1, Options.MinTriangleCount)) continue;
-				piece.Mesh.CalculateWeightAverageNormals();
-				piece.Mesh.BuildBounds();
-				piece.Center = piece.Mesh.GetBounds().GetCenter();
-				piece.CellIndex = i;
-				Pieces.push_back(std::move(piece));
+				if (piece.Mesh.GetTriangleCount() == 0)
+				    break;
+			    }
+			    if (CountValidTriangles(piece.Mesh) < std::max(1, Options.MinTriangleCount))
+				continue;
+			    piece.Mesh.CalculateWeightAverageNormals();
+			    piece.Mesh.BuildBounds();
+			    piece.Center = piece.Mesh.GetBounds().GetCenter();
+			    piece.CellIndex = i;
+			    Pieces.push_back(std::move(piece));
 			}
 			BuildPlanarCutPieceConnectivity(Cells, Pieces);
 			return !Pieces.empty();
@@ -937,16 +977,26 @@ namespace Riemann
 			PlaneBoundaryVertices.push_back(Max);
 			PlaneBoundaryVertices.push_back(Vector3(Min.x, Max.y, Max.z));
 
-			const auto AddBoxFace = [&](const PlanarCutPlane& Plane, int FaceAxis, bool bPositiveFace, std::initializer_list<int> Boundary)
+			struct AddBoxFaceCallable
 			{
-				const int NeighborCell = ResolveAdjacencies ? FindAdjacentBoxFace(Boxes, BoxIdx, FaceAxis, bPositiveFace, AdjacencyTolerance) : -1;
-				if (NeighborCell >= 0 && BoxIdx > NeighborCell)
-				{
-					return;
-				}
+				PlanarCells* capturedOwner;
+				const bool& ResolveAdjacencies;
+				const std::vector<Box3>& Boxes;
+				int& BoxIdx;
+				const float& AdjacencyTolerance;
 
-				AddPlane(Plane, BoxIdx, NeighborCell, std::vector<int>(Boundary));
+				void operator()(const PlanarCutPlane& Plane, int FaceAxis, bool bPositiveFace, std::initializer_list<int> Boundary) const
+				{
+					const int NeighborCell = ResolveAdjacencies ? FindAdjacentBoxFace(Boxes, BoxIdx, FaceAxis, bPositiveFace, AdjacencyTolerance) : -1;
+					if (NeighborCell >= 0 && BoxIdx > NeighborCell)
+					{
+						return;
+					}
+
+					capturedOwner->AddPlane(Plane, BoxIdx, NeighborCell, std::vector<int>(Boundary));
+				}
 			};
+			const AddBoxFaceCallable AddBoxFace{this, ResolveAdjacencies, Boxes, BoxIdx, AdjacencyTolerance};
 
 			AddBoxFace(PlanarCutPlane(Vector3(0.0f, 0.0f, -1.0f), -Min.z), 2, false, { VertexStart + 0, VertexStart + 1, VertexStart + 2, VertexStart + 3 });
 			AddBoxFace(PlanarCutPlane(Vector3(0.0f, 0.0f, 1.0f), Max.z), 2, true, { VertexStart + 4, VertexStart + 7, VertexStart + 6, VertexStart + 5 });
@@ -1253,12 +1303,15 @@ namespace Riemann
 		{
 			std::vector<PlanarCutPiece> pieces;
 			const bool cut = CutWithPlanarCells(SourceMesh, PlanarCells(PlanarCutPlane(PlaneNormal, PlaneOrigin)), pieces, Options);
-			if (NegativeSide) NegativeSide->Clear();
-			if (PositiveSide) PositiveSide->Clear();
+			if (NegativeSide)
+			    NegativeSide->Clear();
+			if (PositiveSide)
+			    PositiveSide->Clear();
 			for (const PlanarCutPiece& piece : pieces)
 			{
 				DynamicMesh* side = piece.CellIndex == 0 ? NegativeSide : PositiveSide;
-				if (side) *side = piece.Mesh;
+				if (side)
+				    *side = piece.Mesh;
 			}
 			return cut;
 		}

@@ -493,20 +493,29 @@ namespace Riemann
 			return 0;
 		}
 
-		auto CountTriangleElements = [this, vid, &VertexElements, &Triangle](int tid)
+		struct TriangleElementCounter
 		{
-			if (GetTriangleIfValid(tid, Triangle))
+			const TDynamicMeshOverlay* Owner;
+			int VertexId;
+			std::set<int>& VertexElements;
+			Index3& Triangle;
+
+			void operator()(int tid) const
 			{
-				for (int j = 0; j < 3; ++j)
+				if (Owner->GetTriangleIfValid(tid, Triangle))
 				{
-					int ElementID = Triangle[j];
-					if (ElementID >= 0 && ElementID < (int)ParentVertices.size() && ParentVertices[ElementID] == vid)
+					for (int j = 0; j < 3; ++j)
 					{
-						VertexElements.insert(ElementID);
+						int ElementID = Triangle[j];
+						if (ElementID >= 0 && ElementID < (int)Owner->ParentVertices.size() && Owner->ParentVertices[ElementID] == VertexId)
+						{
+							VertexElements.insert(ElementID);
+						}
 					}
 				}
 			}
 		};
+		const TriangleElementCounter CountTriangleElements{this, vid, VertexElements, Triangle};
 
 		if (bBruteForce || !ParentMesh->IsVertex(vid))
 		{
@@ -939,15 +948,21 @@ namespace Riemann
 		// Helper for detaching from elements further below. Technically, the freeing gets done for us if the 
 		// triangle unset call is the last detachment (which it should be as long as only elements on a removed 
 		// overlay edge are ones that are removed), but it is saner to have it.
-		auto DecrementAndFreeIfLast = [this](int elem_id)
+		struct ElementReleaser
 		{
-			ElementsRefCounts.Decrement(elem_id);
-			if (ElementsRefCounts.GetRefCount(elem_id) == 1)
+			TDynamicMeshOverlay* Owner;
+
+			void operator()(int elem_id) const
 			{
-				ElementsRefCounts.Decrement(elem_id);
-				ParentVertices[elem_id] = -1;
+				Owner->ElementsRefCounts.Decrement(elem_id);
+				if (Owner->ElementsRefCounts.GetRefCount(elem_id) == 1)
+				{
+					Owner->ElementsRefCounts.Decrement(elem_id);
+					Owner->ParentVertices[elem_id] = -1;
+				}
 			}
 		};
+		const ElementReleaser DecrementAndFreeIfLast{this};
 
 
 		// Look for still-existing triangles that have elements linked to the removed vertex and update them.
@@ -1064,7 +1079,7 @@ namespace Riemann
 	{
 		DisableMaterialID();
 		DisablePrimaryColors();
-		for (auto& Pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *>& Pair : GenericAttributes)
 		{
 			delete Pair.second;
 		}
@@ -1272,7 +1287,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnNewVertex(int VertexID, bool bInserted)
 	{
-		for (auto& Pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *>& Pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* Attrib = Pair.second;
 			if (Attrib)
@@ -1291,7 +1306,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnRemoveVertex(int VertexID)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnRemoveVertex(VertexID);
@@ -1317,7 +1332,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnNewTriangle(int TriangleID, bool bInserted)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnNewTriangle(TriangleID, bInserted);
@@ -1346,7 +1361,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnRemoveTriangle(int TriangleID)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnRemoveTriangle(TriangleID);
@@ -1370,7 +1385,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnReverseTriOrientation(int TriangleID)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnReverseTriOrientation(TriangleID);
@@ -1393,7 +1408,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnSplitEdge(const EdgeSplitInfo& SplitInfo)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnSplitEdge(SplitInfo);
@@ -1424,7 +1439,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnFlipEdge(const EdgeFlipInfo& flipInfo)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnFlipEdge(flipInfo);
@@ -1456,7 +1471,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnCollapseEdge(const EdgeCollapseInfo& collapseInfo)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnCollapseEdge(collapseInfo);
@@ -1488,7 +1503,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnPokeTriangle(const PokeTriangleInfo& pokeInfo)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnPokeTriangle(pokeInfo);
@@ -1519,7 +1534,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnMergeEdges(const MergeEdgesInfo& mergeInfo)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnMergeEdges(mergeInfo);
@@ -1550,7 +1565,7 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnSplitVertex(const VertexSplitInfo& SplitInfo, const std::vector<int>& TrianglesToUpdate)
 	{
-		for (auto pair : GenericAttributes)
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
 			attrib->OnSplitVertex(SplitInfo, TrianglesToUpdate);

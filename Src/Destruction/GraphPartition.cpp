@@ -91,7 +91,8 @@ namespace metis
     #define OR(a, b) ((a) < 0 ? -((-(a))|(b)) : ((a)|(b)))
     #define XOR(a, b) ((a) < 0 ? -((-(a))^(b)) : ((a)^(b)))
 
-    #define IFSET(a, flag, cmd) if ((a)&(flag)) (cmd);
+    #define IFSET(a, flag, cmd) if ((a)&(flag)) \
+        (cmd);
 
     #define HASHFCT(key, size) ((key)%(size))
     #define SWAP gk_SWAP
@@ -697,7 +698,8 @@ namespace metis
     {
         size_t i;
         idx_t m;
-        if (n <= 0) return (idx_t)0;
+        if (n <= 0)
+            return (idx_t)0;
         for (m = (*x), x += incx, i = 1; i < n; i++, x += incx)
             m = ((*x) > m ? (*x) : m);
         return m;
@@ -929,15 +931,23 @@ namespace metis
 #define gk_max(a, b) ((a) >= (b) ? (a) : (b))
 #define gk_min(a, b) ((a) >= (b) ? (b) : (a))
 #define gk_max3(a, b, c) ((a) >= (b) && (a) >= (c) ? (a) : ((b) >= (a) && (b) >= (c) ? (b) : (c)))
-#define gk_SWAP(a, b, tmp) do {(tmp) = (a); (a) = (b); (b) = (tmp);} while(0) 
-#define INC_DEC(a, b, val) do {(a) += (val); (b) -= (val);} while(0)
+#define gk_SWAP(a, b, tmp) do { \
+    (tmp) = (a); \
+    (a) = (b); \
+    (b) = (tmp); \
+} while(0)
+#define INC_DEC(a, b, val) do { \
+    (a) += (val); \
+    (b) -= (val); \
+} while(0)
 #define sign(a, b) ((a >= 0 ? b : -b))
 
     int gk_log2(int a)
     {
         size_t i;
 
-        for (i = 1; a > 1; i++, a = a >> 1);
+        for (i = 1; a > 1; i++, a = a >> 1)
+            ;
         return (int)(i - 1);
     }
 
@@ -1012,8 +1022,10 @@ namespace metis
         real_t nrm1 = 0.0, nrm2 = 0.0;
 
         for (--n; n >= 0; n--) {
-            if (x[n] > 0) nrm1 += x[n] * x[n];
-            if (y[n] > 0) nrm2 += y[n] * y[n];
+            if (x[n] > 0)
+                nrm1 += x[n] * x[n];
+            if (y[n] > 0)
+                nrm2 += y[n] * y[n];
         }
         return nrm2 < nrm1;
     }
@@ -2086,7 +2098,8 @@ namespace metis
             idx_t i, nlevels, contig = ctrl->contig;
             graph_t* ptr;
             // Determine how many levels are there
-            for (ptr = graph, nlevels = 0; ptr != orggraph; ptr = ptr->finer, nlevels++);
+            for (ptr = graph, nlevels = 0; ptr != orggraph; ptr = ptr->finer, nlevels++)
+                ;
 
             // Compute the parameters of the coarsest graph
             ComputeKWayPartitionParams(ctrl, graph);
@@ -4528,14 +4541,17 @@ namespace metis
 #define COARSEN_FRACTION	0.85
 #define MAKECSR(i, n, a) \
 	   do { \
-		 for (i=1; i<n; i++) a[i] += a[i-1]; \
-		 for (i=n; i>0; i--) a[i] = a[i-1]; \
+		 for (i=1; i<n; i++) \
+             a[i] += a[i-1]; \
+		 for (i=n; i>0; i--) \
+             a[i] = a[i-1]; \
 		 a[0] = 0; \
 	   } while(0) 
 
 #define SHIFTCSR(i, n, a) \
 	   do { \
-		 for (i=n; i>0; i--) a[i] = a[i-1]; \
+		 for (i=n; i>0; i--) \
+             a[i] = a[i-1]; \
 		 a[0] = 0; \
 	   } while(0) 
 
@@ -5627,7 +5643,8 @@ namespace metis
                     iend = xadj[v + 1];
                     for (j = istart; j < iend; j++) {
                         k = cmap[adjncy[j]];
-                        for (kk = k & mask; htable[kk] != -1 && cadjncy[htable[kk]] != k; kk = ((kk + 1) & mask));
+                        for (kk = k & mask; htable[kk] != -1 && cadjncy[htable[kk]] != k; kk = ((kk + 1) & mask))
+                            ;
                         if ((m = htable[kk]) == -1) {
                             cadjncy[nedges] = k;
                             cadjwgt[nedges] = adjwgt[j];
@@ -5643,7 +5660,8 @@ namespace metis
                         iend = xadj[u + 1];
                         for (j = istart; j < iend; j++) {
                             k = cmap[adjncy[j]];
-                            for (kk = k & mask; htable[kk] != -1 && cadjncy[htable[kk]] != k; kk = ((kk + 1) & mask));
+                            for (kk = k & mask; htable[kk] != -1 && cadjncy[htable[kk]] != k; kk = ((kk + 1) & mask))
+                                ;
                             if ((m = htable[kk]) == -1) {
                                 cadjncy[nedges] = k;
                                 cadjwgt[nedges] = adjwgt[j];
@@ -5659,7 +5677,8 @@ namespace metis
                      * indexing due to a remove of an earlier entry */
                     for (j = nedges - 1; j >= 0; j--) {
                         k = cadjncy[j];
-                        for (kk = k & mask; cadjncy[htable[kk]] != k; kk = ((kk + 1) & mask));
+                        for (kk = k & mask; cadjncy[htable[kk]] != k; kk = ((kk + 1) & mask))
+                            ;
                         htable[kk] = -1;
                     }
 

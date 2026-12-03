@@ -789,7 +789,8 @@ using line_search_proc = int (*)(
 	s = max3(p, q, r); \
 	a = theta / s; \
 	gamma = s * (lbfgsfloatval_t)sqrt(a * a - ((du) / s) * ((dv) / s)); \
-	if ((v) < (u)) gamma = -gamma; \
+	if ((v) < (u)) \
+          gamma = -gamma; \
 	p = gamma - (du) + theta; \
 	q = gamma - (du) + gamma + (dv); \
 	r = p / q; \
@@ -804,7 +805,8 @@ using line_search_proc = int (*)(
 	s = max3(p, q, r); \
 	a = theta / s; \
 	gamma = s * (lbfgsfloatval_t)sqrt(max2(0, a * a - ((du) / s) * ((dv) / s))); \
-	if ((u) < (v)) gamma = -gamma; \
+	if ((u) < (v)) \
+          gamma = -gamma; \
 	p = gamma - (dv) + theta; \
 	q = gamma - (dv) + gamma + (du); \
 	r = p / q; \
@@ -933,16 +935,20 @@ int update_trial_interval(
 		*dx = *dt;
 	}
 
-	if (tmax < newt) newt = tmax;
-	if (newt < tmin) newt = tmin;
+	if (tmax < newt)
+	    newt = tmax;
+	if (newt < tmin)
+	    newt = tmin;
 
 	if (*brackt && bound) {
 		mq = *x + (lbfgsfloatval_t)0.66 * (*y - *x);
 		if (*x < *y) {
-			if (mq < newt) newt = mq;
+		    if (mq < newt)
+			newt = mq;
 		}
 		else {
-			if (newt < mq) newt = mq;
+		    if (newt < mq)
+			newt = mq;
 		}
 	}
 
@@ -1006,8 +1012,10 @@ int line_search_morethuente(
 			stmax = *stp + (lbfgsfloatval_t)4.0 * (*stp - stx);
 		}
 
-		if (*stp < param->min_step) *stp = param->min_step;
-		if (param->max_step < *stp) *stp = param->max_step;
+		if (*stp < param->min_step)
+		    *stp = param->min_step;
+		if (param->max_step < *stp)
+		    *stp = param->max_step;
 
 		if ((brackt && ((*stp <= stmin || stmax <= *stp) || param->max_linesearch <= count + 1 || uinfo != 0)) || (brackt && (stmax - stmin <= param->xtol * stmax))) {
 			*stp = stx;
@@ -1516,7 +1524,8 @@ inline int lbfgs(
 	} else {
 		vec2norm(&gnorm, pg, n);
 	}
-	if (xnorm < 1.0) xnorm = 1.0;
+	if (xnorm < 1.0)
+	    xnorm = 1.0;
 	if (gnorm / xnorm <= param.epsilon) {
 		ret = LBFGS_ALREADY_MINIMIZED;
 		goto lbfgs_exit;
@@ -1560,7 +1569,8 @@ inline int lbfgs(
 		}
 
 		// Convergence test.
-		if (xnorm < 1.0) xnorm = 1.0;
+		if (xnorm < 1.0)
+		    xnorm = 1.0;
 		if (gnorm / xnorm <= param.epsilon) {
 			/* Convergence. */
 			ret = LBFGS_SUCCESS;

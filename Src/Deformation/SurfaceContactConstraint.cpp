@@ -54,23 +54,35 @@ namespace Riemann
 	}
 	void SurfaceContactConstraint::Add(const SurfaceContactParticle* Particles, int Count, const Vector3& Weights, double Sign)
 	{
-		if (!Particles || Count < 1 || Count > 3) throw std::invalid_argument("Invalid surface contact particles");
-		double Sum = 0;
-		for (int I = 0; I < 3; ++I)
+	    if (!Particles || Count < 1 || Count > 3)
+		throw std::invalid_argument("Invalid surface contact particles");
+	    double Sum = 0;
+	    for (int I = 0; I < 3; ++I)
+	    {
+		if (!Nonnegative(Weights[I]) || (I >= Count && Weights[I] != 0))
+		    throw std::invalid_argument("Invalid surface contact weights");
+		Sum += Weights[I];
+	    }
+	    if (std::abs(Sum - 1) > WeightSumTolerance)
+		throw std::invalid_argument("Surface contact weights must sum to one");
+	    for (int I = 0; I < Count; ++I)
+	    {
+		const Riemann::SurfaceContactParticle &P = Particles[I];
+		if (!P.Position || !Finite(ToDouble(*P.Position)) || !Nonnegative(P.InverseMass))
+		    throw std::invalid_argument("Invalid surface contact particle");
+		int Index = 0;
+		while (Index < m_Count && m_Particles[Index].Position != P.Position)
+		    ++Index;
+		if (Index == m_Count)
 		{
-			if (!Nonnegative(Weights[I]) || (I >= Count && Weights[I] != 0)) throw std::invalid_argument("Invalid surface contact weights");
-			Sum += Weights[I];
+		    ++m_Count;
+		    m_Particles[Index].Position = P.Position;
+		    m_Particles[Index].InverseMass = P.InverseMass;
 		}
-		if (std::abs(Sum - 1) > WeightSumTolerance) throw std::invalid_argument("Surface contact weights must sum to one");
-		for (int I = 0; I < Count; ++I)
-		{
-			const auto& P = Particles[I];
-			if (!P.Position || !Finite(ToDouble(*P.Position)) || !Nonnegative(P.InverseMass)) throw std::invalid_argument("Invalid surface contact particle");
-			int Index = 0; while (Index < m_Count && m_Particles[Index].Position != P.Position) ++Index;
-			if (Index == m_Count) { ++m_Count; m_Particles[Index].Position = P.Position; m_Particles[Index].InverseMass = P.InverseMass; }
-			else if (m_Particles[Index].InverseMass != P.InverseMass) throw std::invalid_argument("Conflicting surface particle inverse masses");
-			m_Particles[Index].Weight += Sign * Weights[I] / Sum;
-		}
+		else if (m_Particles[Index].InverseMass != P.InverseMass)
+		    throw std::invalid_argument("Conflicting surface particle inverse masses");
+		m_Particles[Index].Weight += Sign * Weights[I] / Sum;
+	    }
 	}
 	SurfaceContactConstraint::SurfaceContactConstraint(const SurfaceContactParticle* A, int CountA, const SurfaceContactParticle* B, int CountB,
 		const SurfaceContact& Contact, double Thickness, const SurfaceContactMaterial& Material)
@@ -82,7 +94,11 @@ namespace Riemann
 			throw std::invalid_argument("Invalid surface contact constraint");
 		m_Normal = m_Normal / Length; m_Reference = ToDouble(Contact.PointA) - ToDouble(Contact.PointB);
 		Add(A, CountA, Contact.WeightsA, 1); Add(B, CountB, Contact.WeightsB, -1);
-		for (int I = 0; I < m_Count; ++I) { const auto& P = m_Particles[I]; m_InverseMass += P.InverseMass * P.Weight * P.Weight; }
+		for (int I = 0; I < m_Count; ++I)
+		{
+		    const Riemann::SurfaceContactConstraint::Particle &P = m_Particles[I];
+		    m_InverseMass += P.InverseMass * P.Weight * P.Weight;
+		}
 	}
 	void SurfaceContactConstraint::Refresh(const SurfaceContactParticle* A, int CountA, const SurfaceContactParticle* B, int CountB,
 		const SurfaceContact& Contact, double Thickness)
@@ -113,8 +129,9 @@ namespace Riemann
 		DVector Separation(0);
 		for (int I = 0; I < m_Count; ++I)
 		{
-			const auto& P = m_Particles[I]; const DVector Position = ToDouble(*P.Position);
-			if (!Finite(Position)) throw std::invalid_argument("Non-finite surface contact position");
+			const Riemann::SurfaceContactConstraint::Particle& P = m_Particles[I]; const DVector Position = ToDouble(*P.Position);
+			if (!Finite(Position))
+			    throw std::invalid_argument("Non-finite surface contact position");
 			Separation += Position * P.Weight;
 		}
 		return Separation;
@@ -130,49 +147,62 @@ namespace Riemann
 		   barycentric corrections preserve the free system's center of mass.
 		   This explicitly overrides compliance and is only used for hard barriers. */
 		const double Error = GetNormalGap();
-		if (!(m_InverseMass > 0) || Error >= 0) return false;
+		if (!(m_InverseMass > 0) || Error >= 0)
+		    return false;
 		const double Correction = -Error / m_InverseMass;
-		if (!std::isfinite(Correction + m_NormalMultiplier)) throw std::overflow_error("Surface separation multiplier overflow");
+		if (!std::isfinite(Correction + m_NormalMultiplier))
+		    throw std::overflow_error("Surface separation multiplier overflow");
 		std::array<Vector3, 6> Positions;
 		for (int I = 0; I < m_Count; ++I)
 		{
-			const auto& P = m_Particles[I];
+			const Riemann::SurfaceContactConstraint::Particle& P = m_Particles[I];
 			const DVector Position = ToDouble(*P.Position) + m_Normal * (Correction * P.InverseMass * P.Weight);
 			Positions[I] = Vector3((float)Position.x, (float)Position.y, (float)Position.z);
-			if (!Finite(ToDouble(Positions[I]))) throw std::overflow_error("Surface separation projection overflow");
+			if (!Finite(ToDouble(Positions[I])))
+			    throw std::overflow_error("Surface separation projection overflow");
 		}
-		for (int I = 0; I < m_Count; ++I) *m_Particles[I].Position = Positions[I];
+		for (int I = 0; I < m_Count; ++I)
+		    *m_Particles[I].Position = Positions[I];
 		m_NormalMultiplier += Correction;
 		return true;
 	}
 	bool SurfaceContactConstraint::Solve(double Dt)
 	{
-		if (!std::isfinite(Dt) || Dt <= 0) throw std::invalid_argument("Invalid surface contact time step");
-		const DVector Separation = this->Separation();
-		if (!(m_InverseMass > 0)) return false;
-		const double Error = m_Normal.Dot(Separation) - m_Thickness, DtSquared = (double)Dt * Dt;
-		// Multiply by dt^2, then scale. Neither compliance/dt^2 nor alpha*lambda
-		// needs to be representable for a valid finite compliant response.
-		const double Weight = m_InverseMass * DtSquared, Scale = std::max(Weight, m_Material.Compliance);
-		const double Compliance = m_Material.Compliance / Scale, Denominator = Weight / Scale + Compliance;
-		const double Normal = std::max(0.0, m_NormalMultiplier - (Error * DtSquared / Scale + Compliance * m_NormalMultiplier) / Denominator);
-		const DVector Displacement = Separation - m_Reference;
-		const DVector Slip = Displacement - m_Normal * m_Normal.Dot(Displacement);
-		DVector Tangent = m_TangentMultiplier - Slip / m_InverseMass;
-		const double TangentLength = std::hypot(std::hypot(Tangent.x, Tangent.y), Tangent.z);
-		const bool Sliding = TangentLength > m_Material.StaticFriction * Normal;
-		if (Sliding && TangentLength > 0) Tangent = Tangent * (m_Material.DynamicFriction * Normal / TangentLength);
-		const DVector Delta = m_Normal * (Normal - m_NormalMultiplier) + (Tangent - m_TangentMultiplier);
-		if (!std::isfinite(Normal) || !Finite(Tangent) || !Finite(Delta)) throw std::overflow_error("Surface contact multiplier overflow");
-		std::array<Vector3, 6> Positions;
-		for (int I = 0; I < m_Count; ++I)
-		{
-			const auto& P = m_Particles[I]; const DVector Position = ToDouble(*P.Position) + Delta * (P.InverseMass * P.Weight);
-			Positions[I] = Vector3((float)Position.x, (float)Position.y, (float)Position.z);
-			if (!Finite(ToDouble(Positions[I]))) throw std::overflow_error("Surface contact correction overflow");
-		}
-		for (int I = 0; I < m_Count; ++I) *m_Particles[I].Position = Positions[I];
-		m_NormalMultiplier = Normal; m_TangentMultiplier = Tangent; m_Sliding = Sliding;
-		return Delta.SquareLength() > 0;
+	    if (!std::isfinite(Dt) || Dt <= 0)
+		throw std::invalid_argument("Invalid surface contact time step");
+	    const DVector Separation = this->Separation();
+	    if (!(m_InverseMass > 0))
+		return false;
+	    const double Error = m_Normal.Dot(Separation) - m_Thickness, DtSquared = (double)Dt * Dt;
+	    // Multiply by dt^2, then scale. Neither compliance/dt^2 nor alpha*lambda
+	    // needs to be representable for a valid finite compliant response.
+	    const double Weight = m_InverseMass * DtSquared, Scale = std::max(Weight, m_Material.Compliance);
+	    const double Compliance = m_Material.Compliance / Scale, Denominator = Weight / Scale + Compliance;
+	    const double Normal = std::max(0.0, m_NormalMultiplier - (Error * DtSquared / Scale + Compliance * m_NormalMultiplier) / Denominator);
+	    const DVector Displacement = Separation - m_Reference;
+	    const DVector Slip = Displacement - m_Normal * m_Normal.Dot(Displacement);
+	    DVector Tangent = m_TangentMultiplier - Slip / m_InverseMass;
+	    const double TangentLength = std::hypot(std::hypot(Tangent.x, Tangent.y), Tangent.z);
+	    const bool Sliding = TangentLength > m_Material.StaticFriction * Normal;
+	    if (Sliding && TangentLength > 0)
+		Tangent = Tangent * (m_Material.DynamicFriction * Normal / TangentLength);
+	    const DVector Delta = m_Normal * (Normal - m_NormalMultiplier) + (Tangent - m_TangentMultiplier);
+	    if (!std::isfinite(Normal) || !Finite(Tangent) || !Finite(Delta))
+		throw std::overflow_error("Surface contact multiplier overflow");
+	    std::array<Vector3, 6> Positions;
+	    for (int I = 0; I < m_Count; ++I)
+	    {
+		const Riemann::SurfaceContactConstraint::Particle &P = m_Particles[I];
+		const DVector Position = ToDouble(*P.Position) + Delta * (P.InverseMass * P.Weight);
+		Positions[I] = Vector3((float)Position.x, (float)Position.y, (float)Position.z);
+		if (!Finite(ToDouble(Positions[I])))
+		    throw std::overflow_error("Surface contact correction overflow");
+	    }
+	    for (int I = 0; I < m_Count; ++I)
+		*m_Particles[I].Position = Positions[I];
+	    m_NormalMultiplier = Normal;
+	    m_TangentMultiplier = Tangent;
+	    m_Sliding = Sliding;
+	    return Delta.SquareLength() > 0;
 	}
 }

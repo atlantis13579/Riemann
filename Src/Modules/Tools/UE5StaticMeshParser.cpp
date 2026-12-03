@@ -800,7 +800,7 @@ namespace
 				Stream << ", triangle-type=" << TriangleIndicesIt->second.Type << ", extent=" << TriangleIndicesIt->second.Extent;
 			}
 			Stream << ", vertex-attributes=";
-			for (const auto& Attribute : VerticesIt->second.Attributes)
+			for (const std::pair<const std::string, Riemann::MeshAttribute>& Attribute : VerticesIt->second.Attributes)
 			{
 				Stream << '[' << Attribute.first << ']';
 			}

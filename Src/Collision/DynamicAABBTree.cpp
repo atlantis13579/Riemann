@@ -10,8 +10,9 @@ namespace Riemann
 {
 DynamicAABBTree::DynamicAABBTree(float Padding) : m_Padding(Padding)
 {
-	if (!std::isfinite(Padding) || Padding < 0) throw std::invalid_argument("Invalid dynamic tree padding");
-	Clear();
+    if (!std::isfinite(Padding) || Padding < 0)
+	throw std::invalid_argument("Invalid dynamic tree padding");
+    Clear();
 }
 
 DynamicAABBTree::~DynamicAABBTree()

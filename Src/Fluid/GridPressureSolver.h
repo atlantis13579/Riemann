@@ -39,7 +39,8 @@ namespace Riemann
 			for (int X = 0; X < Resolution.x; ++X)
 			{
 				const int Index = X + Y * Stride[1] + Z * Stride[2];
-				if (Density[Index] <= ActiveThreshold) continue;
+				if (Density[Index] <= ActiveThreshold)
+				    continue;
 				Row Cell;
 				Cell.Index = Index;
 				Cell.Diagonal = 0.0f;
@@ -52,9 +53,11 @@ namespace Riemann
 					const int Neighbor = Index + (Side == 0 ? -Stride[Axis] : Stride[Axis]);
 					Cell.Neighbor[Axis * 2 + Side] = Inside && Density[Neighbor] > ActiveThreshold
 						? Neighbor : Count;
-					if (Inside || (OpenTop && Axis == 1 && Side == 1)) Cell.Diagonal += Weight[Axis];
+					if (Inside || (OpenTop && Axis == 1 && Side == 1))
+					    Cell.Diagonal += Weight[Axis];
 				}
-				if (!(Cell.Diagonal > 0.0f)) continue;
+				if (!(Cell.Diagonal > 0.0f))
+				    continue;
 				Cell.InverseDiagonal = 1.0f / Cell.Diagonal;
 				m_Rows.push_back(Cell);
 				const float Residual = -RightHandSideScale * Divergence[Index];
@@ -78,7 +81,8 @@ namespace Riemann
 					m_Product[Cell.Index] = Product;
 					Denominator += (double)m_Search[Cell.Index] * Product;
 				}
-				if (!(Denominator > 0.0) || !(Sigma > 0.0)) break;
+				if (!(Denominator > 0.0) || !(Sigma > 0.0))
+				    break;
 				const float Alpha = (float)(Sigma / Denominator);
 				double NextSigma = 0.0;
 				MaxResidual = 0.0f;

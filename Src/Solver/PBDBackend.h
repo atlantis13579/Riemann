@@ -33,7 +33,7 @@ namespace Riemann
 	{
 		PBDBackendIndices Bodies; // x/y: body indices, z: signed separation/slop, w: external patch friction.
 		PBDBackendVector AnchorA, AnchorB; // Body-local COM offsets; AnchorA.w is optional solver slop.
-		PBDBackendVector Normal, Tangent, Binormal;
+		PBDBackendVector Normal, Tangent, Binormal; // Tangent.w and Binormal.w are target slip speeds.
 		PBDBackendVector Lambda; // Position, normal velocity, tangent, binormal multipliers.
 		PBDBackendVector Material; // Restitution velocity, dynamic/static friction, rest offset.
 	};

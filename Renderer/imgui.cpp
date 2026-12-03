@@ -222,8 +222,10 @@ static bool buttonLogic(unsigned int id, bool over, bool enabled = true)
 {
     if (!enabled)
     {
-        if (isActive(id)) clearActive();
-        if (isHot(id)) g_state.hot = 0;
+	if (isActive(id))
+	    clearActive();
+	if (isHot(id))
+	    g_state.hot = 0;
         return false;
     }
 	bool res = false;
@@ -379,9 +381,11 @@ void imguiEndScrollArea()
 	if (barHeight < 1)
 	{
 		float barY = (float)(y - sbot)/(float)sh;
-		if (barY < 0) barY = 0;
-		if (barY > 1) barY = 1;
-		
+		if (barY < 0)
+		    barY = 0;
+		if (barY > 1)
+		    barY = 1;
+
 		// Handle scroll bar logic.
 		unsigned int hid = g_scrollId;
 		int hx = x;
@@ -403,8 +407,10 @@ void imguiEndScrollArea()
 			if (g_state.dragY != g_state.my)
 			{
 				u = g_state.dragOrig + (g_state.my - g_state.dragY) / (float)range;
-				if (u < 0) u = 0;
-				if (u > 1) u = 1;
+				if (u < 0)
+				    u = 0;
+				if (u > 1)
+				    u = 1;
 				*g_scrollVal = (int)((1-u) * (sh - h));
 			}
 		}
@@ -423,8 +429,10 @@ void imguiEndScrollArea()
 			if (g_state.scroll)
 			{
 				*g_scrollVal += 20*g_state.scroll;
-				if (*g_scrollVal < 0) *g_scrollVal = 0;
-				if (*g_scrollVal > (sh - h)) *g_scrollVal = (sh - h);
+				if (*g_scrollVal < 0)
+				    *g_scrollVal = 0;
+				if (*g_scrollVal > (sh - h))
+				    *g_scrollVal = (sh - h);
 			}
 		}
 	}
@@ -578,7 +586,8 @@ bool imguiCombo(const char* text, int* selected, const char** items, int itemCou
 	}
 
 	addGfxCmdRoundedRect((float)x, (float)y, (float)w, (float)h, 4.0f, imguiRGBA(0, 0, 0, 160));
-	if (!enabled && g_openComboId == id) g_openComboId = 0;
+	if (!enabled && g_openComboId == id)
+	    g_openComboId = 0;
 	const unsigned int textColor = enabled && (!itemEnabled || itemEnabled[*selected])
 		? (isHot(id) ? imguiRGBA(255, 196, 0, 255) : imguiRGBA(255, 255, 255, 220))
 		: imguiRGBA(128, 128, 128, 200);
@@ -656,8 +665,10 @@ bool imguiSlider(const char* text, float* val, float vmin, float vmax, float vin
 	const int range = w - SLIDER_MARKER_WIDTH;
 
 	float u = (*val - vmin) / (vmax-vmin);
-	if (u < 0) u = 0;
-	if (u > 1) u = 1;
+	if (u < 0)
+	    u = 0;
+	if (u > 1)
+	    u = 1;
 	int m = (int)(u * range);
 
 	bool over = enabled && inRect(x+m, y, SLIDER_MARKER_WIDTH, SLIDER_HEIGHT);
@@ -674,8 +685,10 @@ bool imguiSlider(const char* text, float* val, float vmin, float vmax, float vin
 		if (g_state.dragX != g_state.mx)
 		{
 			u = g_state.dragOrig + (float)(g_state.mx - g_state.dragX) / (float)range;
-			if (u < 0) u = 0;
-			if (u > 1) u = 1;
+			if (u < 0)
+			    u = 0;
+			if (u > 1)
+			    u = 1;
 			*val = vmin + u*(vmax-vmin);
 			*val = floorf(*val/vinc+0.5f)*vinc; // Snap to vinc
 			m = (int)(u * range);

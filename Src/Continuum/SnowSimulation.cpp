@@ -1,4 +1,5 @@
 #include "SnowSimulation.h"
+#include "../RigidBodyDynamics/WorldState.h"
 #include "SnowGPUBackend.h"
 #include "MPMContact.h"
 
@@ -32,18 +33,27 @@ namespace Riemann
 			const float Inverse = 1 / S.CellSize;
 			const Vector Grid = (P.Position - S.BoundsMin) * Inverse;
 			int Base[3]; Vector F;
-			for (int A = 0; A < 3; ++A) { Base[A] = (int)floorf(Grid[A] - 0.5f); F[A] = Grid[A] - Base[A]; }
-			for (int Z = 0; Z < 3; ++Z) for (int Y = 0; Y < 3; ++Y) for (int X = 0; X < 3; ++X)
+			for (int A = 0; A < 3; ++A)
 			{
-				const int K = (Z * 3 + Y) * 3 + X;
-				const float WX = MPM::Weight(X,F.x), WY = MPM::Weight(Y,F.y), WZ = MPM::Weight(Z,F.z);
-				St.Index[K] = ((Base[2] + Z) * Height + Base[1] + Y) * Width + Base[0] + X;
-				St.Weight[K] = WX * WY * WZ;
-				St.Offset[0][K] = (X-F.x)*S.CellSize; St.Offset[1][K] = (Y-F.y)*S.CellSize; St.Offset[2][K] = (Z-F.z)*S.CellSize;
-				if (S.Transfer == MPMTransfer::MLS)
-					for (int A = 0; A < 3; ++A) St.Gradient[A][K] = 4 * Inverse * Inverse * St.Weight[K] * St.Offset[A][K];
-				else
+			    Base[A] = (int)floorf(Grid[A] - 0.5f);
+			    F[A] = Grid[A] - Base[A];
+			}
+			for (int Z = 0; Z < 3; ++Z)
+			    for (int Y = 0; Y < 3; ++Y)
+				for (int X = 0; X < 3; ++X)
 				{
+				    const int K = (Z * 3 + Y) * 3 + X;
+				    const float WX = MPM::Weight(X, F.x), WY = MPM::Weight(Y, F.y), WZ = MPM::Weight(Z, F.z);
+				    St.Index[K] = ((Base[2] + Z) * Height + Base[1] + Y) * Width + Base[0] + X;
+				    St.Weight[K] = WX * WY * WZ;
+				    St.Offset[0][K] = (X - F.x) * S.CellSize;
+				    St.Offset[1][K] = (Y - F.y) * S.CellSize;
+				    St.Offset[2][K] = (Z - F.z) * S.CellSize;
+				    if (S.Transfer == MPMTransfer::MLS)
+					for (int A = 0; A < 3; ++A)
+					    St.Gradient[A][K] = 4 * Inverse * Inverse * St.Weight[K] * St.Offset[A][K];
+				    else
+				    {
 					St.Gradient[0][K] = MPM::Derivative(X,F.x)*WY*WZ*Inverse;
 					St.Gradient[1][K] = WX*MPM::Derivative(Y,F.y)*WZ*Inverse;
 					St.Gradient[2][K] = WX*WY*MPM::Derivative(Z,F.z)*Inverse;
@@ -90,7 +100,11 @@ namespace Riemann
 				for (int A = 0; A < 3; ++A)
 				{
 					float V = P.Velocity[A], F = 0;
-					for (int B = 0; B < 3; ++B) { V += C(A,B)*S.Offset[B][K+Lane]; F += Stress(A,B)*S.Gradient[B][K+Lane]; }
+					for (int B = 0; B < 3; ++B)
+					{
+					    V += C(A, B) * S.Offset[B][K + Lane];
+					    F += Stress(A, B) * S.Gradient[B][K + Lane];
+					}
 					Momentum[A][Lane] = Mass[Lane]*V; Force[A][Lane] = -P.Volume*F;
 				}
 			}
@@ -100,29 +114,50 @@ namespace Riemann
 
 	SnowSimulation::SnowSimulation(const SnowSettings& Settings) : m_Settings(Settings) { PrepareGrid(); }
 	SnowSimulation::~SnowSimulation() = default;
+	void SnowSimulation::CaptureState(PhysicsStateRecorder& state)
+	{
+		// Each device step uploads these particles and clears its transient grid.
+		state.Save(m_Settings, m_Capsule, m_CapsuleTarget, m_Statistics, m_Particles,
+			m_PendingTime, m_Backend, m_GPU, m_BackendError);
+	}
+
 	bool SnowSimulation::IsBackendAvailable(SnowBackend Backend)
 	{
-		if (Backend == SnowBackend::CPU) return true;
+	    if (Backend == SnowBackend::CPU)
+		return true;
 #if RIEMANN_MPM_SSE || RIEMANN_MPM_NEON
-		if (Backend == SnowBackend::SIMD) return true;
+	    if (Backend == SnowBackend::SIMD)
+		return true;
 #endif
-		if (Backend > SnowBackend::SIMD && Backend <= SnowBackend::Metal) return IsSnowGPUBackendAvailable(Backend);
-		return false;
+	    if (Backend > SnowBackend::SIMD && Backend <= SnowBackend::Metal)
+		return IsSnowGPUBackendAvailable(Backend);
+	    return false;
 	}
 	bool SnowSimulation::SetBackend(SnowBackend Backend)
 	{
-		if (!IsBackendAvailable(Backend)) { m_BackendError = "Requested snow backend is unavailable"; return false; }
+	    if (!IsBackendAvailable(Backend))
+	    {
+		m_BackendError = "Requested snow backend is unavailable";
+		return false;
+	    }
 		std::unique_ptr<SnowGPUBackend> GPU;
-		if (Backend == SnowBackend::CUDA) GPU = CreateSnowCUDA();
-		if (Backend == SnowBackend::ComputeShader) GPU = CreateSnowDX11();
-		if (Backend == SnowBackend::Metal) GPU = CreateSnowMetal();
-		if (Backend > SnowBackend::SIMD && !GPU) { m_BackendError = "Snow GPU backend creation failed"; return false; }
+		if (Backend == SnowBackend::CUDA)
+		    GPU = CreateSnowCUDA();
+		if (Backend == SnowBackend::ComputeShader)
+		    GPU = CreateSnowDX11();
+		if (Backend == SnowBackend::Metal)
+		    GPU = CreateSnowMetal();
+		if (Backend > SnowBackend::SIMD && !GPU)
+		{
+		    m_BackendError = "Snow GPU backend creation failed";
+		    return false;
+		}
 		m_GPU = std::move(GPU); m_Backend = Backend; m_BackendError.clear(); return true;
 	}
 	void SnowSimulation::PrepareGrid()
 	{
-		const auto& S = m_Settings;
-		const auto& M = S.Material;
+		const Riemann::SnowSettings& S = m_Settings;
+		const Riemann::MPM::Material& M = S.Material;
 		const Vector Span = S.BoundsMax - S.BoundsMin;
 		if (!std::isfinite(S.CellSize) || S.CellSize <= 0 || !std::isfinite(Span.x+Span.y+Span.z) ||
 			Span.x < 6*S.CellSize || Span.y < 6*S.CellSize || Span.z < 6*S.CellSize ||
@@ -140,10 +175,16 @@ namespace Riemann
 			throw std::invalid_argument("Invalid 3D MPM settings");
 		m_Width = (int)ceilf(Span.x/S.CellSize)+1; m_Height = (int)ceilf(Span.y/S.CellSize)+1; m_Depth = (int)ceilf(Span.z/S.CellSize)+1;
 		m_Grid.resize((size_t)m_Width*m_Height*m_Depth);
-		for (auto& P : m_Particles) for (int A = 0; A < 3; ++A)
-		{
+		for (Riemann::SnowParticle &P : m_Particles)
+		    for (int A = 0; A < 3; ++A)
+		    {
 			const float Confined = MPM::Clamp(P.Position[A], S.BoundsMin[A]+1.5f*S.CellSize, S.BoundsMax[A]-1.5f*S.CellSize);
-			if (P.Position[A] != Confined) { P.Position[A] = Confined; P.Velocity = {}; P.Affine = {}; }
+			if (P.Position[A] != Confined)
+			{
+			    P.Position[A] = Confined;
+			    P.Velocity = {};
+			    P.Affine = {};
+			}
 		}
 	}
 	void SnowSimulation::Clear()
@@ -187,13 +228,22 @@ namespace Riemann
 		{
 			Minimum[A] = fmaxf(Minimum[A],m_Settings.BoundsMin[A]+2*m_Settings.CellSize);
 			Maximum[A] = fminf(Maximum[A],m_Settings.BoundsMax[A]-2*m_Settings.CellSize);
-			if (Minimum[A] >= Maximum[A]) return;
+			if (Minimum[A] >= Maximum[A])
+			    return;
 		}
 		const Vector Span = Maximum-Minimum;
 		if ((double)Span.x*Span.y*Span.z/(Spacing*Spacing*Spacing)+m_Particles.size() > 1000000)
 			throw std::invalid_argument("Snow particle capacity exceeded");
 		uint32_t Seed = 0x9e3779b9u;
-		const auto Jitter = [&]() { Seed ^= Seed<<13; Seed ^= Seed>>17; Seed ^= Seed<<5; return ((Seed&65535u)/65535.0f-0.5f)*0.3f*Spacing; };
+		struct JitterCallable
+		{
+			uint32_t& Seed;
+			float& Spacing;
+
+			float operator()() const
+			{ Seed ^= Seed<<13; Seed ^= Seed>>17; Seed ^= Seed<<5; return ((Seed&65535u)/65535.0f-0.5f)*0.3f*Spacing; }
+		};
+		const JitterCallable Jitter{Seed, Spacing};
 		for (float Z=Minimum.z+0.5f*Spacing;Z<Maximum.z;Z+=Spacing)
 			for (float Y=Minimum.y+0.5f*Spacing;Y<Maximum.y;Y+=Spacing)
 				for (float X=Minimum.x+0.5f*Spacing;X<Maximum.x;X+=Spacing)
@@ -206,7 +256,7 @@ namespace Riemann
 	void SnowSimulation::StepCPU(float Dt, bool Simd)
 	{
 		std::fill(m_Grid.begin(),m_Grid.end(),GridNode{});
-		for (const auto& P : m_Particles)
+		for (const Riemann::SnowParticle& P : m_Particles)
 		{
 			const Stencil St = MakeStencil(P,m_Settings,m_Width,m_Height);
 			const Matrix Stress = MPM::Stress(P.Elastic,P.Affine,P.PlasticVolume,m_Settings.Material);
@@ -218,14 +268,19 @@ namespace Riemann
 					float Mass[4], Momentum[3][4], Force[3][4]; TransferBatch(P,C,Stress,St,K,Mass,Momentum,Force);
 					for (int Lane=0;Lane<4 && K+Lane<27;++Lane)
 					{
-						auto& Node = m_Grid[St.Index[K+Lane]]; Node.Mass += Mass[Lane];
-						for (int A=0;A<3;++A) { Node.Momentum[A] += Momentum[A][Lane]; Node.Force[A] += Force[A][Lane]; }
+						Riemann::SnowSimulation::GridNode& Node = m_Grid[St.Index[K+Lane]]; Node.Mass += Mass[Lane];
+						for (int A = 0; A < 3; ++A)
+						{
+						    Node.Momentum[A] += Momentum[A][Lane];
+						    Node.Force[A] += Force[A][Lane];
+						}
 					}
 				}
 			}
-			else for (int K=0;K<27;++K)
+			else
+				for (int K=0;K<27;++K)
 			{
-				auto& Node = m_Grid[St.Index[K]];
+				Riemann::SnowSimulation::GridNode& Node = m_Grid[St.Index[K]];
 				const float Mass = St.Weight[K]*P.Mass;
 				const Vector Offset(St.Offset[0][K],St.Offset[1][K],St.Offset[2][K]);
 				const Vector Gradient(St.Gradient[0][K],St.Gradient[1][K],St.Gradient[2][K]);
@@ -233,27 +288,32 @@ namespace Riemann
 			}
 		}
 		const float Dx = m_Settings.CellSize;
-		for (int Z=0;Z<m_Depth;++Z) for (int Y=0;Y<m_Height;++Y) for (int X=0;X<m_Width;++X)
-		{
-			auto& Node = m_Grid[(Z*m_Height+Y)*m_Width+X];
-			if (Node.Mass <= 0) continue;
-			Node.OldVelocity = Node.Momentum/Node.Mass;
-			Vector Velocity = Node.OldVelocity+(Node.Force/Node.Mass+m_Settings.Gravity)*Dt;
-			const Vector Position = m_Settings.BoundsMin+Vector((float)X,(float)Y,(float)Z)*Dx;
-			const int Coordinate[3] = {X,Y,Z};
-			// The first node above ground still transfers momentum from particles at the floor.
-			if (Y < 3) Velocity = MPM::GroundContact(Velocity,m_Settings.GroundFriction);
-			for (int A=0;A<3;++A)
-				if ((Coordinate[A]<2 && Velocity[A]<0) || (Position[A]>m_Settings.BoundsMax[A]-2*Dx && Velocity[A]>0)) Velocity[A]=0;
-			Node.Momentum = MPM::Contact(Position,Velocity,m_Capsule,0.25f*Dx);
-		}
-		for (auto& P : m_Particles)
+		for (int Z = 0; Z < m_Depth; ++Z)
+		    for (int Y = 0; Y < m_Height; ++Y)
+			for (int X = 0; X < m_Width; ++X)
+			{
+			    Riemann::SnowSimulation::GridNode &Node = m_Grid[(Z * m_Height + Y) * m_Width + X];
+			    if (Node.Mass <= 0)
+				continue;
+			    Node.OldVelocity = Node.Momentum / Node.Mass;
+			    Vector Velocity = Node.OldVelocity + (Node.Force / Node.Mass + m_Settings.Gravity) * Dt;
+			    const Vector Position = m_Settings.BoundsMin + Vector((float)X, (float)Y, (float)Z) * Dx;
+			    const int Coordinate[3] = {X, Y, Z};
+			    // The first node above ground still transfers momentum from particles at the floor.
+			    if (Y < 3)
+				Velocity = MPM::GroundContact(Velocity, m_Settings.GroundFriction);
+			    for (int A = 0; A < 3; ++A)
+				if ((Coordinate[A] < 2 && Velocity[A] < 0) || (Position[A] > m_Settings.BoundsMax[A] - 2 * Dx && Velocity[A] > 0))
+				    Velocity[A] = 0;
+			    Node.Momentum = MPM::Contact(Position, Velocity, m_Capsule, 0.25f * Dx);
+			}
+		for (Riemann::SnowParticle& P : m_Particles)
 		{
 			const Stencil St = MakeStencil(P,m_Settings,m_Width,m_Height);
 			Vector PIC, Change; Matrix Gradient, Affine;
 			for (int K=0;K<27;++K)
 			{
-				const auto& Node = m_Grid[St.Index[K]];
+				const Riemann::SnowSimulation::GridNode& Node = m_Grid[St.Index[K]];
 				const Vector Weighted = Node.Momentum*St.Weight[K];
 				PIC += Weighted; Change += (Node.Momentum-Node.OldVelocity)*St.Weight[K];
 				Gradient = Gradient+MPM::Outer(Node.Momentum,{St.Gradient[0][K],St.Gradient[1][K],St.Gradient[2][K]});
@@ -269,7 +329,7 @@ namespace Riemann
 	void SnowSimulation::GatherStatistics()
 	{
 		m_Statistics.TotalMass = 0; m_Statistics.Momentum = {}; m_Statistics.MaximumSpeed = 0;
-		for (const auto& P : m_Particles)
+		for (const Riemann::SnowParticle& P : m_Particles)
 		{
 			if (!std::isfinite(P.Position.x+P.Position.y+P.Position.z+P.Velocity.x+P.Velocity.y+P.Velocity.z+P.Elastic.Determinant()+P.PlasticVolume))
 				throw std::runtime_error("3D MPM produced a non-finite particle state");
@@ -279,41 +339,65 @@ namespace Riemann
 	}
 	void SnowSimulation::Step(float DeltaTime)
 	{
-		if (!std::isfinite(DeltaTime) || DeltaTime<0) throw std::invalid_argument("Invalid 3D MPM timestep");
-		PrepareGrid();
-		if (!std::isfinite(m_CapsuleTarget.x+m_CapsuleTarget.z+m_Capsule.Center.x+m_Capsule.Center.y+m_Capsule.Center.z+m_Capsule.Radius+m_Capsule.HalfLength+m_Capsule.Friction) ||
-			m_Capsule.Radius<=0 || m_Capsule.HalfLength<0 || m_Capsule.Friction<0) throw std::invalid_argument("Invalid snow capsule");
-		const auto Start = std::chrono::steady_clock::now();
-		m_Statistics.Substeps = 0; m_Statistics.SimulatedTime = 0;
-		m_PendingTime = fminf(m_PendingTime+DeltaTime,0.25f);
-		if (m_Particles.empty()) m_PendingTime=0;
-		while (m_PendingTime>1.e-7f && m_Statistics.Substeps<m_Settings.MaximumSubsteps && !m_Particles.empty())
+		Step(DeltaTime, true);
+	}
+
+	void SnowSimulation::Step(float DeltaTime, bool useFrameBudget)
+	{
+	    if (!std::isfinite(DeltaTime) || DeltaTime < 0)
+		throw std::invalid_argument("Invalid 3D MPM timestep");
+	    PrepareGrid();
+	    if (!std::isfinite(m_CapsuleTarget.x + m_CapsuleTarget.z + m_Capsule.Center.x + m_Capsule.Center.y + m_Capsule.Center.z + m_Capsule.Radius + m_Capsule.HalfLength + m_Capsule.Friction) ||
+		m_Capsule.Radius <= 0 || m_Capsule.HalfLength < 0 || m_Capsule.Friction < 0)
+		throw std::invalid_argument("Invalid snow capsule");
+	    const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+	    m_Statistics.Substeps = 0;
+	    m_Statistics.SimulatedTime = 0;
+	    m_PendingTime = fminf(m_PendingTime + DeltaTime, 0.25f);
+	    if (m_Particles.empty())
+		m_PendingTime = 0;
+	    while (m_PendingTime > 1.e-7f && m_Statistics.Substeps < m_Settings.MaximumSubsteps && !m_Particles.empty())
+	    {
+		GatherStatistics();
+		float Mu, Lambda;
+		MPM::Lame(m_Settings.Material, 0.4f, Mu, Lambda);
+		const float Wave = sqrtf((Lambda + 2 * Mu) / m_Settings.Density), Dx = m_Settings.CellSize;
+		const float CFL = 0.35f * Dx / (Wave + m_Statistics.MaximumSpeed + 5);
+		const float Viscous = 0.15f * m_Settings.Density * Dx * Dx / fmaxf(m_Settings.Material.Viscosity, 0.001f);
+		const float Dt = std::min({m_PendingTime, CFL, Viscous, 1.0f / 120});
+		Vector Target = m_CapsuleTarget;
+		Target.y = m_Capsule.Center.y;
+		for (int A : {0, 2})
+		    Target[A] = MPM::Clamp(Target[A], m_Settings.BoundsMin[A] + m_Capsule.Radius + 2 * Dx, m_Settings.BoundsMax[A] - m_Capsule.Radius - 2 * Dx);
+		m_Capsule.Velocity = (Target - m_Capsule.Center) / Dt;
+		const float Speed = m_Capsule.Velocity.Length();
+		if (Speed > 5)
+		    m_Capsule.Velocity = m_Capsule.Velocity * (5 / Speed);
+		m_Capsule.Center += m_Capsule.Velocity * Dt;
+		if (m_Backend > SnowBackend::SIMD)
 		{
-			GatherStatistics();
-			float Mu,Lambda; MPM::Lame(m_Settings.Material,0.4f,Mu,Lambda);
-			const float Wave = sqrtf((Lambda+2*Mu)/m_Settings.Density), Dx=m_Settings.CellSize;
-			const float CFL = 0.35f*Dx/(Wave+m_Statistics.MaximumSpeed+5);
-			const float Viscous = 0.15f*m_Settings.Density*Dx*Dx/fmaxf(m_Settings.Material.Viscosity,0.001f);
-			const float Dt = std::min({m_PendingTime,CFL,Viscous,1.0f/120});
-			Vector Target=m_CapsuleTarget; Target.y=m_Capsule.Center.y;
-			for (int A : {0,2}) Target[A]=MPM::Clamp(Target[A],m_Settings.BoundsMin[A]+m_Capsule.Radius+2*Dx,m_Settings.BoundsMax[A]-m_Capsule.Radius-2*Dx);
-			m_Capsule.Velocity=(Target-m_Capsule.Center)/Dt;
-			const float Speed=m_Capsule.Velocity.Length();
-			if (Speed>5) m_Capsule.Velocity=m_Capsule.Velocity*(5/Speed);
-			m_Capsule.Center+=m_Capsule.Velocity*Dt;
-			if (m_Backend>SnowBackend::SIMD)
-			{
-				if (!m_GPU) m_GPU=m_Backend==SnowBackend::CUDA ? CreateSnowCUDA() : (m_Backend == SnowBackend::Metal ? CreateSnowMetal() : CreateSnowDX11());
-				if (!m_GPU || !m_GPU->Step(m_Settings,m_Capsule,Dt,m_Particles,m_BackendError))
-				{
-					if (m_BackendError.empty()) m_BackendError="Snow GPU backend failed";
-					m_Backend=SnowBackend::CPU; m_GPU.reset(); StepCPU(Dt,false);
-				}
-			}
-			else StepCPU(Dt,m_Backend==SnowBackend::SIMD);
-			m_PendingTime-=Dt; ++m_Statistics.Substeps; m_Statistics.SimulatedTime+=Dt;
-			if (m_Settings.FrameBudgetMilliseconds>0 && std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-Start).count()>=m_Settings.FrameBudgetMilliseconds) break;
+		    if (!m_GPU)
+			m_GPU = m_Backend == SnowBackend::CUDA ? CreateSnowCUDA() : (m_Backend == SnowBackend::Metal ? CreateSnowMetal() : CreateSnowDX11());
+		    if (!m_GPU || !m_GPU->Step(m_Settings, m_Capsule, Dt, m_Particles, m_BackendError))
+		    {
+			if (m_BackendError.empty())
+			    m_BackendError = "Snow GPU backend failed";
+			m_Backend = SnowBackend::CPU;
+			m_GPU.reset();
+			StepCPU(Dt, false);
+		    }
 		}
+		else
+		    StepCPU(Dt, m_Backend == SnowBackend::SIMD);
+		m_PendingTime -= Dt;
+		++m_Statistics.Substeps;
+		m_Statistics.SimulatedTime += Dt;
+		if (useFrameBudget && m_Settings.FrameBudgetMilliseconds > 0 &&
+			std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - Start).count() >= m_Settings.FrameBudgetMilliseconds)
+		{
+			break;
+		}
+	    }
 		m_Statistics.PendingTime=m_PendingTime; m_Statistics.TimeLimited=m_PendingTime>1.e-5f; GatherStatistics();
 	}
 }

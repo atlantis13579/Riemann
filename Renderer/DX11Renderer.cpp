@@ -422,26 +422,37 @@ public:
 
 	bool CaptureFrame(std::vector<uint32_t>* pixels, uint32_t* width, uint32_t* height) override
 	{
-		if (!pixels || !width || !height || !m_pImmediateContext || !EnsureBackBufferSize()) return false;
-		RenderShadowPass(); RenderMainPass(); RenderImgui();
-		Microsoft::WRL::ComPtr<ID3D11Resource> resource;
-		Microsoft::WRL::ComPtr<ID3D11Texture2D> texture, staging;
-		m_pRenderTargetView->GetResource(&resource);
-		if (FAILED(resource.As(&texture))) return false;
-		D3D11_TEXTURE2D_DESC desc;
-		texture->GetDesc(&desc);
-		if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count != 1) return false;
-		desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
-		if (FAILED(m_pd3dDevice->CreateTexture2D(&desc, nullptr, &staging))) return false;
-		m_pImmediateContext->CopyResource(staging.Get(), texture.Get());
-		D3D11_MAPPED_SUBRESOURCE map;
-		if (FAILED(m_pImmediateContext->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return false;
-		pixels->resize((size_t)desc.Width * desc.Height);
-		for (unsigned y = 0; y < desc.Height; ++y)
-			std::memcpy(pixels->data() + (size_t)y * desc.Width, (const char*)map.pData + y * map.RowPitch, desc.Width * sizeof(uint32_t));
-		m_pImmediateContext->Unmap(staging.Get(), 0);
-		*width = desc.Width; *height = desc.Height;
-		return true;
+	    if (!pixels || !width || !height || !m_pImmediateContext || !EnsureBackBufferSize())
+		return false;
+	    RenderShadowPass();
+	    RenderMainPass();
+	    RenderImgui();
+	    Microsoft::WRL::ComPtr<ID3D11Resource> resource;
+	    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture, staging;
+	    m_pRenderTargetView->GetResource(&resource);
+	    if (FAILED(resource.As(&texture)))
+		return false;
+	    D3D11_TEXTURE2D_DESC desc;
+	    texture->GetDesc(&desc);
+	    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count != 1)
+		return false;
+	    desc.Usage = D3D11_USAGE_STAGING;
+	    desc.BindFlags = 0;
+	    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	    desc.MiscFlags = 0;
+	    if (FAILED(m_pd3dDevice->CreateTexture2D(&desc, nullptr, &staging)))
+		return false;
+	    m_pImmediateContext->CopyResource(staging.Get(), texture.Get());
+	    D3D11_MAPPED_SUBRESOURCE map;
+	    if (FAILED(m_pImmediateContext->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map)))
+		return false;
+	    pixels->resize((size_t)desc.Width * desc.Height);
+	    for (unsigned y = 0; y < desc.Height; ++y)
+		std::memcpy(pixels->data() + (size_t)y * desc.Width, (const char *)map.pData + y * map.RowPitch, desc.Width * sizeof(uint32_t));
+	    m_pImmediateContext->Unmap(staging.Get(), 0);
+	    *width = desc.Width;
+	    *height = desc.Height;
+	    return true;
 	}
 
 	void SetCamera(const Riemann::CameraDesc& camera) override
@@ -504,11 +515,13 @@ public:
 		}
 		for (uint32_t index : meshDesc.Indices)
 		{
-			if (index >= meshDesc.Vertices.size()) return false;
+		    if (index >= meshDesc.Vertices.size())
+			return false;
 		}
 		for (uint32_t index : meshDesc.WireframeIndices)
 		{
-			if (index >= meshDesc.Vertices.size()) return false;
+		    if (index >= meshDesc.Vertices.size())
+			return false;
 		}
 		if ((meshDesc.Topology == Riemann::RenderPrimitiveTopology::Triangles
 				&& meshDesc.Indices.size() % 3 != 0)
@@ -552,7 +565,8 @@ public:
 			bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 			initData.pSysMem = meshDesc.Vertices.data();
 			hr = m_pd3dDevice->CreateBuffer(&bd, &initData, &mesh.pVertexBuffer);
-			if (FAILED(hr)) return false;
+			if (FAILED(hr))
+			    return false;
 
 			bd = {};
 			bd.Usage = D3D11_USAGE_DEFAULT;
@@ -561,7 +575,8 @@ public:
 			initData = {};
 			initData.pSysMem = meshDesc.Indices.data();
 			hr = m_pd3dDevice->CreateBuffer(&bd, &initData, &mesh.pIndexBuffer);
-			if (FAILED(hr)) return false;
+			if (FAILED(hr))
+			    return false;
 
 			if (!meshDesc.WireframeIndices.empty())
 			{
@@ -572,7 +587,8 @@ public:
 				initData = {};
 				initData.pSysMem = meshDesc.WireframeIndices.data();
 				hr = m_pd3dDevice->CreateBuffer(&bd, &initData, &mesh.pWireframeIndexBuffer);
-				if (FAILED(hr)) return false;
+				if (FAILED(hr))
+				    return false;
 			}
 		}
 
@@ -628,13 +644,14 @@ public:
 		{
 			if (mesh.Id == id)
 			{
-				if (vertexCount != mesh.VertexCount || mesh.pVertexBuffer == nullptr) return false;
-				D3D11_BOX range = {};
-				range.right = (UINT)(sizeof(Vertex1) * (size_t)vertexCount);
-				range.bottom = 1;
-				range.back = 1;
-				m_pImmediateContext->UpdateSubresource(mesh.pVertexBuffer, 0, &range, vertices, 0, 0);
-				return true;
+			    if (vertexCount != mesh.VertexCount || mesh.pVertexBuffer == nullptr)
+				return false;
+			    D3D11_BOX range = {};
+			    range.right = (UINT)(sizeof(Vertex1) * (size_t)vertexCount);
+			    range.bottom = 1;
+			    range.back = 1;
+			    m_pImmediateContext->UpdateSubresource(mesh.pVertexBuffer, 0, &range, vertices, 0, 0);
+			    return true;
 			}
 		}
 		return false;
@@ -656,9 +673,14 @@ public:
 		DX11StaticMesh* target = nullptr;
 		for (DX11StaticMesh& mesh : m_AllMesh)
 		{
-			if (mesh.Id == id) { target = &mesh; break; }
+		    if (mesh.Id == id)
+		    {
+			target = &mesh;
+			break;
+		    }
 		}
-		if (target == nullptr) return false;
+		if (target == nullptr)
+		    return false;
 		if (vertexCount == 0)
 		{
 			SafeRelease(target->pWireframeIndexBuffer);
@@ -674,15 +696,22 @@ public:
 		}
 		for (int index = 0; index < indexCount; ++index)
 		{
-			if (indices[index] >= (uint32_t)vertexCount) return false;
+		    if (indices[index] >= (uint32_t)vertexCount)
+			return false;
 		}
-		auto GrownCapacity = [](int Current, int Required) -> int
+		struct GrownCapacityCallable
 		{
-			if (Current <= 0) return Required;
-			const int64_t Grown = (int64_t)Current + std::max<int64_t>(1, (int64_t)Current / 2);
-			return (int)std::min<int64_t>(std::numeric_limits<int>::max(),
-				std::max<int64_t>(Grown, Required));
+
+			int operator()(int Current, int Required) const
+			{
+			    if (Current <= 0)
+				return Required;
+			    const int64_t Grown = (int64_t)Current + std::max<int64_t>(1, (int64_t)Current / 2);
+			    return (int)std::min<int64_t>(std::numeric_limits<int>::max(),
+							  std::max<int64_t>(Grown, Required));
+			}
 		};
+		GrownCapacityCallable GrownCapacity{};
 		const int vertexCapacity = vertexCount > target->VertexCapacity
 			? GrownCapacity(target->VertexCapacity, vertexCount) : target->VertexCapacity;
 		const int indexCapacity = indexCount > target->IndexCapacity
@@ -701,7 +730,8 @@ public:
 			desc.Usage = D3D11_USAGE_DEFAULT;
 			desc.ByteWidth = (UINT)(sizeof(Vertex1) * (size_t)vertexCapacity);
 			desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-			if (FAILED(m_pd3dDevice->CreateBuffer(&desc, nullptr, &newVertexBuffer))) return false;
+			if (FAILED(m_pd3dDevice->CreateBuffer(&desc, nullptr, &newVertexBuffer)))
+			    return false;
 		}
 		if (indexCapacity != target->IndexCapacity)
 		{
@@ -1032,9 +1062,11 @@ private:
 
 	Riemann::RenderMode ResolveRenderMode(Riemann::RenderFillMode fillMode) const
 	{
-		if (fillMode == Riemann::RenderFillMode::Solid) return Riemann::RenderMode::Solid;
-		if (fillMode == Riemann::RenderFillMode::Wireframe) return Riemann::RenderMode::Wireframe;
-		return m_RenderMode;
+	    if (fillMode == Riemann::RenderFillMode::Solid)
+		return Riemann::RenderMode::Solid;
+	    if (fillMode == Riemann::RenderFillMode::Wireframe)
+		return Riemann::RenderMode::Wireframe;
+	    return m_RenderMode;
 	}
 
 	bool ShouldRenderUnlit(const DX11StaticMesh& mesh, bool shadowPass, bool outlinePass,
@@ -1097,7 +1129,8 @@ private:
 			}
 		}
 		shaderFile += L"dx11_shader.hlsl";
-		if (!m_Volume.Initialize(m_pd3dDevice, shaderFile.c_str())) return E_FAIL;
+		if (!m_Volume.Initialize(m_pd3dDevice, shaderFile.c_str()))
+		    return E_FAIL;
 
 		ID3DBlob* pVSBlob = nullptr;
 		HRESULT hr = CompileShaderFromFile(shaderFile.c_str(), "MainVS", "vs_4_0", &pVSBlob);
@@ -1118,6 +1151,7 @@ private:
 		{
 			{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
 			{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+			{ "TEXCOORD", 0, DXGI_FORMAT_R32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },
 		};
 
 		hr = m_pd3dDevice->CreateInputLayout(layout, ARRAYSIZE(layout), pVSBlob->GetBufferPointer(), pVSBlob->GetBufferSize(), &m_pVertexLayout);

@@ -27,17 +27,21 @@ namespace Riemann
 		{
 			p->prev = nullptr;
 			p->next = m_root;
-			if (m_root) m_root->prev = p;
+			if (m_root)
+			    m_root->prev = p;
 			m_root = p;
 			++m_size;
 		}
 
 		void remove(T* p)
 		{
-			if (p->next) p->next->prev = p->prev;
-			if (p->prev) p->prev->next = p->next;
-			if (p == m_root) m_root = p->next;
-			--m_size;
+		    if (p->next)
+			p->next->prev = p->prev;
+		    if (p->prev)
+			p->prev->next = p->next;
+		    if (p == m_root)
+			m_root = p->next;
+		    --m_size;
 		}
 
 		class Iterator
@@ -110,17 +114,21 @@ namespace Riemann
 		{
 			p->prev = nullptr;
 			p->next = m_root;
-			if (m_root) m_root->prev = p;
+			if (m_root)
+			    m_root->prev = p;
 			m_root = p;
 			++m_size;
 		}
 
 		void remove(T* p)
 		{
-			if (p->next) p->next->prev = p->prev;
-			if (p->prev) p->prev->next = p->next;
-			if (p == m_root) m_root = p->next;
-			--m_size;
+		    if (p->next)
+			p->next->prev = p->prev;
+		    if (p->prev)
+			p->prev->next = p->next;
+		    if (p == m_root)
+			m_root = p->next;
+		    --m_size;
 		}
 
 		inline bool empty() const
@@ -130,10 +138,11 @@ namespace Riemann
 
 		T* pop()
 		{
-			if (m_root == nullptr) return nullptr;
-			T* p = m_root;
-			remove(m_root);
-			return p;
+		    if (m_root == nullptr)
+			return nullptr;
+		    T *p = m_root;
+		    remove(m_root);
+		    return p;
 		}
 
 		class Iterator

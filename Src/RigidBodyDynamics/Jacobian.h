@@ -48,6 +48,10 @@ namespace Riemann
 		GeneralizedVelocity* m_gb;
 		RagdollImpulseResponse m_Response;
 		bool m_ReducedRagdoll = false;
+		bool m_WriteA = false, m_WriteB = false;
+
+	private:
+		void AddVelocityImpulse(float Impulse);
 	};
 
 	// Velocity Constraint consists of three Jacobian constraint

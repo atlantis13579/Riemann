@@ -49,23 +49,27 @@ namespace Riemann
 
 		bool AttachClothPatchToSphere(ClothSystem& Cloth, Geometry* Shape, int Count, float Compliance)
 		{
-			auto* Body = Shape ? Shape->GetParent<RigidBody>() : nullptr;
-			const auto* Sphere = Shape ? Shape->GetShapeObj<Sphere3>() : nullptr;
-			if (!Body || !Sphere || Count < 1 || Count > 16 || !std::isfinite(Compliance) || Compliance < 0) return false;
+			Riemann::RigidBody* Body = Shape ? Shape->GetParent<RigidBody>() : nullptr;
+			const Riemann::Sphere3* Sphere = Shape ? Shape->GetShapeObj<Sphere3>() : nullptr;
+			if (!Body || !Sphere || Count < 1 || Count > 16 || !std::isfinite(Compliance) || Compliance < 0)
+			    return false;
 			const Vector3 Center = Body->GetGeometryTransform(Shape).LocalToWorld(Sphere->Center);
 			std::vector<std::pair<float, int>> Vertices;
 			for (int I = 0; I < Cloth.GetParticleCount(); ++I)
 			{
-				const auto& P = Cloth.GetParticle(I);
-				if (!P.Pinned && P.InverseMass > 0) Vertices.emplace_back((P.Position - Center).SquareLength(), I);
+				const Riemann::ClothParticle& P = Cloth.GetParticle(I);
+				if (!P.Pinned && P.InverseMass > 0)
+				    Vertices.emplace_back((P.Position - Center).SquareLength(), I);
 			}
-			if ((int)Vertices.size() < Count) return false;
+			if ((int)Vertices.size() < Count)
+			    return false;
 			std::sort(Vertices.begin(), Vertices.end());
 			for (int I = 0; I < Count; ++I)
 			{
 				const int Vertex = Vertices[I].second;
 				Vector3 Normal = (Cloth.GetParticle(Vertex).Position - Center).SafeUnit();
-				if (Normal.IsZero()) Normal = Vector3::UnitZ();
+				if (Normal.IsZero())
+				    Normal = Vector3::UnitZ();
 				const Vector3 Anchor = Center + Normal * (Sphere->Radius + Cloth.GetSettings().Thickness);
 				Cloth.SetParticlePosition(Vertex, Anchor);
 				Cloth.AttachToRigid(BarycentricPoint::Vertex(Vertex), Body, Anchor, Compliance);
@@ -102,7 +106,8 @@ namespace Riemann
 		{
 			// Resolve the built-in definition from the loaded scene so launching the
 			// Viewer from another working directory does not remove its ragdolls.
-			if (SceneDirectory.empty()) return Fallback;
+			if (SceneDirectory.empty())
+			    return Fallback;
 			const std::string Candidate = SceneDirectory + "../Config/default_ragdoll.json";
 			std::ifstream File(Candidate.c_str(), std::ios::in | std::ios::binary);
 			return File ? Candidate : Fallback;
@@ -679,15 +684,15 @@ namespace Riemann
 
 		bool ReadParticleIndices(const JsonValue& value, int indexCount, int particleCount, int* indices)
 		{
-			if (!value.IsArray() || value.arrayValue.size() != (size_t)indexCount) return false;
-			for (int i = 0; i < indexCount; ++i)
-			{
-				const JsonValue& index = value.arrayValue[(size_t)i];
-				if (!index.IsNumber() || !std::isfinite(index.numberValue)
-					|| index.numberValue < 0.0 || index.numberValue >= particleCount
-					|| std::floor(index.numberValue) != index.numberValue) return false;
-				indices[i] = static_cast<int>(index.numberValue);
-			}
+		    if (!value.IsArray() || value.arrayValue.size() != (size_t)indexCount)
+			return false;
+		    for (int i = 0; i < indexCount; ++i)
+		    {
+			const JsonValue &index = value.arrayValue[(size_t)i];
+			if (!index.IsNumber() || !std::isfinite(index.numberValue) || index.numberValue < 0.0 || index.numberValue >= particleCount || std::floor(index.numberValue) != index.numberValue)
+			    return false;
+			indices[i] = static_cast<int>(index.numberValue);
+		    }
 			return true;
 		}
 
@@ -699,9 +704,11 @@ namespace Riemann
 		bool ReadFiniteNumber(const JsonValue& Object, const char* Name, float& Result)
 		{
 			const JsonValue* Value = Object.Find(Name);
-			if (!Value) return true;
+			if (!Value)
+			    return true;
 			if (!Value->IsNumber() || !std::isfinite(Value->numberValue)
-				|| std::abs(Value->numberValue) > std::numeric_limits<float>::max()) return false;
+				|| std::abs(Value->numberValue) > std::numeric_limits<float>::max())
+				return false;
 			Result = (float)Value->numberValue;
 			return true;
 		}
@@ -709,8 +716,10 @@ namespace Riemann
 		bool ReadTypedBool(const JsonValue& Object, const char* Name, bool& Result)
 		{
 			const JsonValue* Value = Object.Find(Name);
-			if (!Value) return true;
-			if (!Value->IsBool()) return false;
+			if (!Value)
+			    return true;
+			if (!Value->IsBool())
+			    return false;
 			Result = Value->boolValue;
 			return true;
 		}
@@ -735,24 +744,29 @@ namespace Riemann
 
 		bool ReadDriveArray(const JsonValue* Array, ScalarJointDrive (&Drives)[3])
 		{
-			if (!Array) return true;
-			if (!Array->IsArray() || Array->arrayValue.size() != 3) return false;
-			for (int Axis = 0; Axis < 3; ++Axis)
-				if (!ReadScalarDrive(Array->arrayValue[Axis], Drives[Axis])) return false;
+		    if (!Array)
 			return true;
+		    if (!Array->IsArray() || Array->arrayValue.size() != 3)
+			return false;
+		    for (int Axis = 0; Axis < 3; ++Axis)
+			if (!ReadScalarDrive(Array->arrayValue[Axis], Drives[Axis]))
+			    return false;
+		    return true;
 		}
 
 		bool ReadDriveVector(const JsonValue* Array, float* Values, size_t Count)
 		{
-			if (!Array) return true;
-			if (!Array->IsArray() || Array->arrayValue.size() != Count) return false;
-			for (size_t Index = 0; Index < Count; ++Index)
-			{
-				const JsonValue& Value = Array->arrayValue[Index];
-				if (!Value.IsNumber() || !std::isfinite(Value.numberValue)
-					|| std::abs(Value.numberValue) > std::numeric_limits<float>::max()) return false;
-				Values[Index] = (float)Value.numberValue;
-			}
+		    if (!Array)
+			return true;
+		    if (!Array->IsArray() || Array->arrayValue.size() != Count)
+			return false;
+		    for (size_t Index = 0; Index < Count; ++Index)
+		    {
+			const JsonValue &Value = Array->arrayValue[Index];
+			if (!Value.IsNumber() || !std::isfinite(Value.numberValue) || std::abs(Value.numberValue) > std::numeric_limits<float>::max())
+			    return false;
+			Values[Index] = (float)Value.numberValue;
+		    }
 			return true;
 		}
 
@@ -764,35 +778,49 @@ namespace Riemann
 		{
 			const JsonValue* Scalar = Object.Find("drive");
 			const JsonValue* Block = Object.Find("drives");
-			if (!Scalar && !Block) return true;
-			if (Scalar && Block) return false;
+			if (!Scalar && !Block)
+			    return true;
+			if (Scalar && Block)
+			    return false;
 			if (Scalar)
 			{
 				ScalarJointDrive Drive;
-				if (!ReadScalarDrive(*Scalar, Drive)) return false;
-				if (Joint->GetType() == PositionConstraintType::Hinge) static_cast<HingeConstraint*>(Joint)->SetDrive(Drive);
-				else if (Joint->GetType() == PositionConstraintType::Slider) static_cast<SliderConstraint*>(Joint)->SetDrive(Drive);
-				else return false;
+				if (!ReadScalarDrive(*Scalar, Drive))
+				    return false;
+				if (Joint->GetType() == PositionConstraintType::Hinge)
+				    static_cast<HingeConstraint *>(Joint)->SetDrive(Drive);
+				else if (Joint->GetType() == PositionConstraintType::Slider)
+				    static_cast<SliderConstraint *>(Joint)->SetDrive(Drive);
+				else
+				    return false;
 				return true;
 			}
-			if (Joint->GetType() != PositionConstraintType::SixDOF || !Block->IsObject()) return false;
+			if (Joint->GetType() != PositionConstraintType::SixDOF || !Block->IsObject())
+			    return false;
 			SixDOFDriveSettings Drives;
 			if (!ReadDriveArray(Block->Find("linear"), Drives.Linear)
-				|| !ReadDriveArray(Block->Find("angular"), Drives.Angular)) return false;
+				|| !ReadDriveArray(Block->Find("angular"), Drives.Angular))
+				return false;
 			if (const JsonValue* Mode = Block->Find("angularMode"))
 			{
-				if (!Mode->IsString()) return false;
-				if (Mode->stringValue == "slerp") Drives.AngularMode = AngularDriveMode::Slerp;
-				else if (Mode->stringValue != "axes") return false;
+			    if (!Mode->IsString())
+				return false;
+			    if (Mode->stringValue == "slerp")
+				Drives.AngularMode = AngularDriveMode::Slerp;
+			    else if (Mode->stringValue != "axes")
+				return false;
 			}
 			if (const JsonValue* Slerp = Block->Find("slerp"))
-				if (!ReadDriveSettings(*Slerp, Drives.Slerp)) return false;
+			    if (!ReadDriveSettings(*Slerp, Drives.Slerp))
+				return false;
 			float Orientation[4] = { 0, 0, 0, 1 }, Velocity[3] = {};
 			if (!ReadDriveVector(Block->Find("orientationTarget"), Orientation, 4)
-				|| !ReadDriveVector(Block->Find("angularVelocityTarget"), Velocity, 3)) return false;
+				|| !ReadDriveVector(Block->Find("angularVelocityTarget"), Velocity, 3))
+				return false;
 			Drives.OrientationTarget = Quaternion(Orientation[0], Orientation[1], Orientation[2], Orientation[3]);
 			Drives.AngularVelocityTarget = Vector3(Velocity[0], Velocity[1], Velocity[2]);
-			if (!Drives.IsValid()) return false;
+			if (!Drives.IsValid())
+			    return false;
 			static_cast<SixDOFConstraint*>(Joint)->SetDrives(Drives);
 			return true;
 		}
@@ -902,8 +930,10 @@ namespace Riemann
 			{
 				return ResolutionPhaseSolver::SequentialImpulse;
 			}
-			if (solver == "pbd") return ResolutionPhaseSolver::PBD;
-			if (solver == "xpbd") return ResolutionPhaseSolver::XPBD;
+			if (solver == "pbd")
+			    return ResolutionPhaseSolver::PBD;
+			if (solver == "xpbd")
+			    return ResolutionPhaseSolver::XPBD;
 			return fallback;
 		}
 
@@ -927,7 +957,8 @@ namespace Riemann
 			{
 				return SolverBackend::CUDA;
 			}
-            if (backend == "metal") return SolverBackend::Metal;
+			if (backend == "metal")
+			    return SolverBackend::Metal;
 			return fallback;
 		}
 
@@ -943,7 +974,8 @@ namespace Riemann
 			const std::string Algorithm = Lowercase(ReadString(value->Find("algorithm"), LegacyTracer ? "incompressible" : "barotropic"));
 			desc.Aerodynamics = AerodynamicsSimulationSettings(Algorithm == "incompressible" ? AerodynamicsAlgorithm::Incompressible
 				: Algorithm == "barotropic" ? AerodynamicsAlgorithm::Barotropic : (AerodynamicsAlgorithm)255);
-			if (LegacyTracer || desc.Type == "aerodynamics_simulation") desc.Type = "aerodynamics3d";
+			if (LegacyTracer || desc.Type == "aerodynamics_simulation")
+			    desc.Type = "aerodynamics3d";
 			desc.Method = Lowercase(ReadString(value->Find("method"), desc.Method));
 			desc.Backend = Lowercase(ReadString(value->Find("backend"), desc.Backend));
 			desc.AllowBackendFallback = ReadBool(value->Find("allowBackendFallback"), desc.AllowBackendFallback);
@@ -1004,6 +1036,12 @@ namespace Riemann
 			desc.Aerodynamics.Vorticity = ReadFloat(value->Find("vorticity"), desc.Aerodynamics.Vorticity);
 			desc.Aerodynamics.DensityDissipation = ReadFloat(value->Find("densityDissipation"), desc.Aerodynamics.DensityDissipation);
 			desc.Aerodynamics.Cooling = ReadFloat(value->Find("cooling"), desc.Aerodynamics.Cooling);
+			GasCombustion& Fire = desc.Aerodynamics.Combustion;
+			Fire.Rate = ReadFloat(value->Find("burnRate"), Fire.Rate);
+			Fire.Ignition = ReadFloat(value->Find("ignition"), Fire.Ignition);
+			Fire.HeatYield = ReadFloat(value->Find("heatYield"), Fire.HeatYield);
+			Fire.SootYield = ReadFloat(value->Find("sootYield"), Fire.SootYield);
+			Fire.Expansion = ReadFloat(value->Find("expansion"), Fire.Expansion);
 			desc.TracerExtinction = ReadFloat((value->Find("tracerExtinction") ? value->Find("tracerExtinction") : value->Find("smokeExtinction")), desc.TracerExtinction);
 			desc.TracerColor = ReadVector3((value->Find("tracerColor") ? value->Find("tracerColor") : value->Find("smokeColor")), desc.TracerColor);
 			const JsonValue* emitters = value->Find("emitters");
@@ -1017,6 +1055,7 @@ namespace Riemann
 					source.Radius = ReadFloat(emitter.Find("radius"), source.Radius);
 					source.Density = ReadFloat(emitter.Find("density"), source.Density);
 					source.Temperature = ReadFloat(emitter.Find("temperature"), source.Temperature);
+					source.Fuel = ReadFloat(emitter.Find("fuel"), source.Fuel);
 					desc.Aerodynamics.Emitters.push_back(source);
 				}
 			}
@@ -1105,36 +1144,46 @@ namespace Riemann
 			desc.Height = ReadFloat(object.Find("height"), desc.Height);
 			if (desc.Type == "heightfield")
 			{
-				auto ReadDimension = [](const JsonValue* value, int fallback) -> int
+			    struct ReadDimensionCallable
+			    {
+
+				int operator()(const JsonValue *value, int fallback) const
 				{
-					if (!value) return fallback;
-					return value->IsNumber() && value->numberValue >= 2 && value->numberValue <= 255
-						&& std::floor(value->numberValue) == value->numberValue ? (int)value->numberValue : -1;
-				};
-				desc.TerrainRows = ReadDimension(object.Find("rows"), desc.TerrainRows);
-				desc.TerrainColumns = ReadDimension(object.Find("columns"), desc.TerrainColumns);
-				desc.HeightScale = ReadFloat(object.Find("heightScale"), desc.HeightScale);
-				desc.BaseHeight = ReadFloat(object.Find("baseHeight"), desc.BaseHeight);
-				const JsonValue* heights = object.Find("heights");
-				if (heights)
-				{
-					desc.TerrainValid = heights->IsArray() && heights->arrayValue.size() == (size_t)(desc.TerrainRows * desc.TerrainColumns);
-					if (desc.TerrainValid)
-						for (const JsonValue& height : heights->arrayValue)
-						{
-							desc.TerrainValid = desc.TerrainValid && height.IsNumber() && std::isfinite(height.numberValue) && std::abs(height.numberValue) <= FLT_MAX;
-							desc.Heights.push_back(ReadFloat(&height, 0.0f));
-						}
+					if (!value)
+					    return fallback;
+					return value->IsNumber() && value->numberValue >= 2 && value->numberValue <= 255 && std::floor(value->numberValue) == value->numberValue ? (int)value->numberValue : -1;
+				    }
+			    };
+			    ReadDimensionCallable ReadDimension{};
+			    desc.TerrainRows = ReadDimension(object.Find("rows"), desc.TerrainRows);
+			    desc.TerrainColumns = ReadDimension(object.Find("columns"), desc.TerrainColumns);
+			    desc.HeightScale = ReadFloat(object.Find("heightScale"), desc.HeightScale);
+			    desc.BaseHeight = ReadFloat(object.Find("baseHeight"), desc.BaseHeight);
+			    const JsonValue *heights = object.Find("heights");
+			    if (heights)
+			    {
+				desc.TerrainValid = heights->IsArray() && heights->arrayValue.size() == (size_t)(desc.TerrainRows * desc.TerrainColumns);
+				if (desc.TerrainValid)
+				    for (const JsonValue &height : heights->arrayValue)
+				    {
+					desc.TerrainValid = desc.TerrainValid && height.IsNumber() && std::isfinite(height.numberValue) && std::abs(height.numberValue) <= FLT_MAX;
+					desc.Heights.push_back(ReadFloat(&height, 0.0f));
+				    }
 				}
 			}
 			if (desc.Type == "voxelMesh")
 			{
-				auto ReadCell = [](const JsonValue& value, int maximum) -> int
+				struct ReadCellCallable
 				{
-					return value.IsNumber() && std::isfinite(value.numberValue) && value.numberValue >= 0
-						&& value.numberValue <= maximum && std::floor(value.numberValue) == value.numberValue
-						? (int)value.numberValue : -1;
+
+					int operator()(const JsonValue& value, int maximum) const
+					{
+						return value.IsNumber() && std::isfinite(value.numberValue) && value.numberValue >= 0
+							&& value.numberValue <= maximum && std::floor(value.numberValue) == value.numberValue
+							? (int)value.numberValue : -1;
+					}
 				};
+				ReadCellCallable ReadCell{};
 				const JsonValue* grid = object.Find("grid");
 				desc.VoxelsValid = grid && grid->IsArray() && grid->arrayValue.size() == 3;
 				if (desc.VoxelsValid)
@@ -1154,12 +1203,20 @@ namespace Riemann
 				{
 					for (const JsonValue& span : spans->arrayValue)
 					{
-						if (!span.IsArray() || span.arrayValue.size() != 4) { desc.VoxelsValid = false; break; }
+					    if (!span.IsArray() || span.arrayValue.size() != 4)
+					    {
+						desc.VoxelsValid = false;
+						break;
+					    }
 						const int x = ReadCell(span.arrayValue[0], desc.VoxelGrid.x - 1);
 						const int z = ReadCell(span.arrayValue[1], desc.VoxelGrid.z - 1);
 						const int low = ReadCell(span.arrayValue[2], desc.VoxelGrid.y - 1);
 						const int high = ReadCell(span.arrayValue[3], desc.VoxelGrid.y - 1);
-						if (x < 0 || z < 0 || low < 0 || high < low) { desc.VoxelsValid = false; break; }
+						if (x < 0 || z < 0 || low < 0 || high < low)
+						{
+						    desc.VoxelsValid = false;
+						    break;
+						}
 						desc.VoxelSpans.insert(desc.VoxelSpans.end(), { x, z, low, high });
 					}
 				}
@@ -1169,15 +1226,24 @@ namespace Riemann
 			desc.DisableGravity = ReadBool(object.Find("disableGravity"), desc.DisableGravity);
 			desc.EnableCCD = ReadBool(object.Find("enableCCD"), desc.EnableCCD);
 			desc.MouseControl = ReadBool(object.Find("mouseControl"), desc.MouseControl);
-			auto ReadFilterValue = [&](const char* Name, uint32_t Maximum, unsigned int& Value)
+			struct ReadFilterValueCallable
 			{
-				const JsonValue* Field = object.Find(Name);
-				if (!Field) return;
-				if (!Field->IsNumber() || !std::isfinite(Field->numberValue) || Field->numberValue < 0
-					|| Field->numberValue > Maximum || std::floor(Field->numberValue) != Field->numberValue)
-					desc.FilterDataValid = false;
-				else Value = (uint32_t)Field->numberValue;
+				const JsonValue& object;
+				SceneWorld::SceneObjectDesc& desc;
+
+				void operator()(const char* Name, uint32_t Maximum, unsigned int& Value) const
+				{
+					const JsonValue* Field = object.Find(Name);
+					if (!Field)
+					    return;
+					if (!Field->IsNumber() || !std::isfinite(Field->numberValue) || Field->numberValue < 0
+						|| Field->numberValue > Maximum || std::floor(Field->numberValue) != Field->numberValue)
+						desc.FilterDataValid = false;
+					else
+						Value = (uint32_t)Field->numberValue;
+				}
 			};
+			ReadFilterValueCallable ReadFilterValue{object, desc};
 			for (const char* Name : { "contactOffset", "restOffset" })
 			{
 				const JsonValue* Field = object.Find(Name);
@@ -1192,7 +1258,8 @@ namespace Riemann
 				const int MaximumResolution = SignedDistanceFieldBuildOptions().MaxResolution;
 				desc.SDFValid = desc.SDFValid && Value->IsNumber() && std::isfinite(Value->numberValue) && Value->numberValue >= 2
 					&& Value->numberValue <= MaximumResolution && std::floor(Value->numberValue) == Value->numberValue;
-				if (desc.SDFValid) desc.SDFResolution = (int)Value->numberValue;
+				if (desc.SDFValid)
+				    desc.SDFResolution = (int)Value->numberValue;
 			}
 			desc.ContactOffset = ReadFloat(object.Find("contactOffset"), desc.ContactOffset);
 			desc.RestOffset = ReadFloat(object.Find("restOffset"), desc.RestOffset);
@@ -1296,16 +1363,22 @@ namespace Riemann
 			desc.HasFriction = DynamicFriction || StaticFriction;
 			if (desc.HasFriction)
 			{
-				auto ReadFriction = [&](const JsonValue* Value, float& Coefficient)
+			    struct ReadFrictionCallable
+			    {
+				SceneWorld::SceneObjectDesc& desc;
+
+				void operator()(const JsonValue *Value, float &Coefficient) const
 				{
-					if (!Value) return;
-					desc.FrictionValid = desc.FrictionValid && Value->IsNumber() && std::isfinite(Value->numberValue)
-						&& Value->numberValue >= 0.0 && Value->numberValue <= FLT_MAX;
+					if (!Value)
+					    return;
+					desc.FrictionValid = desc.FrictionValid && Value->IsNumber() && std::isfinite(Value->numberValue) && Value->numberValue >= 0.0 && Value->numberValue <= FLT_MAX;
 					Coefficient = ReadFloat(Value, Coefficient);
-				};
-				ReadFriction(DynamicFriction, desc.FrictionDynamic);
-				ReadFriction(StaticFriction, desc.FrictionStatic);
-				desc.FrictionValid = desc.FrictionValid && desc.FrictionStatic >= desc.FrictionDynamic;
+				    }
+			    };
+			    ReadFrictionCallable ReadFriction{desc};
+			    ReadFriction(DynamicFriction, desc.FrictionDynamic);
+			    ReadFriction(StaticFriction, desc.FrictionStatic);
+			    desc.FrictionValid = desc.FrictionValid && desc.FrictionStatic >= desc.FrictionDynamic;
 			}
 			if (density != nullptr && density->IsNumber())
 			{
@@ -1379,9 +1452,10 @@ namespace Riemann
 	void SceneWorld::ResetWorld(const PhysicsWorldParam& param)
 	{
 		PhysicsWorldParam worldParam = param;
+		worldParam.threadMode = ThreadMode::JobSystem;
 		worldParam.sceneQueryType = SceneQueryType::DynamicAABB;
-		worldParam.broadphase = BroadPhaseSolver::SAP;
-		if (!worldParam.collisionFilter) worldParam.collisionFilter.reset(CollisionFilter::CreateLayerMask());
+		if (!worldParam.collisionFilter)
+		    worldParam.collisionFilter.reset(CollisionFilter::CreateLayerMask());
 		std::unique_ptr<PhysicsWorld> replacement(new PhysicsWorld(worldParam));
 		m_DemoFieldIds.clear(); m_DemoFreezeField = 0; m_PhysicsFieldFreeze = false;
 		m_DestructionPlaybacks.clear(); m_DestructionRecorders.clear(); m_DestructionCaches.clear();
@@ -1403,6 +1477,16 @@ namespace Riemann
 		m_DemoCloth = nullptr; m_DemoClothGeometry = nullptr; m_ClothRestPose.clear(); m_ClothAnimationTime = 0;
 		m_DemoClothPartner = nullptr; m_DemoClothPartnerGeometry = nullptr; m_ClothPartnerRestPose.clear(); m_ClothDemoMesh.reset();
 		m_ClothSoftMaterial = false;
+		m_PressBunny = nullptr;
+		m_PressModelParts.clear();
+		m_PressPlates[0] = m_PressPlates[1] = nullptr;
+		m_PressPlateCenters[0] = m_PressPlateCenters[1] = Vector3::Zero();
+		m_PressPhase = 0;
+		m_PressMaxTravel = 0;
+		m_PressYoungModulus = 26000.0f;
+		m_PressDamping = 8.0f;
+		m_PressTravel = 0.4f;
+		m_PressFrequency = 1.0f;
 		m_DemoSoftBodies.clear(); m_CompliantAttachmentDemo = false;
 		m_DemoContactBodies.clear();
 		m_SoftRigidContactDemo = false; m_DemoContactHandle = GeometryHandle(); m_DemoContactGeometry = nullptr; m_DemoContactGravity = nullptr;
@@ -1515,7 +1599,8 @@ namespace Riemann
 			Vector3 ThrowVelocity = (worldPosition - OldPosition) / SafeTime;
 			const float MaxThrowSpeed = 35.0f;
 			const float Speed = ThrowVelocity.Length();
-			if (Speed > MaxThrowSpeed) ThrowVelocity *= MaxThrowSpeed / Speed;
+			if (Speed > MaxThrowSpeed)
+			    ThrowVelocity *= MaxThrowSpeed / Speed;
 			Dynamic->V = Dynamic->V * 0.25f + ThrowVelocity * 0.75f;
 			Dynamic->W = Vector3::Zero();
 			Dynamic->Wakeup();
@@ -1619,8 +1704,10 @@ namespace Riemann
 
 	void SceneWorld::ReleaseMouseControl()
 	{
-		if (m_MouseControlBody == nullptr) return;
-		if (RigidBodyDynamic* Dynamic = m_MouseControlBody->CastDynamic()) Dynamic->Wakeup();
+	    if (m_MouseControlBody == nullptr)
+		return;
+	    if (RigidBodyDynamic *Dynamic = m_MouseControlBody->CastDynamic())
+		Dynamic->Wakeup();
 	}
 
 	std::vector<ConstraintControlState> SceneWorld::GetConstraintControls() const
@@ -1713,7 +1800,8 @@ namespace Riemann
 			return false;
 		}
 		constraint->SetEnabled(state.Enabled);
-		if (state.RepairRequested) constraint->Repair();
+		if (state.RepairRequested)
+		    constraint->Repair();
 		switch (constraint->GetType())
 		{
 		case PositionConstraintType::Distance:
@@ -1743,8 +1831,10 @@ namespace Riemann
 		}
 		RigidBodyDynamic* dynamicA = constraint->GetBodyA() ? constraint->GetBodyA()->CastDynamic() : nullptr;
 		RigidBodyDynamic* dynamicB = constraint->GetBodyB() ? constraint->GetBodyB()->CastDynamic() : nullptr;
-		if (dynamicA) dynamicA->Wakeup();
-		if (dynamicB) dynamicB->Wakeup();
+		if (dynamicA)
+		    dynamicA->Wakeup();
+		if (dynamicB)
+		    dynamicB->Wakeup();
 		return true;
 	}
 
@@ -1784,11 +1874,19 @@ namespace Riemann
 		const JsonValue* selectedScene = nullptr;
 		const JsonValue* entries = root.Find("configurations");
 		const JsonValue* defaultConfiguration = root.Find("defaultConfiguration");
-		auto Fail = [&](const std::string& message)
+		struct FailCallable
 		{
-			if (errorMessage) *errorMessage = sourceName + ": " + message;
-			return false;
+			std::string *& errorMessage;
+			const std::string& sourceName;
+
+			bool operator()(const std::string &message) const
+			{
+			    if (errorMessage)
+				*errorMessage = sourceName + ": " + message;
+			    return false;
+			}
 		};
+		FailCallable Fail{errorMessage, sourceName};
 		if (entries)
 		{
 			if (!entries->IsArray() || entries->arrayValue.empty())
@@ -1804,16 +1902,21 @@ namespace Riemann
 					|| !name || !name->IsString() || name->stringValue.empty() || !scene || !scene->IsObject())
 					return Fail("each configuration requires a nonempty id, name and scene object");
 				for (const SceneConfiguration& configuration : configurations)
-					if (configuration.Id == id->stringValue) return Fail("duplicate configuration id: " + configuration.Id);
+				    if (configuration.Id == id->stringValue)
+					return Fail("duplicate configuration id: " + configuration.Id);
 				configurations.push_back({ id->stringValue, name->stringValue });
-				if (selectedId.empty()) selectedId = configurationId.empty()
-					? (defaultConfiguration ? defaultConfiguration->stringValue : id->stringValue) : configurationId;
-				if (id->stringValue == selectedId) selectedScene = scene;
+				if (selectedId.empty())
+				    selectedId = configurationId.empty()
+						     ? (defaultConfiguration ? defaultConfiguration->stringValue : id->stringValue)
+						     : configurationId;
+				if (id->stringValue == selectedId)
+				    selectedScene = scene;
 			}
 			if (defaultConfiguration && std::none_of(configurations.begin(), configurations.end(), [&](const SceneConfiguration& configuration)
 				{ return configuration.Id == defaultConfiguration->stringValue; }))
 				return Fail("unknown defaultConfiguration: " + defaultConfiguration->stringValue);
-			if (!selectedScene) return Fail("unknown configuration id: " + selectedId);
+			if (!selectedScene)
+			    return Fail("unknown configuration id: " + selectedId);
 		}
 		else if (!configurationId.empty() || defaultConfiguration)
 		{
@@ -1826,11 +1929,12 @@ namespace Riemann
 		if (selectedScene)
 		{
 			// Configuration sections replace shared sections; object arrays are never concatenated.
-			for (const auto& section : selectedScene->objectValue)
+			for (const std::pair<const std::string, Riemann::JsonValue>& section : selectedScene->objectValue)
 				scene.objectValue[section.first] = section.second;
 		}
 		m_BaseDirectory = DirectoryOf(sourceName);
-		if (!LoadParsedScene(scene, sourceName, errorMessage)) return false;
+		if (!LoadParsedScene(scene, sourceName, errorMessage))
+		    return false;
 		m_Configurations = std::move(configurations);
 		m_ActiveConfigurationId = selectedId;
 		return true;
@@ -1854,87 +1958,147 @@ namespace Riemann
 		if (physics && physics->IsObject())
 		{
 			worldParam.gravityAcc = ReadVector3(physics->Find("gravity"), worldParam.gravityAcc);
+			const std::string broadPhase = Lowercase(ReadString(physics->Find("broadphase"), std::string()));
+			if (broadPhase == "compute" || broadPhase == "directcompute")
+			{
+				worldParam.broadphase = BroadPhaseSolver::ComputeShader;
+			}
+			else if (broadPhase == "cuda")
+			{
+				worldParam.broadphase = BroadPhaseSolver::CUDA;
+			}
+			else if (broadPhase == "metal")
+			{
+				worldParam.broadphase = BroadPhaseSolver::Metal;
+			}
 			const JsonValue* Filtering = physics->Find("collisionFiltering");
 			if (Filtering && !Filtering->IsBool())
 			{
-				if (errorMessage) *errorMessage = sourceName + ": collisionFiltering must be a boolean";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": collisionFiltering must be a boolean";
+			    return false;
 			}
 			worldParam.collisionFilteringEnabled = ReadBool(Filtering, worldParam.collisionFilteringEnabled);
 			const JsonValue* Unified = physics->Find("unifiedConstraints");
 			if (Unified && !Unified->IsBool())
 			{
-				if (errorMessage) *errorMessage = sourceName + ": unifiedConstraints must be a boolean";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": unifiedConstraints must be a boolean";
+			    return false;
 			}
 			worldParam.unifiedConstraints = ReadBool(Unified, worldParam.unifiedConstraints);
 			const JsonValue* Friction = physics->Find("frictionPatches");
 			if (Friction && !Friction->IsBool())
 			{
-				if (errorMessage) *errorMessage = sourceName + ": frictionPatches must be a boolean";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": frictionPatches must be a boolean";
+			    return false;
 			}
 			worldParam.frictionPatches.Enabled = ReadBool(Friction, worldParam.frictionPatches.Enabled);
 			const JsonValue* Drives = physics->Find("jointDrives");
 			if (Drives && !Drives->IsBool())
 			{
-				if (errorMessage) *errorMessage = sourceName + ": jointDrives must be a boolean";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": jointDrives must be a boolean";
+			    return false;
 			}
 			worldParam.jointDrives = ReadBool(Drives, worldParam.jointDrives);
 			const JsonValue* Breaking = physics->Find("jointBreaking");
 			if (Breaking && !Breaking->IsBool())
 			{
-				if (errorMessage) *errorMessage = sourceName + ": jointBreaking must be a boolean";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": jointBreaking must be a boolean";
+			    return false;
 			}
 			worldParam.jointBreaking = ReadBool(Breaking, worldParam.jointBreaking);
 			const JsonValue* Sleeping = physics->Find("islandSleeping");
 			if (Sleeping)
 			{
-				bool Valid = Sleeping->IsObject(); auto& Settings = worldParam.islandSleeping;
+				bool Valid = Sleeping->IsObject(); Riemann::IslandSleepingSettings& Settings = worldParam.islandSleeping;
 				const JsonValue* Enabled = Sleeping->Find("enabled");
-				if (Enabled) { Valid = Valid && Enabled->IsBool(); Settings.Enabled = ReadBool(Enabled, false); }
-				auto Scalar = [&](const char* Name, float& Value)
+				if (Enabled)
 				{
-					const JsonValue* Field = Sleeping->Find(Name); if (!Field) return;
-					Valid = Valid && Field->IsNumber(); if (Field->IsNumber()) Value = (float)Field->numberValue;
+				    Valid = Valid && Enabled->IsBool();
+				    Settings.Enabled = ReadBool(Enabled, false);
+				}
+				struct ScalarCallable
+				{
+					const JsonValue *& Sleeping;
+					bool& Valid;
+
+					void operator()(const char *Name, float &Value) const
+					{
+					    const JsonValue *Field = Sleeping->Find(Name);
+					    if (!Field)
+						return;
+					    Valid = Valid && Field->IsNumber();
+					    if (Field->IsNumber())
+						Value = (float)Field->numberValue;
+					}
 				};
+				ScalarCallable Scalar{Sleeping, Valid};
 				Scalar("quietTime", Settings.QuietTime); Scalar("linearThreshold", Settings.LinearThreshold);
 				Scalar("angularThreshold", Settings.AngularThreshold); Scalar("hysteresisRatio", Settings.HysteresisRatio);
 				Scalar("contactTolerance", Settings.ContactTolerance);
 				if (!Valid || !Settings.IsValid())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid islandSleeping settings";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid islandSleeping settings";
+				    return false;
 				}
 			}
 			const JsonValue* Support = physics->Find("supportStabilization");
 			if (Support)
 			{
 				bool Valid = Support->IsObject();
-				auto& Settings = worldParam.supportStabilization;
+				Riemann::SupportStabilizationSettings& Settings = worldParam.supportStabilization;
 				const JsonValue* Enabled = Support->Find("enabled");
-				if (Enabled) { Valid = Valid && Enabled->IsBool(); Settings.Enabled = ReadBool(Enabled, false); }
-				auto Count = [&](const char* Name, int& Value)
+				if (Enabled)
 				{
-					const JsonValue* Field = Support->Find(Name); if (!Field) return;
-					const bool Integer = Field->IsNumber() && std::isfinite(Field->numberValue) && Field->numberValue >= 1
-						&& Field->numberValue <= INT_MAX && std::floor(Field->numberValue) == Field->numberValue;
-					Valid = Valid && Integer; if (Integer) Value = (int)Field->numberValue;
-				};
-				auto Scalar = [&](const char* Name, float& Value)
+				    Valid = Valid && Enabled->IsBool();
+				    Settings.Enabled = ReadBool(Enabled, false);
+				}
+				struct CountCallable
 				{
-					const JsonValue* Field = Support->Find(Name); if (!Field) return;
-					Valid = Valid && Field->IsNumber(); if (Field->IsNumber()) Value = (float)Field->numberValue;
+					const JsonValue *& Support;
+					bool& Valid;
+
+					void operator()(const char *Name, int &Value) const
+					{
+					    const JsonValue *Field = Support->Find(Name);
+					    if (!Field)
+						return;
+					    const bool Integer = Field->IsNumber() && std::isfinite(Field->numberValue) && Field->numberValue >= 1 && Field->numberValue <= INT_MAX && std::floor(Field->numberValue) == Field->numberValue;
+					    Valid = Valid && Integer;
+					    if (Integer)
+						Value = (int)Field->numberValue;
+					}
 				};
+				CountCallable Count{Support, Valid};
+				struct ScalarCallable2
+				{
+					const JsonValue *& Support;
+					bool& Valid;
+
+					void operator()(const char *Name, float &Value) const
+					{
+					    const JsonValue *Field = Support->Find(Name);
+					    if (!Field)
+						return;
+					    Valid = Valid && Field->IsNumber();
+					    if (Field->IsNumber())
+						Value = (float)Field->numberValue;
+					}
+				};
+				ScalarCallable2 Scalar{Support, Valid};
 				Count("positionIterations", Settings.PositionIterations); Count("velocityIterations", Settings.VelocityIterations);
 				Scalar("parentInverseMassScale", Settings.ParentInverseMassScale); Scalar("contactTolerance", Settings.ContactTolerance);
 				Scalar("maximumPositionCorrection", Settings.MaximumPositionCorrection); Scalar("maximumAngularCorrection", Settings.MaximumAngularCorrection);
 				if (!Valid || !Settings.IsValid())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid supportStabilization settings";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid supportStabilization settings";
+				    return false;
 				}
 			}
 			const JsonValue* Temporal = physics->Find("temporalSubsteps");
@@ -1942,61 +2106,101 @@ namespace Riemann
 			{
 				bool Valid = Temporal->IsObject();
 				const JsonValue* Enabled = Temporal->Find("enabled");
-				if (Enabled) { Valid = Valid && Enabled->IsBool(); worldParam.temporalSubsteps.Enabled = ReadBool(Enabled, false); }
+				if (Enabled)
+				{
+				    Valid = Valid && Enabled->IsBool();
+				    worldParam.temporalSubsteps.Enabled = ReadBool(Enabled, false);
+				}
 				const JsonValue* Count = Temporal->Find("substeps");
 				if (Count)
 				{
 					const bool Integer = Count->IsNumber() && std::isfinite(Count->numberValue)
 						&& Count->numberValue >= 1 && Count->numberValue <= TemporalSubstepSettings::MaximumSubsteps
 						&& std::floor(Count->numberValue) == Count->numberValue;
-					Valid = Valid && Integer; if (Integer) worldParam.temporalSubsteps.Substeps = (int)Count->numberValue;
+					Valid = Valid && Integer;
+					if (Integer)
+					    worldParam.temporalSubsteps.Substeps = (int)Count->numberValue;
 				}
 				if (!Valid)
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid temporalSubsteps settings";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid temporalSubsteps settings";
+				    return false;
 				}
 			}
 			const JsonValue* Sequential = physics->Find("sequentialImpulse");
 			if (Sequential)
 			{
 				bool Valid = Sequential->IsObject();
-				auto ReadCount = [&](const char* Name, int& Value)
+				struct ReadCountCallable
 				{
-					const JsonValue* Field = Sequential->Find(Name); if (!Field) return;
-					const bool Integer = Field->IsNumber() && std::isfinite(Field->numberValue)
-						&& Field->numberValue >= 1 && Field->numberValue <= INT_MAX && std::floor(Field->numberValue) == Field->numberValue;
-					Valid = Valid && Integer; if (Integer) Value = (int)Field->numberValue;
+					const JsonValue *& Sequential;
+					bool& Valid;
+
+					void operator()(const char *Name, int &Value) const
+					{
+					    const JsonValue *Field = Sequential->Find(Name);
+					    if (!Field)
+						return;
+					    const bool Integer = Field->IsNumber() && std::isfinite(Field->numberValue) && Field->numberValue >= 1 && Field->numberValue <= INT_MAX && std::floor(Field->numberValue) == Field->numberValue;
+					    Valid = Valid && Integer;
+					    if (Integer)
+						Value = (int)Field->numberValue;
+					}
 				};
+				ReadCountCallable ReadCount{Sequential, Valid};
 				ReadCount("positionIterations", worldParam.sequentialImpulseSettings.PositionIterations);
 				ReadCount("velocityIterations", worldParam.sequentialImpulseSettings.VelocityIterations);
 				if (!Valid)
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid sequentialImpulse settings";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid sequentialImpulse settings";
+				    return false;
 				}
 			}
 			const JsonValue* CCD = physics->Find("ccdContinuation");
 			if (CCD)
 			{
 				bool Valid = CCD->IsObject();
-				auto& Settings = worldParam.ccdContinuation;
+				Riemann::CCDContinuationSettings& Settings = worldParam.ccdContinuation;
 				const JsonValue* Enabled = CCD->Find("enabled");
-				if (Enabled) { Valid = Valid && Enabled->IsBool(); Settings.Enabled = ReadBool(Enabled, false); }
-				auto ReadCount = [&](const char* Name, int& Value)
+				if (Enabled)
 				{
-					const JsonValue* Field = CCD->Find(Name); if (!Field) return;
-					const bool Integer = Field->IsNumber() && std::isfinite(Field->numberValue)
-						&& Field->numberValue >= 1 && Field->numberValue <= INT_MAX
-						&& std::floor(Field->numberValue) == Field->numberValue;
-					Valid = Valid && Integer; if (Integer) Value = (int)Field->numberValue;
-				};
-				auto ReadTolerance = [&](const char* Name, float& Value)
+				    Valid = Valid && Enabled->IsBool();
+				    Settings.Enabled = ReadBool(Enabled, false);
+				}
+				struct ReadCountCallable2
 				{
-					const JsonValue* Field = CCD->Find(Name); if (!Field) return;
-					Valid = Valid && Field->IsNumber() && std::isfinite(Field->numberValue) && std::abs(Field->numberValue) <= FLT_MAX;
-					Value = ReadFloat(Field, Value);
+					const JsonValue *& CCD;
+					bool& Valid;
+
+					void operator()(const char *Name, int &Value) const
+					{
+					    const JsonValue *Field = CCD->Find(Name);
+					    if (!Field)
+						return;
+					    const bool Integer = Field->IsNumber() && std::isfinite(Field->numberValue) && Field->numberValue >= 1 && Field->numberValue <= INT_MAX && std::floor(Field->numberValue) == Field->numberValue;
+					    Valid = Valid && Integer;
+					    if (Integer)
+						Value = (int)Field->numberValue;
+					}
 				};
+				ReadCountCallable2 ReadCount{CCD, Valid};
+				struct ReadToleranceCallable
+				{
+					const JsonValue *& CCD;
+					bool& Valid;
+
+					void operator()(const char *Name, float &Value) const
+					{
+					    const JsonValue *Field = CCD->Find(Name);
+					    if (!Field)
+						return;
+					    Valid = Valid && Field->IsNumber() && std::isfinite(Field->numberValue) && std::abs(Field->numberValue) <= FLT_MAX;
+					    Value = ReadFloat(Field, Value);
+					}
+				};
+				ReadToleranceCallable ReadTolerance{CCD, Valid};
 				ReadCount("maxPasses", Settings.MaxPasses); ReadCount("impactIterations", Settings.ImpactIterations);
 				ReadTolerance("simultaneousTolerance", Settings.SimultaneousTolerance);
 				ReadTolerance("velocityTolerance", Settings.VelocityTolerance);
@@ -2004,27 +2208,44 @@ namespace Riemann
 				ReadTolerance("restitutionThreshold", Settings.RestitutionThreshold);
 				if (!Valid || !Settings.IsValid())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid ccdContinuation settings";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid ccdContinuation settings";
+				    return false;
 				}
 			}
 			const JsonValue* Contacts = physics->Find("contactGeneration");
 			if (Contacts)
 			{
 				bool Valid = Contacts->IsObject();
-				auto ReadFlag = [&](const char* Name, bool& Value)
+				struct ReadFlagCallable
 				{
-					const JsonValue* Field = Contacts->Find(Name);
-					if (!Field) return;
-					Valid = Valid && Field->IsBool(); Value = ReadBool(Field, Value);
+					const JsonValue *& Contacts;
+					bool& Valid;
+
+					void operator()(const char* Name, bool& Value) const
+					{
+						const JsonValue* Field = Contacts->Find(Name);
+						if (!Field)
+						    return;
+						Valid = Valid && Field->IsBool(); Value = ReadBool(Field, Value);
+					}
 				};
-				auto ReadLength = [&](const char* Name, float& Value)
+				ReadFlagCallable ReadFlag{Contacts, Valid};
+				struct ReadLengthCallable
 				{
-					const JsonValue* Field = Contacts->Find(Name);
-					if (!Field) return;
-					Valid = Valid && Field->IsNumber() && std::isfinite(Field->numberValue) && std::abs(Field->numberValue) <= FLT_MAX;
-					Value = ReadFloat(Field, Value);
+					const JsonValue *& Contacts;
+					bool& Valid;
+
+					void operator()(const char* Name, float& Value) const
+					{
+						const JsonValue* Field = Contacts->Find(Name);
+						if (!Field)
+						    return;
+						Valid = Valid && Field->IsNumber() && std::isfinite(Field->numberValue) && std::abs(Field->numberValue) <= FLT_MAX;
+						Value = ReadFloat(Field, Value);
+					}
 				};
+				ReadLengthCallable ReadLength{Contacts, Valid};
 				ReadFlag("useShapeOffsets", worldParam.contactGeneration.UseShapeOffsets);
 				ReadFlag("speculativeContacts", worldParam.contactGeneration.SpeculativeContacts);
 				ReadLength("lengthScale", worldParam.contactGeneration.LengthScale);
@@ -2040,12 +2261,14 @@ namespace Riemann
 						&& Iterations->numberValue >= 1 && Iterations->numberValue <= INT_MAX
 						&& std::floor(Iterations->numberValue) == Iterations->numberValue;
 					Valid = Valid && Integer;
-					if (Integer) worldParam.contactGeneration.DistanceIterations = (int)Iterations->numberValue;
+					if (Integer)
+					    worldParam.contactGeneration.DistanceIterations = (int)Iterations->numberValue;
 				}
 				if (!Valid || !worldParam.contactGeneration.IsValid())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid contactGeneration settings";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid contactGeneration settings";
+				    return false;
 				}
 			}
 			worldParam.resolutionSolver = ReadResolutionSolver(
@@ -2055,8 +2278,9 @@ namespace Riemann
 			const JsonValue* fallback = physics->Find("allowBackendFallback");
 			if (fallback && !fallback->IsBool())
 			{
-				if (errorMessage) *errorMessage = sourceName + ": allowBackendFallback must be a boolean";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": allowBackendFallback must be a boolean";
+			    return false;
 			}
 			worldParam.allowBackendFallback = ReadBool(fallback, worldParam.allowBackendFallback);
 			if (worldParam.resolutionSolver == ResolutionPhaseSolver::PBD || worldParam.resolutionSolver == ResolutionPhaseSolver::XPBD)
@@ -2064,8 +2288,9 @@ namespace Riemann
 				const JsonValue* requested = physics->Find("solverBackend");
 				if (requested && ReadSolverBackend(requested, static_cast<SolverBackend>(255)) == static_cast<SolverBackend>(255))
 				{
-					if (errorMessage) *errorMessage = sourceName + ": unknown PBD/XPBD solverBackend";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": unknown PBD/XPBD solverBackend";
+				    return false;
 				}
 			}
 			worldParam.contactSolverIterations = std::max(1, ReadInt(
@@ -2083,11 +2308,16 @@ namespace Riemann
 				{
 					PBDSolverSettings& settings = useXPBD
 						? static_cast<PBDSolverSettings&>(worldParam.xpbdSettings) : worldParam.pbdSettings;
-					auto ReadIterations = [](const JsonValue* value, int fallback) -> int
+					struct ReadIterationsCallable
 					{
-						return value && value->IsNumber() && std::isfinite(value->numberValue)
-							? (int)std::max(1.0, std::min(256.0, value->numberValue)) : fallback;
+
+						int operator()(const JsonValue* value, int fallback) const
+						{
+							return value && value->IsNumber() && std::isfinite(value->numberValue)
+								? (int)std::max(1.0, std::min(256.0, value->numberValue)) : fallback;
+						}
 					};
+					ReadIterationsCallable ReadIterations{};
 					settings.PositionIterations = ReadIterations(pbd->Find("positionIterations"), settings.PositionIterations);
 					settings.VelocityIterations = ReadIterations(pbd->Find("velocityIterations"), settings.VelocityIterations);
 					settings.PenetrationSlop = ReadFloat(pbd->Find("penetrationSlop"), settings.PenetrationSlop);
@@ -2102,11 +2332,27 @@ namespace Riemann
 		try { ResetWorld(worldParam); }
 		catch (const std::runtime_error& error)
 		{
-			if (errorMessage) *errorMessage = sourceName + ": " + error.what();
-			return false;
+		    if (errorMessage)
+			*errorMessage = sourceName + ": " + error.what();
+		    return false;
 		}
 		m_Name = ReadString(root.Find("name"), sourceName);
 		m_FieldSimulation = ReadFieldSimulation(root.Find("fieldSimulation"));
+		if (m_FieldSimulation.Type == "phasechange")
+		{
+			const JsonValue* field = root.Find("fieldSimulation");
+			const std::string meshFile = ReadString(field->Find("mesh"), std::string());
+			m_FieldSimulation.DropHeight = ReadFloat(field->Find("dropHeight"), 1.1f);
+			if (meshFile.empty() || !(m_FieldSimulation.DropHeight >= 0 && m_FieldSimulation.DropHeight <= 5))
+			{
+				if (errorMessage)
+				{
+					*errorMessage = sourceName + ": phaseChange requires a mesh and a drop height in [0, 5]";
+				}
+				return false;
+			}
+			m_FieldSimulation.MaterialMesh = m_BaseDirectory + meshFile;
+		}
 
 		const JsonValue* camera = root.Find("camera");
 		if (camera && camera->IsObject())
@@ -2117,8 +2363,9 @@ namespace Riemann
 			m_Camera.FovY = ReadFloat(camera->Find("fovY"), m_Camera.FovY);
 			if (!ReadFiniteNumber(*camera, "sidebarPadding", m_CameraSidebarPadding) || m_CameraSidebarPadding < 0)
 			{
-				if (errorMessage) *errorMessage = sourceName + ": invalid camera sidebarPadding";
-				return false;
+			    if (errorMessage)
+				*errorMessage = sourceName + ": invalid camera sidebarPadding";
+			    return false;
 			}
 			m_Camera.NearPlane = ReadFloat(camera->Find("near"), m_Camera.NearPlane);
 			m_Camera.FarPlane = ReadFloat(camera->Find("far"), m_Camera.FarPlane);
@@ -2220,35 +2467,44 @@ namespace Riemann
 			settings.MaxIterations = (uint32_t)std::max(1, ReadInt(stress->Find("iterations"), 128));
 			settings.RelativeTolerance = ReadFloat(stress->Find("tolerance"), settings.RelativeTolerance);
 			const Vector3 gravity = ReadVector3(stress->Find("gravity"), Vector3::Zero());
-			for (const auto& set : m_DestructionSets) set->EnableStressSolver(settings, gravity);
+			for (const std::unique_ptr<Riemann::DestructionSet> &set : m_DestructionSets)
+			    set->EnableStressSolver(settings, gravity);
 		}
 		if (m_DestructionEventsDemo || m_DestructionCacheDemo)
 		{
 			DestructionEventSettings Settings; Settings.Enabled = true;
-			for (const auto& Set : m_DestructionSets) Set->ConfigureEvents(Settings);
+			for (const std::unique_ptr<Riemann::DestructionSet> &Set : m_DestructionSets)
+			    Set->ConfigureEvents(Settings);
 		}
 		if (constraints && constraints->IsArray())
 		{
-			auto findBody = [this](const std::string& id) -> RigidBody*
+			struct FindBodyCallable
 			{
-				const std::string compoundPrefix = id + "_sphere_";
-				for (const SceneObjectInstance& instance : m_Objects)
+				SceneWorld* capturedOwner;
+
+				RigidBody * operator()(const std::string& id) const
 				{
-					if ((instance.Id == id || instance.Id.compare(0, compoundPrefix.size(), compoundPrefix) == 0)
-						&& instance.GeometryPtr)
+					const std::string compoundPrefix = id + "_sphere_";
+					for (const SceneObjectInstance& instance : capturedOwner->m_Objects)
 					{
-						return instance.GeometryPtr->GetParent<RigidBody>();
+						if ((instance.Id == id || instance.Id.compare(0, compoundPrefix.size(), compoundPrefix) == 0)
+							&& instance.GeometryPtr)
+						{
+							return instance.GeometryPtr->GetParent<RigidBody>();
+						}
 					}
+					return nullptr;
 				}
-				return nullptr;
 			};
+			FindBodyCallable findBody{this};
 
 			for (const JsonValue& constraint : constraints->arrayValue)
 			{
 				if (!constraint.IsObject())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": every constraint entry must be a JSON object";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": every constraint entry must be a JSON object";
+				    return false;
 				}
 				const std::string type = ReadString(constraint.Find("type"), std::string());
 				const std::string bodyAName = ReadString(constraint.Find("bodyA"), std::string());
@@ -2257,8 +2513,9 @@ namespace Riemann
 				RigidBody* bodyB = findBody(bodyBName);
 				if (bodyA == nullptr || bodyB == nullptr)
 				{
-					if (errorMessage) *errorMessage = sourceName + ": constraint references an unknown body";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": constraint references an unknown body";
+				    return false;
 				}
 
 				const Vector3 defaultAnchor = (bodyA->X + bodyB->X) * 0.5f;
@@ -2309,15 +2566,17 @@ namespace Riemann
 
 				if (created == nullptr)
 				{
-					if (errorMessage) *errorMessage = sourceName + ": unsupported or invalid constraint type '" + type + "'";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": unsupported or invalid constraint type '" + type + "'";
+				    return false;
 				}
 				created->SetCompliance(ReadFloat(constraint.Find("linearCompliance"), 0.0f),
 					ReadFloat(constraint.Find("angularCompliance"), 0.0f));
 				if (!ConfigureJointDrives(constraint, created))
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid drive configuration for '" + type + "'";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid drive configuration for '" + type + "'";
+				    return false;
 				}
 				if (const JsonValue* Breaking = constraint.Find("breaking"))
 				{
@@ -2326,8 +2585,9 @@ namespace Riemann
 						|| !ReadFiniteNumber(*Breaking, "force", Settings.Force)
 						|| !ReadFiniteNumber(*Breaking, "torque", Settings.Torque) || !Settings.IsValid())
 					{
-						if (errorMessage) *errorMessage = sourceName + ": invalid joint breaking settings";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": invalid joint breaking settings";
+					    return false;
 					}
 					created->SetBreakSettings(Settings);
 				}
@@ -2349,8 +2609,9 @@ namespace Riemann
 						|| !ReadDriveVector(Visual->Find("anchorA"), AnchorA, 3) || !ReadDriveVector(Visual->Find("anchorB"), AnchorB, 3)
 						|| Radius <= 0 || WireRadius <= 0 || WireRadius >= Radius || Turns < 1 || Turns > 64 || std::floor(Turns) != Turns)
 					{
-						if (errorMessage) *errorMessage = sourceName + ": invalid springVisual settings";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": invalid springVisual settings";
+					    return false;
 					}
 					RopeSurfaceState Surface;
 					Surface.SpringBodyA = bodyA; Surface.SpringBodyB = bodyB;
@@ -2376,8 +2637,9 @@ namespace Riemann
 			{
 				if (!ropeValue.IsObject())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": every rope entry must be a JSON object";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": every rope entry must be a JSON object";
+				    return false;
 				}
 				const std::string id = ReadString(ropeValue.Find("id"), "rope");
 				const Vector3 start = ReadVector3(ropeValue.Find("start"), Vector3::Zero());
@@ -2412,8 +2674,9 @@ namespace Riemann
 						}
 						if (!added)
 						{
-							if (errorMessage) *errorMessage = sourceName + ": invalid rope sphere or box collider '" + colliderName + "'";
-							return false;
+						    if (errorMessage)
+							*errorMessage = sourceName + ": invalid rope sphere or box collider '" + colliderName + "'";
+						    return false;
 						}
 					}
 				}
@@ -2436,15 +2699,17 @@ namespace Riemann
 					}
 					if (body == nullptr)
 					{
-						if (errorMessage) *errorMessage = sourceName + ": rope references an unknown body '" + bodyName + "'";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": rope references an unknown body '" + bodyName + "'";
+					    return false;
 					}
 					const int particleIndex = ReadInt(ropeValue.Find("particle"), rope->GetParticleCount() - 1);
 					const Vector3 bodyAnchor = ReadVector3(ropeValue.Find("bodyAnchor"), body->X);
 					if (!rope->AttachRigidBody(particleIndex, body, bodyAnchor))
 					{
-						if (errorMessage) *errorMessage = sourceName + ": invalid rope body attachment";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": invalid rope body attachment";
+					    return false;
 					}
 				}
 
@@ -2464,8 +2729,9 @@ namespace Riemann
 					}
 					if (m_MouseControlBody == nullptr || mouseParticle < 0 || mouseParticle >= rope->GetParticleCount())
 					{
-						if (errorMessage) *errorMessage = sourceName + ": rope has an invalid mouse control target";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": rope has an invalid mouse control target";
+					    return false;
 					}
 					rope->PinParticle(mouseParticle, m_MouseControlBody->X);
 				}
@@ -2513,8 +2779,9 @@ namespace Riemann
 			{
 				if (!clothValue.IsObject())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": every cloth entry must be a JSON object";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": every cloth entry must be a JSON object";
+				    return false;
 				}
 				ClothSettings settings;
 				settings.Rows = std::max(2, ReadInt(clothValue.Find("rows"), settings.Rows));
@@ -2546,13 +2813,15 @@ namespace Riemann
 				{
 					const bool Corners = ReadBool(clothValue.Find("pinTopCorners"), false);
 					const float PinWidthScale = ReadFloat(clothValue.Find("pinWidthScale"), 1);
-					if (!std::isfinite(PinWidthScale) || PinWidthScale <= 0 || PinWidthScale > 1) throw std::invalid_argument("Cloth pinWidthScale must be in (0, 1]");
+					if (!std::isfinite(PinWidthScale) || PinWidthScale <= 0 || PinWidthScale > 1)
+					    throw std::invalid_argument("Cloth pinWidthScale must be in (0, 1]");
 					for (int column = 0; column < cloth->GetColumns(); ++column)
 					{
-						if (Corners && column != 0 && column + 1 != cloth->GetColumns()) continue;
-						const Vector3 Position = cloth->GetParticle(0, column).Position;
-						const Vector3 Axis = horizontalAxis.SafeUnit();
-						cloth->PinParticle(0, column, Position + Axis * ((Position - center).Dot(Axis) * (PinWidthScale - 1)));
+					    if (Corners && column != 0 && column + 1 != cloth->GetColumns())
+						continue;
+					    const Vector3 Position = cloth->GetParticle(0, column).Position;
+					    const Vector3 Axis = horizontalAxis.SafeUnit();
+					    cloth->PinParticle(0, column, Position + Axis * ((Position - center).Dot(Axis) * (PinWidthScale - 1)));
 					}
 				}
 
@@ -2571,8 +2840,9 @@ namespace Riemann
 					if (colliderBody == nullptr || !cloth->AddSphereCollider(colliderBody,
 						ReadFloat(clothValue.Find("sphereRadius"), 1.0f), ReadVector3(clothValue.Find("sphereCenter"), colliderBody ? colliderBody->X : Vector3::Zero())))
 					{
-						if (errorMessage) *errorMessage = sourceName + ": cloth references an invalid sphere body";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": cloth references an invalid sphere body";
+					    return false;
 					}
 				}
 
@@ -2580,11 +2850,14 @@ namespace Riemann
 				if (!attachmentName.empty())
 				{
 					Geometry* Shape = nullptr;
-					for (const auto& Object : m_Objects) if (Object.Id == attachmentName) Shape = Object.GeometryPtr;
+					for (const Riemann::SceneObjectInstance &Object : m_Objects)
+					    if (Object.Id == attachmentName)
+						Shape = Object.GeometryPtr;
 					if (!AttachClothPatchToSphere(*cloth, Shape, ReadInt(clothValue.Find("attachmentCount"), 3), ReadFloat(clothValue.Find("attachmentCompliance"), 1e-5f)))
 					{
-						if (errorMessage) *errorMessage = sourceName + ": cloth attachment requires a valid sphere and movable cloth vertices";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": cloth attachment requires a valid sphere and movable cloth vertices";
+					    return false;
 					}
 				}
 
@@ -2601,8 +2874,9 @@ namespace Riemann
 					}
 					if (m_MouseControlBody == nullptr)
 					{
-						if (errorMessage) *errorMessage = sourceName + ": cloth has an invalid mouse control target";
-						return false;
+					    if (errorMessage)
+						*errorMessage = sourceName + ": cloth has an invalid mouse control target";
+					    return false;
 					}
 				}
 
@@ -2618,8 +2892,9 @@ namespace Riemann
 		const JsonValue* deformables = root.Find("deformables");
 		if (deformables && !deformables->IsArray())
 		{
-			if (errorMessage) *errorMessage = sourceName + ": deformables must be an array";
-			return false;
+		    if (errorMessage)
+			*errorMessage = sourceName + ": deformables must be an array";
+		    return false;
 		}
 		if (deformables)
 		{
@@ -2627,8 +2902,9 @@ namespace Riemann
 			{
 				if (!value.IsObject())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": every deformable entry must be a JSON object";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": every deformable entry must be a JSON object";
+				    return false;
 				}
 				const std::string id = ReadString(value.Find("id"), "deformable");
 				DeformableBodySettings settings;
@@ -2650,13 +2926,26 @@ namespace Riemann
 				settings.GroundHeight = ReadFloat(floor, settings.GroundHeight);
 				const float inverseMass = ReadFloat(value.Find("inverseMass"), 1.0f);
 				DeformableBody* body = m_World->CreateDeformableBody(settings);
-				auto FailDeformable = [&](const char* message) -> bool
+				struct FailDeformableCallable
 				{
-					if (errorMessage) *errorMessage = sourceName + ": deformable '" + id + "': " + message;
-					if (body) m_World->RemoveDeformableBody(body);
-					return false;
+					SceneWorld* capturedOwner;
+					std::string *& errorMessage;
+					const std::string& sourceName;
+					const std::string& id;
+					DeformableBody *& body;
+
+					bool operator()(const char *message) const
+					{
+					    if (errorMessage)
+						*errorMessage = sourceName + ": deformable '" + id + "': " + message;
+					    if (body)
+						capturedOwner->m_World->RemoveDeformableBody(body);
+					    return false;
+					}
 				};
-				if (!body) return FailDeformable("failed to create body");
+				FailDeformableCallable FailDeformable{this, errorMessage, sourceName, id, body};
+				if (!body)
+				    return FailDeformable("failed to create body");
 				const JsonValue* particles = value.Find("particles");
 				if (!particles || !particles->IsArray() || particles->arrayValue.empty())
 				{
@@ -2683,7 +2972,8 @@ namespace Riemann
 				}
 				const int particleCount = body->GetParticleCount();
 				const JsonValue* edges = value.Find("edges");
-				if (edges && !edges->IsArray()) return FailDeformable("edges must be an array");
+				if (edges && !edges->IsArray())
+				    return FailDeformable("edges must be an array");
 				if (edges)
 				{
 					for (const JsonValue& edge : edges->arrayValue)
@@ -2697,7 +2987,8 @@ namespace Riemann
 					}
 				}
 				const JsonValue* tetrahedra = value.Find("tetrahedra");
-				if (tetrahedra && !tetrahedra->IsArray()) return FailDeformable("tetrahedra must be an array");
+				if (tetrahedra && !tetrahedra->IsArray())
+				    return FailDeformable("tetrahedra must be an array");
 				if (tetrahedra)
 				{
 					for (const JsonValue& tetrahedron : tetrahedra->arrayValue)
@@ -2711,7 +3002,8 @@ namespace Riemann
 					}
 				}
 				const JsonValue* pins = value.Find("pins");
-				if (pins && !pins->IsArray()) return FailDeformable("pins must be an array");
+				if (pins && !pins->IsArray())
+				    return FailDeformable("pins must be an array");
 				if (pins)
 				{
 					for (const JsonValue& pin : pins->arrayValue)
@@ -2726,7 +3018,8 @@ namespace Riemann
 					}
 				}
 				const JsonValue* triangles = value.Find("triangles");
-				if (triangles && !triangles->IsArray()) return FailDeformable("triangles must be an array");
+				if (triangles && !triangles->IsArray())
+				    return FailDeformable("triangles must be an array");
 				if (triangles)
 				{
 					std::vector<Index3> surface;
@@ -2740,7 +3033,8 @@ namespace Riemann
 						}
 						surface.push_back(Index3(indices[0], indices[1], indices[2]));
 					}
-					if (!body->SetSurfaceTriangles(surface)) return FailDeformable("invalid surface triangles");
+					if (!body->SetSurfaceTriangles(surface))
+					    return FailDeformable("invalid surface triangles");
 				}
 				if (body->GetRenderGeometry())
 				{
@@ -2759,9 +3053,12 @@ namespace Riemann
 		if (ReadBool(root.Find("walkingRobot"), false) && !CreateWalkingRobot(ReadBool(root.Find("robotCourse"), false),
 			ReadString(root.Find("robotModel"), "SpiderPolicy"), ReadBool(root.Find("robotLandmarks"), false), errorMessage))
 			return false;
-		if (!CreateCharacterDemo(root, errorMessage)) return false;
-		if (!CreateReducedRagdollDemo(root, errorMessage)) return false;
-		if (!CreateVehicles(root, sourceName, errorMessage)) return false;
+		if (!CreateCharacterDemo(root, errorMessage))
+		    return false;
+		if (!CreateReducedRagdollDemo(root, errorMessage))
+		    return false;
+		if (!CreateVehicles(root, sourceName, errorMessage))
+		    return false;
 
 		const JsonValue* ragdolls = root.Find("ragdolls");
 		if (ragdolls && ragdolls->IsArray())
@@ -2770,18 +3067,22 @@ namespace Riemann
 			{
 				if (!ragdollValue.IsObject())
 				{
-					if (errorMessage) *errorMessage = sourceName + ": every ragdoll entry must be a JSON object";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": every ragdoll entry must be a JSON object";
+				    return false;
 				}
 				RagdollSettings settings;
 				const std::string algorithm = ReadString(ragdollValue.Find("algorithm"), "jointConstraints");
-				if (algorithm == "reducedCoordinates") settings.Algorithm = RagdollAlgorithm::ReducedCoordinates;
+				if (algorithm == "reducedCoordinates")
+				    settings.Algorithm = RagdollAlgorithm::ReducedCoordinates;
 				else if (algorithm != "jointConstraints")
 				{
-					if (errorMessage) *errorMessage = sourceName + ": unsupported ragdoll algorithm";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": unsupported ragdoll algorithm";
+				    return false;
 				}
-				if (m_HasRagdollAlgorithmOverride) settings.Algorithm = m_RagdollAlgorithmOverride;
+				if (m_HasRagdollAlgorithmOverride)
+				    settings.Algorithm = m_RagdollAlgorithmOverride;
 				const std::string definitionFile = ReadString(
 					ragdollValue.Find("definition"), std::string());
 				settings.DefinitionFile = definitionFile.empty()
@@ -2795,8 +3096,9 @@ namespace Riemann
 					|| !std::isfinite(settings.AngularDamping) || settings.LinearDamping < 0.0f
 					|| settings.LinearDamping > 1.0f || settings.AngularDamping < 0.0f || settings.AngularDamping > 1.0f)
 				{
-					if (errorMessage) *errorMessage = sourceName + ": invalid ragdoll friction or damping";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": invalid ragdoll friction or damping";
+				    return false;
 				}
 				settings.LinearVelocity = ReadVector3(ragdollValue.Find("linearVelocity"), settings.LinearVelocity);
 				settings.AngularVelocity = ReadVector3(ragdollValue.Find("angularVelocity"), settings.AngularVelocity);
@@ -2808,16 +3110,19 @@ namespace Riemann
 				Ragdoll* ragdoll = m_World->CreateRagdoll(settings, Transform(position, rotation));
 				if (ragdoll == nullptr)
 				{
-					if (errorMessage) *errorMessage = sourceName + ": failed to create ragdoll";
-					return false;
+				    if (errorMessage)
+					*errorMessage = sourceName + ": failed to create ragdoll";
+				    return false;
 				}
 				const std::string id = ReadString(ragdollValue.Find("id"), "ragdoll");
 				const Vector4 color = ReadColor(ragdollValue.Find("color"), Vector4(0.86f, 0.54f, 0.24f, 1.0f));
 				for (size_t i = 0; i < ragdoll->GetBodies().size(); ++i)
 				{
 					RigidBodyDynamic* body = ragdoll->GetBodies()[i];
-					if (bodyOverrides.HasFriction) body->SetFriction(bodyOverrides.FrictionDynamic, bodyOverrides.FrictionStatic);
-					if (bodyOverrides.HasRestitution) body->SetRestitution(bodyOverrides.Restitution);
+					if (bodyOverrides.HasFriction)
+					    body->SetFriction(bodyOverrides.FrictionDynamic, bodyOverrides.FrictionStatic);
+					if (bodyOverrides.HasRestitution)
+					    body->SetRestitution(bodyOverrides.Restitution);
 					for (size_t shapeIndex = 0; shapeIndex < body->Geometries().size(); ++shapeIndex)
 					{
 						SceneObjectInstance instance;
@@ -2833,11 +3138,36 @@ namespace Riemann
 			TouchRenderRevision();
 		}
 
-		if (!CreatePhysicalAnimationDemo(root,errorMessage)) return false;
-		if (!CreateStrandDemo()) { if (errorMessage) *errorMessage="Failed to create strand preview"; return false; }
-		if (m_DestructionCacheDemo) for (const auto& Set : m_DestructionSets)
+		const JsonValue* press = root.Find("bunnyPress");
+		if (press)
+		{
+			const std::string mesh = ReadString(press->Find("mesh"), std::string());
+			if (!press->IsObject() || mesh.empty())
+			{
+				if (errorMessage)
+				{
+					*errorMessage = "bunnyPress requires a mesh";
+				}
+				return false;
+			}
+			if (!CreateBunnyPress(m_BaseDirectory + mesh, errorMessage))
+			{
+				return false;
+			}
+		}
+		if (!CreatePhysicalAnimationDemo(root, errorMessage))
+		    return false;
+		if (!CreateStrandDemo())
+		{
+		    if (errorMessage)
+			*errorMessage = "Failed to create strand preview";
+		    return false;
+		}
+		if (m_DestructionCacheDemo)
+		    for (const std::unique_ptr<Riemann::DestructionSet> &Set : m_DestructionSets)
 			m_DestructionRecorders.emplace_back(new DestructionCacheRecorder(*Set));
-		if (m_PhysicsFieldsDemo) ApplyPhysicsFieldsDemo(true);
+		if (m_PhysicsFieldsDemo)
+		    ApplyPhysicsFieldsDemo(true);
 		return true;
 	}
 
@@ -2853,17 +3183,39 @@ namespace Riemann
 		constexpr float SurfaceDensity = 0.25f;
 		ClothMesh Mesh; std::vector<int> Remap((size_t)Settings.Rows * Settings.Columns, -1); std::vector<int> Pins;
 		std::vector<float> Weights;
-		auto AddVertex = [&](int Row, int Column)
+		struct AddVertexCallable
 		{
-			int& Index = Remap[(size_t)Row * Settings.Columns + Column]; if (Index >= 0) return Index;
-			const float X = (float)Column / (Settings.Columns - 1) - 0.5f, Y = 0.5f - (float)Row / (Settings.Rows - 1);
-			Index = (int)Mesh.Positions.size(); Mesh.Positions.push_back(Center + U * (X * Settings.Width) + V * (Y * Settings.Height));
-			Mesh.MaterialCoordinates.emplace_back(X, Y); Weights.push_back(Y + 0.5f); if (Row == 0) Pins.push_back(Index); return Index;
+			std::vector<int>& Remap;
+			ClothSettings& Settings;
+			ClothMesh& Mesh;
+			const Vector3& Center;
+			const Vector3& U;
+			const Vector3& V;
+			std::vector<float>& Weights;
+			std::vector<int>& Pins;
+
+			int operator()(int Row, int Column) const
+			{
+			    int &Index = Remap[(size_t)Row * Settings.Columns + Column];
+			    if (Index >= 0)
+				return Index;
+			    const float X = (float)Column / (Settings.Columns - 1) - 0.5f, Y = 0.5f - (float)Row / (Settings.Rows - 1);
+			    Index = (int)Mesh.Positions.size();
+			    Mesh.Positions.push_back(Center + U * (X * Settings.Width) + V * (Y * Settings.Height));
+			    Mesh.MaterialCoordinates.emplace_back(X, Y);
+			    Weights.push_back(Y + 0.5f);
+			    if (Row == 0)
+				Pins.push_back(Index);
+			    return Index;
+			}
 		};
-		for (int Row = 0; Row + 1 < Settings.Rows; ++Row) for (int Column = 0; Column + 1 < Settings.Columns; ++Column)
-		{
+		AddVertexCallable AddVertex{Remap, Settings, Mesh, Center, U, V, Weights, Pins};
+		for (int Row = 0; Row + 1 < Settings.Rows; ++Row)
+		    for (int Column = 0; Column + 1 < Settings.Columns; ++Column)
+		    {
 			const float X = (Column + 0.5f) / (Settings.Columns - 1) - 0.5f, Y = 0.5f - (Row + 0.5f) / (Settings.Rows - 1);
-			if ((X - HoleU) * (X - HoleU) + (Y - HoleV) * (Y - HoleV) < HoleRadius * HoleRadius || (X > NotchU && Y < NotchV)) continue;
+			if ((X - HoleU) * (X - HoleU) + (Y - HoleV) * (Y - HoleV) < HoleRadius * HoleRadius || (X > NotchU && Y < NotchV))
+			    continue;
 			const int A = AddVertex(Row, Column), B = AddVertex(Row, Column + 1), C = AddVertex(Row + 1, Column), D = AddVertex(Row + 1, Column + 1);
 			Mesh.Triangles.emplace_back(A, C, B); Mesh.Triangles.emplace_back(B, C, D);
 		}
@@ -2871,41 +3223,57 @@ namespace Riemann
 		m_DemoCloth = m_World->CreateCloth(Settings, Mesh); m_ClothRestPose = Mesh.Positions;
 		m_ClothDemoMesh.reset(new ClothMesh(Mesh));
 		m_DemoClothGeometry = m_DemoCloth->GetRenderGeometry(); m_DemoCloth->SetAnimationWeights(Weights);
-		if (PinTop) for (int Index : Pins) m_DemoCloth->PinParticle(Index, Mesh.Positions[Index]);
+		if (PinTop)
+		    for (int Index : Pins)
+			m_DemoCloth->PinParticle(Index, Mesh.Positions[Index]);
 		ApplyClothDemo(true, false, true, false); return m_DemoCloth;
 	}
 	ClothSystem* SceneWorld::GetDemoCloth() const
 	{
-		if (m_World && m_DemoCloth) for (size_t I = 0; I < m_World->GetClothCount(); ++I)
-			if (m_World->GetCloth(I) == m_DemoCloth) return m_DemoCloth;
-		return nullptr;
+	    if (m_World && m_DemoCloth)
+		for (size_t I = 0; I < m_World->GetClothCount(); ++I)
+		    if (m_World->GetCloth(I) == m_DemoCloth)
+			return m_DemoCloth;
+	    return nullptr;
 	}
 	bool SceneWorld::SetClothRigidInteraction(bool Enabled)
 	{
-		auto* Cloth = GetDemoCloth();
-		if (!Cloth && m_World && m_Name == "Cloth" && m_World->GetClothCount()) Cloth = m_World->GetCloth(0);
-		if (!Cloth) return false;
-		if (Enabled && (m_World->GetResolutionSolver() != ResolutionPhaseSolver::PBD && m_World->GetResolutionSolver() != ResolutionPhaseSolver::XPBD)) return false;
+		Riemann::ClothSystem* Cloth = GetDemoCloth();
+		if (!Cloth && m_World && m_Name == "Cloth" && m_World->GetClothCount())
+		    Cloth = m_World->GetCloth(0);
+		if (!Cloth)
+		    return false;
+		if (Enabled && (m_World->GetResolutionSolver() != ResolutionPhaseSolver::PBD && m_World->GetResolutionSolver() != ResolutionPhaseSolver::XPBD))
+		    return false;
 		Geometry* Sphere = nullptr;
-		for (const auto& Object : m_Objects) if (Object.Id == "cloth_ball") Sphere = Object.GeometryPtr;
-		if (!Sphere || !Sphere->GetParent<RigidBody>()) return false;
-		for (auto* C : { Cloth, GetDemoClothPartner() }) if (C)
-		{
-			auto Settings = C->GetSettings().Collision; Settings.RigidCoupling = Enabled;
-			if (Enabled) Settings.Continuous = false;
+		for (const Riemann::SceneObjectInstance &Object : m_Objects)
+		    if (Object.Id == "cloth_ball")
+			Sphere = Object.GeometryPtr;
+		if (!Sphere || !Sphere->GetParent<RigidBody>())
+		    return false;
+		for (Riemann::ClothSystem *C : {Cloth, GetDemoClothPartner()})
+		    if (C)
+		    {
+			Riemann::ClothCollisionSettings Settings = C->GetSettings().Collision; Settings.RigidCoupling = Enabled;
+			if (Enabled)
+			    Settings.Continuous = false;
 			C->SetCollisionSettings(Settings);
-			if (!Enabled) C->DetachRigidBody(Sphere->GetParent<RigidBody>());
+			if (!Enabled)
+			    C->DetachRigidBody(Sphere->GetParent<RigidBody>());
 		}
 		return true;
 	}
 	bool SceneWorld::SetClothSelfCollision(bool Enabled)
 	{
-		auto* Cloth = GetDemoCloth();
-		if (!Cloth && m_World && m_Name == "Cloth" && m_World->GetClothCount()) Cloth = m_World->GetCloth(0);
-		if (!Cloth) return false;
-		for (auto* C : { Cloth, GetDemoClothPartner() }) if (C)
-		{
-			auto Settings = C->GetSettings().Collision;
+		Riemann::ClothSystem* Cloth = GetDemoCloth();
+		if (!Cloth && m_World && m_Name == "Cloth" && m_World->GetClothCount())
+		    Cloth = m_World->GetCloth(0);
+		if (!Cloth)
+		    return false;
+		for (Riemann::ClothSystem *C : {Cloth, GetDemoClothPartner()})
+		    if (C)
+		    {
+			Riemann::ClothCollisionSettings Settings = C->GetSettings().Collision;
 			Settings.SelfCollision = Enabled;
 			C->SetCollisionSettings(Settings);
 		}
@@ -2920,13 +3288,14 @@ namespace Riemann
 			|| !std::isfinite(StretchUCompliance) || StretchUCompliance < 0
 			|| !std::isfinite(StretchVCompliance) || StretchVCompliance < 0
 			|| !std::isfinite(ShearCompliance) || ShearCompliance < 0
-			|| !std::isfinite(BendingCompliance) || BendingCompliance < 0) return false;
+			|| !std::isfinite(BendingCompliance) || BendingCompliance < 0)
+			return false;
 		for (size_t Index = 0; Index < m_World->GetClothCount(); ++Index)
 		{
-			auto* Cloth = m_World->GetCloth(Index);
+			Riemann::ClothSystem* Cloth = m_World->GetCloth(Index);
 			Cloth->SetModel(Model);
 			Cloth->SetSolverParameters(Iterations, Substeps, Damping);
-			auto Material = Cloth->GetSettings().Material;
+			Riemann::ClothMaterial Material = Cloth->GetSettings().Material;
 			Material.StretchUCompliance = StretchUCompliance;
 			Material.StretchVCompliance = StretchVCompliance;
 			Material.ShearCompliance = ShearCompliance;
@@ -2937,46 +3306,60 @@ namespace Riemann
 	}
 	ClothSystem* SceneWorld::GetDemoClothPartner() const
 	{
-		if (m_World && m_DemoClothPartner) for (size_t I = 0; I < m_World->GetClothCount(); ++I)
-			if (m_World->GetCloth(I) == m_DemoClothPartner) return m_DemoClothPartner;
-		return nullptr;
+	    if (m_World && m_DemoClothPartner)
+		for (size_t I = 0; I < m_World->GetClothCount(); ++I)
+		    if (m_World->GetCloth(I) == m_DemoClothPartner)
+			return m_DemoClothPartner;
+	    return nullptr;
+	}
+	void SceneWorld::PruneClothObject(ClothSystem*& Cloth, Geometry*& GeometryObject, std::vector<Vector3>& Rest, bool Present)
+	{
+		if (!Cloth || Present)
+			return;
+		m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance& Object)
+			{
+				return Object.GeometryPtr == GeometryObject;
+			}), m_Objects.end());
+		Cloth = nullptr;
+		GeometryObject = nullptr;
+		Rest.clear();
+		TouchRenderRevision();
 	}
 	void SceneWorld::PruneClothDemo()
 	{
-		if (!GetDemoCloth() && GetDemoClothPartner()) m_World->RemoveCloth(m_DemoClothPartner);
-		auto Prune = [&](ClothSystem*& Cloth, Geometry*& Geometry, std::vector<Vector3>& Rest, bool Present)
-		{
-			if (!Cloth || Present) return;
-			m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance& Object)
-				{ return Object.GeometryPtr == Geometry; }), m_Objects.end());
-			Cloth = nullptr; Geometry = nullptr; Rest.clear(); TouchRenderRevision();
-		};
-		Prune(m_DemoCloth, m_DemoClothGeometry, m_ClothRestPose, GetDemoCloth() != nullptr);
-		Prune(m_DemoClothPartner, m_DemoClothPartnerGeometry, m_ClothPartnerRestPose, GetDemoClothPartner() != nullptr);
-		if (!m_DemoCloth) m_ClothDemoMesh.reset();
+	    if (!GetDemoCloth() && GetDemoClothPartner())
+		m_World->RemoveCloth(m_DemoClothPartner);
+	    PruneClothObject(m_DemoCloth, m_DemoClothGeometry, m_ClothRestPose, GetDemoCloth() != nullptr);
+	    PruneClothObject(m_DemoClothPartner, m_DemoClothPartnerGeometry, m_ClothPartnerRestPose, GetDemoClothPartner() != nullptr);
+	    if (!m_DemoCloth)
+		m_ClothDemoMesh.reset();
 	}
 	bool SceneWorld::ApplyClothDemo(bool Wind, bool Animation, bool Tethers, bool SoftMaterial, bool SurfaceContacts, bool Friction,
 		bool SelfCollision, bool InterCollision, bool Continuous, bool SoftBodyAttachments, bool CompliantAttachments, bool RigidAttachments, bool SoftBodyContacts, bool SoftRigidContacts,
 		bool CalibratedSoftMaterial, bool StVKSoftMaterial, bool PreparedSoftAsset, bool EmbeddedSoftRender, bool CorotatedSoftMaterial, bool ProjectiveSoftMaterial)
 	{
 		PruneClothDemo();
-		auto* Cloth = GetDemoCloth(); if (!Cloth) return false;
-		if (Continuous && Cloth->HasRigidCoupling()) return false;
+		Riemann::ClothSystem *Cloth = GetDemoCloth();
+		if (!Cloth)
+		    return false;
+		if (Continuous && Cloth->HasRigidCoupling())
+		    return false;
 		m_ClothSoftMaterial = SoftMaterial;
 		constexpr float StretchU = 1e-4f, StretchV = 2e-4f, Shear = 0.01f, Bend = 25, Softness = 20;
 		constexpr float NormalDrag = 1, TangentialDrag = 0.02f, WindSpeed = 3, AnimationCompliance = 0.04f, AnimationDamping = 2;
-		auto Material = Cloth->GetSettings().Material; const float Scale = SoftMaterial ? Softness : 1;
+		Riemann::ClothMaterial Material = Cloth->GetSettings().Material; const float Scale = SoftMaterial ? Softness : 1;
 		Material.StretchUCompliance = StretchU * Scale; Material.StretchVCompliance = StretchV * Scale;
 		Material.ShearCompliance = Shear * Scale; Material.BendingCompliance = Bend; Material.TethersEnabled = Tethers; Cloth->SetMaterial(Material);
-		auto Flow = Cloth->GetSettings().Wind; Flow.Velocity = Vector3(0, 0, WindSpeed); Flow.NormalDrag = Wind ? NormalDrag : 0;
+		Riemann::ClothWind Flow = Cloth->GetSettings().Wind; Flow.Velocity = Vector3(0, 0, WindSpeed); Flow.NormalDrag = Wind ? NormalDrag : 0;
 		Flow.TangentialDrag = Wind ? TangentialDrag : 0; Cloth->SetWind(Flow);
-		auto Drive = Cloth->GetSettings().AnimationDrive; Drive.Enabled = Animation; Drive.Compliance = AnimationCompliance; Drive.Damping = AnimationDamping;
+		Riemann::ClothAnimationDrive Drive = Cloth->GetSettings().AnimationDrive; Drive.Enabled = Animation; Drive.Compliance = AnimationCompliance; Drive.Damping = AnimationDamping;
 		Cloth->SetAnimationDrive(Drive);
-		auto Collision = Cloth->GetSettings().Collision; Collision.SurfaceContacts = SurfaceContacts;
+		Riemann::ClothCollisionSettings Collision = Cloth->GetSettings().Collision; Collision.SurfaceContacts = SurfaceContacts;
 		Collision.SelfCollision = SelfCollision; Collision.InterCollision = InterCollision;
 		Collision.Continuous = Continuous;
 		Collision.Material = SurfaceContactMaterial();
-		if (!Friction) Collision.Material.StaticFriction = Collision.Material.DynamicFriction = 0;
+		if (!Friction)
+		    Collision.Material.StaticFriction = Collision.Material.DynamicFriction = 0;
 		Cloth->SetCollisionSettings(Collision);
 		if (InterCollision && !GetDemoClothPartner())
 		{
@@ -2984,26 +3367,30 @@ namespace Riemann
 			// it when collision is disabled so the switch compares the same geometry.
 			// Opposing winds bring the layers together without any imported assets.
 			constexpr float LayerClearance = 0.1f;
-			auto Mesh = *m_ClothDemoMesh; const Vector3 Offset(0, 0, 2 * Cloth->GetSettings().Thickness + LayerClearance);
-			for (auto& Position : Mesh.Positions) Position += Offset;
+			Riemann::ClothMesh Mesh = *m_ClothDemoMesh; const Vector3 Offset(0, 0, 2 * Cloth->GetSettings().Thickness + LayerClearance);
+			for (Vector3 &Position : Mesh.Positions)
+			    Position += Offset;
 			m_DemoClothPartner = m_World->CreateCloth(Cloth->GetSettings(), Mesh); m_ClothPartnerRestPose = Mesh.Positions;
 			m_DemoClothPartnerGeometry = m_DemoClothPartner->GetRenderGeometry();
 			std::vector<float> Weights;
 			for (int I = 0; I < Cloth->GetParticleCount(); ++I)
 			{
 				Weights.push_back(Mesh.MaterialCoordinates[I].y + 0.5f);
-				if (Cloth->GetParticle(I).Pinned) m_DemoClothPartner->PinParticle(I, Mesh.Positions[I]);
+				if (Cloth->GetParticle(I).Pinned)
+				    m_DemoClothPartner->PinParticle(I, Mesh.Positions[I]);
 			}
 			m_DemoClothPartner->SetAnimationWeights(Weights);
-			for (const auto& Object : m_Objects) if (Object.GeometryPtr)
-			{
-				const auto* Sphere = Object.GeometryPtr->GetShapeObj<Sphere3>(); auto* Body = Object.GeometryPtr->GetParent<RigidBody>();
-				if (Sphere && Body) m_DemoClothPartner->AddSphereCollider(Body, Sphere->Radius, Body->GetGeometryTransform(Object.GeometryPtr).LocalToWorld(Sphere->Center));
+			for (const Riemann::SceneObjectInstance &Object : m_Objects)
+			    if (Object.GeometryPtr)
+			    {
+				const Riemann::Sphere3* Sphere = Object.GeometryPtr->GetShapeObj<Sphere3>(); Riemann::RigidBody* Body = Object.GeometryPtr->GetParent<RigidBody>();
+				if (Sphere && Body)
+				    m_DemoClothPartner->AddSphereCollider(Body, Sphere->Radius, Body->GetGeometryTransform(Object.GeometryPtr).LocalToWorld(Sphere->Center));
 			}
 			SceneObjectInstance Object; Object.Id = "cloth_partner"; Object.GeometryPtr = m_DemoClothPartnerGeometry;
 			Object.Color = Vector4(0.3f, 0.85f, 0.5f, 1); m_Objects.push_back(Object); TouchRenderRevision();
 		}
-		if (auto* Partner = GetDemoClothPartner())
+		if (Riemann::ClothSystem* Partner = GetDemoClothPartner())
 		{
 			Flow.Velocity = -Flow.Velocity;
 			Partner->SetMaterial(Material); Partner->SetWind(Flow); Partner->SetAnimationDrive(Drive); Partner->SetCollisionSettings(Collision);
@@ -3013,95 +3400,128 @@ namespace Riemann
 	}
 	bool SceneWorld::GetCalibratedSoftMaterialDemo() const
 	{
-		auto* Body = GetDemoContactBody(0); return Body && !Body->GetTetrahedra().empty() && Body->GetTetrahedra()[0].Material >= 0;
+		Riemann::DeformableBody* Body = GetDemoContactBody(0); return Body && !Body->GetTetrahedra().empty() && Body->GetTetrahedra()[0].Material >= 0;
 	}
 	bool SceneWorld::GetStVKSoftMaterialDemo() const
 	{
-		if (!GetCalibratedSoftMaterialDemo()) return false; auto* Body = GetDemoContactBody(0);
-		return Body->GetMaterials()[Body->GetTetrahedra()[0].Material].Model == TetrahedralMaterialModel::SaintVenantKirchhoff;
+	    if (!GetCalibratedSoftMaterialDemo())
+		return false;
+	    Riemann::DeformableBody *Body = GetDemoContactBody(0);
+	    return Body->GetMaterials()[Body->GetTetrahedra()[0].Material].Model == TetrahedralMaterialModel::SaintVenantKirchhoff;
 	}
 	bool SceneWorld::GetCorotatedSoftMaterialDemo() const
 	{
-		if (!GetCalibratedSoftMaterialDemo()) return false; auto* Body = GetDemoContactBody(0);
-		return Body->GetMaterials()[Body->GetTetrahedra()[0].Material].Model == TetrahedralMaterialModel::Corotated;
+	    if (!GetCalibratedSoftMaterialDemo())
+		return false;
+	    Riemann::DeformableBody *Body = GetDemoContactBody(0);
+	    return Body->GetMaterials()[Body->GetTetrahedra()[0].Material].Model == TetrahedralMaterialModel::Corotated;
 	}
 	bool SceneWorld::GetProjectiveSoftMaterialDemo() const
 	{
-		auto* Body = GetDemoContactBody(0); return Body && Body->GetSettings().ProjectiveMaterials;
+		Riemann::DeformableBody* Body = GetDemoContactBody(0); return Body && Body->GetSettings().ProjectiveMaterials;
 	}
 	bool SceneWorld::ApplyDeformableMaterialDemo(bool Enabled, bool StVK, bool Corotated, bool Projective)
 	{
-		if (!m_World || m_Name != "Cloth" || !GetDemoContactBody(0) || !GetDemoContactBody(1)) return false;
-		if (Enabled && ((Projective && !Corotated) || (StVK && Corotated))) return false;
-		// These existing procedural bodies have one element each. Preserve their
-		// original four-kilogram mass while comparing calibrated elastic laws.
-		constexpr double LowerYoungModulus = 20000, UpperYoungModulus = 2000, PoissonRatio = 0.3;
-		for (size_t I = 0; I < 2; ++I)
+	    if (!m_World || m_Name != "Cloth" || !GetDemoContactBody(0) || !GetDemoContactBody(1))
+		return false;
+	    if (Enabled && ((Projective && !Corotated) || (StVK && Corotated)))
+		return false;
+	    // These existing procedural bodies have one element each. Preserve their
+	    // original four-kilogram mass while comparing calibrated elastic laws.
+	    constexpr double LowerYoungModulus = 20000, UpperYoungModulus = 2000, PoissonRatio = 0.3;
+	    for (size_t I = 0; I < 2; ++I)
+	    {
+		Riemann::DeformableBody *Body = GetDemoContactBody(I);
+		Body->SetProjectiveMaterialSolver(Enabled && Projective);
+		if (!Enabled)
 		{
-			auto* Body = GetDemoContactBody(I);
-			Body->SetProjectiveMaterialSolver(Enabled && Projective);
-			if (!Enabled) { Body->SetTetrahedronMaterial(0, -1); continue; }
-			TetrahedralMaterial Material; Material.Model = Corotated ? TetrahedralMaterialModel::Corotated : StVK ? TetrahedralMaterialModel::SaintVenantKirchhoff : TetrahedralMaterialModel::StableNeoHookean;
-			Material.YoungModulus = I ? UpperYoungModulus : LowerYoungModulus; Material.PoissonRatio = PoissonRatio;
-			const int Id = Body->GetMaterials().empty() ? Body->AddMaterial(Material) : 0;
-			Body->SetMaterial(Id, Material); Body->SetTetrahedronMaterial(0, Id);
-			Material.Density = Body->GetParticleCount() / Body->GetTetrahedronRestShape(0).Volume;
-			Body->SetMaterial(Id, Material); Body->ApplyMaterialDensities();
+		    Body->SetTetrahedronMaterial(0, -1);
+		    continue;
 		}
+		TetrahedralMaterial Material;
+		Material.Model = Corotated ? TetrahedralMaterialModel::Corotated : StVK ? TetrahedralMaterialModel::SaintVenantKirchhoff
+											: TetrahedralMaterialModel::StableNeoHookean;
+		Material.YoungModulus = I ? UpperYoungModulus : LowerYoungModulus;
+		Material.PoissonRatio = PoissonRatio;
+		const int Id = Body->GetMaterials().empty() ? Body->AddMaterial(Material) : 0;
+		Body->SetMaterial(Id, Material);
+		Body->SetTetrahedronMaterial(0, Id);
+		Material.Density = Body->GetParticleCount() / Body->GetTetrahedronRestShape(0).Volume;
+		Body->SetMaterial(Id, Material);
+		Body->ApplyMaterialDensities();
+	    }
 		return true;
 	}
 	DeformableBody* SceneWorld::GetDemoContactBody(size_t Index) const
 	{
-		if (!m_World || Index >= m_DemoContactBodies.size()) return nullptr;
-		auto* Body = m_DemoContactBodies[Index].first; const auto& Bodies = m_World->GetDeformableBodies();
-		return std::find(Bodies.begin(), Bodies.end(), Body) != Bodies.end() && Body->GetRenderGeometry() == m_DemoContactBodies[Index].second ? Body : nullptr;
+	    if (!m_World || Index >= m_DemoContactBodies.size())
+		return nullptr;
+	    Riemann::DeformableBody *Body = m_DemoContactBodies[Index].first;
+	    const std::vector<Riemann::DeformableBody *> &Bodies = m_World->GetDeformableBodies();
+	    return std::find(Bodies.begin(), Bodies.end(), Body) != Bodies.end() && Body->GetRenderGeometry() == m_DemoContactBodies[Index].second ? Body : nullptr;
 	}
 	RigidBodyDynamic* SceneWorld::GetDemoContactRigid() const
 	{
-		if (!m_World || !m_DemoContactGeometry) return nullptr;
-		const auto* Proxy = m_World->GetGeometryQuery()->GetProxy(m_DemoContactHandle);
-		if (!Proxy || !Proxy->IsActive() || Proxy->Geom != m_DemoContactGeometry) return nullptr;
-		auto* Body = Proxy->Geom->GetParent<RigidBody>(); return Body ? Body->CastDynamic() : nullptr;
+	    if (!m_World || !m_DemoContactGeometry)
+		return nullptr;
+	    const Riemann::GeometryQueryProxy *Proxy = m_World->GetGeometryQuery()->GetProxy(m_DemoContactHandle);
+	    if (!Proxy || !Proxy->IsActive() || Proxy->Geom != m_DemoContactGeometry)
+		return nullptr;
+	    Riemann::RigidBody *Body = Proxy->Geom->GetParent<RigidBody>();
+	    return Body ? Body->CastDynamic() : nullptr;
 	}
 	bool SceneWorld::GetPreparedSoftAssetDemo() const
 	{
-		auto* Body = GetDemoContactBody(0); return Body && Body->GetPreparedAsset();
+		Riemann::DeformableBody* Body = GetDemoContactBody(0); return Body && Body->GetPreparedAsset();
 	}
 	bool SceneWorld::GetEmbeddedSoftRenderDemo() const
 	{
-		auto* Body = GetDemoContactBody(0); return Body && Body->IsEmbeddedRenderMeshEnabled();
+		Riemann::DeformableBody* Body = GetDemoContactBody(0); return Body && Body->IsEmbeddedRenderMeshEnabled();
 	}
 	bool SceneWorld::ApplyDeformableContactDemo(bool Enabled, bool Rigid, bool Prepared, bool Embedded)
 	{
-		if (!m_World || m_Name != "Cloth") return false;
-		if (Enabled && Rigid && ((m_World->GetResolutionSolver() != ResolutionPhaseSolver::PBD
-			&& m_World->GetResolutionSolver() != ResolutionPhaseSolver::XPBD) || m_World->GetSupportStabilizationSettings().Enabled)) return false;
-		if (Enabled && GetDemoContactBody(0) && GetDemoContactBody(1) && m_SoftRigidContactDemo == Rigid && GetPreparedSoftAssetDemo() == Prepared && (!Rigid || GetDemoContactRigid()))
+	    if (!m_World || m_Name != "Cloth")
+		return false;
+	    if (Enabled && Rigid && ((m_World->GetResolutionSolver() != ResolutionPhaseSolver::PBD && m_World->GetResolutionSolver() != ResolutionPhaseSolver::XPBD) || m_World->GetSupportStabilizationSettings().Enabled))
+		return false;
+	    if (Enabled && GetDemoContactBody(0) && GetDemoContactBody(1) && m_SoftRigidContactDemo == Rigid && GetPreparedSoftAssetDemo() == Prepared && (!Rigid || GetDemoContactRigid()))
+	    {
+		if (Prepared && GetEmbeddedSoftRenderDemo() != Embedded)
 		{
-			if (Prepared && GetEmbeddedSoftRenderDemo() != Embedded)
-			{
-				for (size_t I = 0; I < 2; ++I) GetDemoContactBody(I)->UseEmbeddedRenderMesh(Embedded);
-				TouchRenderRevision();
-			}
-			return true;
+		    for (size_t I = 0; I < 2; ++I)
+			GetDemoContactBody(I)->UseEmbeddedRenderMesh(Embedded);
+		    TouchRenderRevision();
 		}
-		if (!Enabled && m_DemoContactBodies.empty() && !m_DemoContactGeometry && !m_DemoContactGravity) return true;
-		if (m_DemoContactGravity) m_World->RemoveForceField(m_DemoContactGravity);
-		m_DemoContactGravity = nullptr;
-		m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance& Object)
-			{ return m_DemoContactGeometry && Object.GeometryPtr == m_DemoContactGeometry; }), m_Objects.end());
-		if (auto* Body = GetDemoContactRigid()) { m_World->RemoveRigidBody(Body); Body->ReleaseGeometries(); delete Body; }
+		return true;
+	    }
+	    if (!Enabled && m_DemoContactBodies.empty() && !m_DemoContactGeometry && !m_DemoContactGravity)
+		return true;
+	    if (m_DemoContactGravity)
+		m_World->RemoveForceField(m_DemoContactGravity);
+	    m_DemoContactGravity = nullptr;
+	    m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance &Object)
+					   {
+					       return m_DemoContactGeometry && Object.GeometryPtr == m_DemoContactGeometry;
+					   }),
+			    m_Objects.end());
+	    if (Riemann::RigidBodyDynamic *Body = GetDemoContactRigid())
+	    {
+		m_World->RemoveRigidBody(Body);
+		Body->ReleaseGeometries();
+		delete Body;
+	    }
 		m_DemoContactGeometry = nullptr; m_DemoContactHandle = GeometryHandle(); m_SoftRigidContactDemo = Enabled && Rigid;
-		for (const auto& Entry : m_DemoContactBodies)
+		for (const std::pair<Riemann::DeformableBody *, Riemann::Geometry *>& Entry : m_DemoContactBodies)
 		{
 			m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance& Object)
 				{ return Object.GeometryPtr == Entry.second; }), m_Objects.end());
-			const auto& Bodies = m_World->GetDeformableBodies();
+			const std::vector<Riemann::DeformableBody *>& Bodies = m_World->GetDeformableBodies();
 			if (std::find(Bodies.begin(), Bodies.end(), Entry.first) != Bodies.end() && Entry.first->GetRenderGeometry() == Entry.second)
 				m_World->RemoveDeformableBody(Entry.first);
 		}
 		m_DemoContactBodies.clear(); TouchRenderRevision();
-		if (!Enabled) return true;
+		if (!Enabled)
+		    return true;
 		// Separate procedural tetrahedra exercise surface contact without fighting
 		// the original attachment demo's zero-gap face anchor. The lower volume is
 		// held at its center; the upper volume falls onto its deformable top face.
@@ -3124,7 +3544,8 @@ namespace Riemann
 				if (!Prepared)
 				{
 					Body = m_World->CreateDeformableBody(Settings); m_DemoContactBodies.push_back({ Body, nullptr });
-					for (const auto& P : Positions) Body->AddParticle(Origin + P);
+					for (const Vector3 &P : Positions)
+					    Body->AddParticle(Origin + P);
 					Body->AddTetrahedron(0, 1, 2, 3);
 					Body->SetSurfaceTriangles({ Index3(0, 2, 1), Index3(0, 1, 3), Index3(1, 2, 3), Index3(2, 0, 3) });
 				}
@@ -3134,19 +3555,31 @@ namespace Riemann
 					// four collision faces exercise embedding without new resource files.
 					constexpr int RenderRefinements = 2; constexpr double BodyMass = 4;
 					TetrahedralAssetInput Input; Input.Positions = Positions; Input.Elements.push_back({ {0,1,2,3}, 0 });
-					const auto Base = TetrahedralAsset::Prepare(Input);
+					const Riemann::TetrahedralAsset Base = TetrahedralAsset::Prepare(Input);
 					Input.Materials[0].Density = BodyMass / Base.GetStats().TotalVolume;
 					Input.RenderPositions = Positions; Input.RenderTriangles = Base.GetBoundary();
 					for (int Level = 0; Level < RenderRefinements; ++Level)
 					{
 						std::map<std::pair<int,int>,int> Midpoints; std::vector<Index3> Refined;
-						auto Midpoint = [&](int A, int B)
+						struct MidpointCallable
 						{
-							const auto Key = std::minmax(A, B); auto Found = Midpoints.find(Key); if (Found != Midpoints.end()) return Found->second;
-							const int Id = (int)Input.RenderPositions.size(); Input.RenderPositions.push_back((Input.RenderPositions[A] + Input.RenderPositions[B]) / 2);
-							Midpoints.emplace(Key, Id); return Id;
+							std::map<std::pair<int, int>, int>& Midpoints;
+							TetrahedralAssetInput& Input;
+
+							int operator()(int A, int B) const
+							{
+							    const std::pair<const int &, const int &> Key = std::minmax(A, B);
+							    auto Found = Midpoints.find(Key);
+							    if (Found != Midpoints.end())
+								return Found->second;
+							    const int Id = (int)Input.RenderPositions.size();
+							    Input.RenderPositions.push_back((Input.RenderPositions[A] + Input.RenderPositions[B]) / 2);
+							    Midpoints.emplace(Key, Id);
+							    return Id;
+							}
 						};
-						for (const auto& F : Input.RenderTriangles)
+						MidpointCallable Midpoint{Midpoints, Input};
+						for (const Index3& F : Input.RenderTriangles)
 						{
 							const int AB = Midpoint(F.a,F.b), BC = Midpoint(F.b,F.c), CA = Midpoint(F.c,F.a);
 							Refined.insert(Refined.end(), { Index3(F.a,AB,CA), Index3(AB,F.b,BC), Index3(CA,BC,F.c), Index3(AB,BC,CA) });
@@ -3161,65 +3594,83 @@ namespace Riemann
 				Object.GeometryPtr = Body->GetRenderGeometry(); Object.Color = I ? Vector4(0.2f, 0.8f, 0.95f, 1) : Vector4(0.4f, 0.85f, 0.3f, 1);
 				m_Objects.push_back(Object);
 			}
-			auto* Lower = GetDemoContactBody(0);
-			const auto Center = BarycentricPoint::Tetrahedron({ 0, 1, 2, 3 }, { 0.25, 0.25, 0.25, 0.25 });
+			Riemann::DeformableBody* Lower = GetDemoContactBody(0);
+			const Riemann::BarycentricPoint Center = BarycentricPoint::Tetrahedron({ 0, 1, 2, 3 }, { 0.25, 0.25, 0.25, 0.25 });
 			Lower->AttachToWorld(Center, Lower->GetPointPosition(Center));
 			if (Rigid)
 			{
 				// A free rigid ball between the two soft volumes makes their contact
 				// reactions visible without introducing any imported geometry.
 				Geometry* Shape = GeometryFactory::CreateSphere(Vector3(SidePosition, ContactHeight + BallRadius + InitialGap / 2, 0), BallRadius);
-				auto* Mass = Shape->GetMassParameters(); Mass->InertiaMat *= BallMass / Mass->Mass; Mass->Mass = BallMass;
+				Riemann::MassParameters* Mass = Shape->GetMassParameters(); Mass->InertiaMat *= BallMass / Mass->Mass; Mass->Mass = BallMass;
 				RigidBodyParam Param; Param.rigidType = RigidType::Dynamic; Param.disableGravity = true;
-				auto* Body = m_World->CreateRigidBody(Shape, Param)->CastDynamic();
+				Riemann::RigidBodyDynamic* Body = m_World->CreateRigidBody(Shape, Param)->CastDynamic();
 				m_DemoContactGeometry = Shape; m_DemoContactHandle = Body->GetGeometryHandle(0);
 				m_DemoContactGravity = m_World->AddForceField(new AttachmentPayloadGravity(m_DemoContactHandle, Settings.Gravity));
 				SceneObjectInstance Object; Object.Id = "soft_contact_ball"; Object.GeometryPtr = Shape; Object.Color = Vector4(1, 0.65f, 0.15f, 1); m_Objects.push_back(Object);
 			}
 		}
-		catch (...) { ApplyDeformableContactDemo(false); throw; }
+		catch (...)
+		{
+		    ApplyDeformableContactDemo(false);
+		    throw;
+		}
 		TouchRenderRevision(); return true;
 	}
 	DeformableBody* SceneWorld::GetDemoDeformableBody(size_t Index) const
 	{
-		if (!m_World || Index >= m_DemoSoftBodies.size()) return nullptr;
-		auto* Body = m_DemoSoftBodies[Index].first; const auto& Bodies = m_World->GetDeformableBodies();
-		return std::find(Bodies.begin(), Bodies.end(), Body) != Bodies.end() && Body->GetRenderGeometry() == m_DemoSoftBodies[Index].second ? Body : nullptr;
+	    if (!m_World || Index >= m_DemoSoftBodies.size())
+		return nullptr;
+	    Riemann::DeformableBody *Body = m_DemoSoftBodies[Index].first;
+	    const std::vector<Riemann::DeformableBody *> &Bodies = m_World->GetDeformableBodies();
+	    return std::find(Bodies.begin(), Bodies.end(), Body) != Bodies.end() && Body->GetRenderGeometry() == m_DemoSoftBodies[Index].second ? Body : nullptr;
 	}
 	RigidBodyDynamic* SceneWorld::GetDemoAttachmentRigid() const
 	{
-		if (!m_World || !m_DemoAttachmentGeometry) return nullptr;
-		const auto* Proxy = m_World->GetGeometryQuery()->GetProxy(m_DemoAttachmentHandle);
-		if (!Proxy || !Proxy->IsActive() || Proxy->Geom != m_DemoAttachmentGeometry) return nullptr;
-		auto* Body = Proxy->Geom->GetParent<RigidBody>(); return Body ? Body->CastDynamic() : nullptr;
+	    if (!m_World || !m_DemoAttachmentGeometry)
+		return nullptr;
+	    const Riemann::GeometryQueryProxy *Proxy = m_World->GetGeometryQuery()->GetProxy(m_DemoAttachmentHandle);
+	    if (!Proxy || !Proxy->IsActive() || Proxy->Geom != m_DemoAttachmentGeometry)
+		return nullptr;
+	    Riemann::RigidBody *Body = Proxy->Geom->GetParent<RigidBody>();
+	    return Body ? Body->CastDynamic() : nullptr;
 	}
 	bool SceneWorld::ApplyDeformableAttachmentDemo(bool Enabled, bool Compliant, bool Rigid)
 	{
-		if (!m_World || m_Name != "Cloth") return false;
-		if (Enabled && Rigid && ((m_World->GetResolutionSolver() != ResolutionPhaseSolver::PBD
-			&& m_World->GetResolutionSolver() != ResolutionPhaseSolver::XPBD) || m_World->GetSupportStabilizationSettings().Enabled)) return false;
-		if (Enabled && GetDemoDeformableBody(0) && GetDemoDeformableBody(1) && m_CompliantAttachmentDemo == Compliant
-			&& m_RigidAttachmentDemo == Rigid && (!Rigid || GetDemoAttachmentRigid())) return true;
-		if (!Enabled && m_DemoSoftBodies.empty() && !m_DemoAttachmentGeometry && !m_DemoAttachmentGravity) return true;
-		if (m_DemoAttachmentGravity) m_World->RemoveForceField(m_DemoAttachmentGravity);
-		m_DemoAttachmentGravity = nullptr;
-		m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance& Object)
-			{ return m_DemoAttachmentGeometry && Object.GeometryPtr == m_DemoAttachmentGeometry; }), m_Objects.end());
-		if (auto* Body = GetDemoAttachmentRigid())
-		{
-			m_World->RemoveRigidBody(Body); Body->ReleaseGeometries(); delete Body;
-		}
+	    if (!m_World || m_Name != "Cloth")
+		return false;
+	    if (Enabled && Rigid && ((m_World->GetResolutionSolver() != ResolutionPhaseSolver::PBD && m_World->GetResolutionSolver() != ResolutionPhaseSolver::XPBD) || m_World->GetSupportStabilizationSettings().Enabled))
+		return false;
+	    if (Enabled && GetDemoDeformableBody(0) && GetDemoDeformableBody(1) && m_CompliantAttachmentDemo == Compliant && m_RigidAttachmentDemo == Rigid && (!Rigid || GetDemoAttachmentRigid()))
+		return true;
+	    if (!Enabled && m_DemoSoftBodies.empty() && !m_DemoAttachmentGeometry && !m_DemoAttachmentGravity)
+		return true;
+	    if (m_DemoAttachmentGravity)
+		m_World->RemoveForceField(m_DemoAttachmentGravity);
+	    m_DemoAttachmentGravity = nullptr;
+	    m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance &Object)
+					   {
+					       return m_DemoAttachmentGeometry && Object.GeometryPtr == m_DemoAttachmentGeometry;
+					   }),
+			    m_Objects.end());
+	    if (Riemann::RigidBodyDynamic *Body = GetDemoAttachmentRigid())
+	    {
+		m_World->RemoveRigidBody(Body);
+		Body->ReleaseGeometries();
+		delete Body;
+	    }
 		m_DemoAttachmentHandle = GeometryHandle(); m_DemoAttachmentGeometry = nullptr; m_RigidAttachmentDemo = Enabled && Rigid;
-		for (const auto& Entry : m_DemoSoftBodies)
+		for (const std::pair<Riemann::DeformableBody *, Riemann::Geometry *>& Entry : m_DemoSoftBodies)
 		{
 			m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance& Object)
 				{ return Object.GeometryPtr == Entry.second; }), m_Objects.end());
-			const auto& Bodies = m_World->GetDeformableBodies();
+			const std::vector<Riemann::DeformableBody *>& Bodies = m_World->GetDeformableBodies();
 			if (std::find(Bodies.begin(), Bodies.end(), Entry.first) != Bodies.end() && Entry.first->GetRenderGeometry() == Entry.second)
 				m_World->RemoveDeformableBody(Entry.first);
 		}
 		m_DemoSoftBodies.clear(); m_CompliantAttachmentDemo = Compliant; TouchRenderRevision();
-		if (!Enabled) return true;
+		if (!Enabled)
+		    return true;
 		// Reuse scene 08 with two procedural tetrahedra beside the garment. Their
 		// interior/face anchors exercise barycentric response without imported assets.
 		// The existing cloth remains selectable, as do hard and compliant attachments.
@@ -3232,7 +3683,7 @@ namespace Riemann
 			m_DemoSoftBodies.reserve(2);
 			for (int I = 0; I < 2; ++I)
 			{
-				auto* Body = m_World->CreateDeformableBody(Settings); m_DemoSoftBodies.push_back({ Body, nullptr });
+				Riemann::DeformableBody* Body = m_World->CreateDeformableBody(Settings); m_DemoSoftBodies.push_back({ Body, nullptr });
 				const Vector3 Origin(SidePosition, TopHeight - I * Height, 0);
 				Body->AddParticle(Origin + Vector3(-HalfWidth, 0, -HalfWidth));
 				Body->AddParticle(Origin + Vector3(HalfWidth, 0, -HalfWidth));
@@ -3240,15 +3691,17 @@ namespace Riemann
 				Body->AddParticle(Origin + Vector3(0, -Height, 0));
 				Body->AddTetrahedron(0, 1, 2, 3);
 				Body->SetSurfaceTriangles({ Index3(0, 2, 1), Index3(0, 1, 3), Index3(1, 2, 3), Index3(2, 0, 3) });
-				if (I) for (int J = 0; J < Body->GetParticleCount(); ++J) Body->SetParticleVelocity(J, Vector3(0, 0, 1));
+				if (I)
+				    for (int J = 0; J < Body->GetParticleCount(); ++J)
+					Body->SetParticleVelocity(J, Vector3(0, 0, 1));
 				m_DemoSoftBodies.back().second = Body->GetRenderGeometry();
 				SceneObjectInstance Object; Object.Id = I ? "soft_attachment_lower" : "soft_attachment_upper";
 				Object.GeometryPtr = Body->GetRenderGeometry(); Object.Color = I ? Vector4(0.95f, 0.35f, 0.6f, 1) : Vector4(0.95f, 0.75f, 0.2f, 1);
 				m_Objects.push_back(Object);
 			}
-			auto* Upper = GetDemoDeformableBody(0); auto* Lower = GetDemoDeformableBody(1);
-			const auto Center = BarycentricPoint::Tetrahedron({ 0, 1, 2, 3 }, { 0.25, 0.25, 0.25, 0.25 });
-			const auto Face = BarycentricPoint::Triangle(Index3(0, 1, 2), Vector3(1.0f / 3));
+			Riemann::DeformableBody* Upper = GetDemoDeformableBody(0); Riemann::DeformableBody* Lower = GetDemoDeformableBody(1);
+			const Riemann::BarycentricPoint Center = BarycentricPoint::Tetrahedron({ 0, 1, 2, 3 }, { 0.25, 0.25, 0.25, 0.25 });
+			const Riemann::BarycentricPoint Face = BarycentricPoint::Triangle(Index3(0, 1, 2), Vector3(1.0f / 3));
 			const double Compliance = Compliant ? AttachmentCompliance : 0;
 			Upper->AttachToWorld(Center, Upper->GetPointPosition(Center), Compliance);
 			Lower->AttachToBody(Face, Upper, BarycentricPoint::Vertex(3), Compliance);
@@ -3261,8 +3714,8 @@ namespace Riemann
 				constexpr float PayloadMass = 2;
 				RigidBodyParam Param; Param.rigidType = RigidType::Dynamic; Param.disableGravity = true;
 				Geometry* Shape = GeometryFactory::CreateOBB(Anchor + Offset, Extent, Quaternion::One());
-				auto* Mass = Shape->GetMassParameters(); Mass->InertiaMat *= PayloadMass / Mass->Mass; Mass->Mass = PayloadMass;
-				auto* Payload = m_World->CreateRigidBody(Shape, Param)->CastDynamic();
+				Riemann::MassParameters* Mass = Shape->GetMassParameters(); Mass->InertiaMat *= PayloadMass / Mass->Mass; Mass->Mass = PayloadMass;
+				Riemann::RigidBodyDynamic* Payload = m_World->CreateRigidBody(Shape, Param)->CastDynamic();
 				m_DemoAttachmentGeometry = Shape; m_DemoAttachmentHandle = Payload->GetGeometryHandle(0);
 				// Scene 08 has zero rigid-world gravity. Give this payload the same
 				// acceleration as the soft bodies, evaluated once per physical substep.
@@ -3272,29 +3725,46 @@ namespace Riemann
 				Object.Color = Vector4(0.2f, 0.65f, 0.95f, 1); m_Objects.push_back(Object);
 			}
 		}
-		catch (...) { ApplyDeformableAttachmentDemo(false, Compliant); throw; }
+		catch (...)
+		{
+		    ApplyDeformableAttachmentDemo(false, Compliant);
+		    throw;
+		}
 		TouchRenderRevision(); return true;
 	}
 	void SceneWorld::SampleClothDemo(float Dt)
 	{
-		if (!m_DemoContactBodies.empty() && (!GetDemoContactBody(0) || !GetDemoContactBody(1) || (m_SoftRigidContactDemo && !GetDemoContactRigid()))) ApplyDeformableContactDemo(false);
-		if (!m_DemoSoftBodies.empty() && (!GetDemoDeformableBody(0) || !GetDemoDeformableBody(1) || (m_RigidAttachmentDemo && !GetDemoAttachmentRigid()))) ApplyDeformableAttachmentDemo(false, false);
-		PruneClothDemo(); auto* Cloth = GetDemoCloth(); if (!Cloth) return;
-		if (Cloth->GetSettings().AnimationDrive.Enabled) m_ClothAnimationTime += Dt;
-		constexpr double Frequency = 1.1; constexpr float SwayAmplitude = 0.6f;
-		const Vector3 Offset(0, 0, SwayAmplitude * (float)std::sin(Frequency * m_ClothAnimationTime));
-		auto Pose = m_ClothRestPose; for (auto& Position : Pose) Position += Offset;
-		Cloth->SetAnimationPose(Pose, Dt);
-		if (auto* Partner = GetDemoClothPartner())
-		{
-			Pose = m_ClothPartnerRestPose; for (auto& Position : Pose) Position += Offset; Partner->SetAnimationPose(Pose, Dt);
-		}
+	    if (!m_DemoContactBodies.empty() && (!GetDemoContactBody(0) || !GetDemoContactBody(1) || (m_SoftRigidContactDemo && !GetDemoContactRigid())))
+		ApplyDeformableContactDemo(false);
+	    if (!m_DemoSoftBodies.empty() && (!GetDemoDeformableBody(0) || !GetDemoDeformableBody(1) || (m_RigidAttachmentDemo && !GetDemoAttachmentRigid())))
+		ApplyDeformableAttachmentDemo(false, false);
+	    PruneClothDemo();
+	    Riemann::ClothSystem *Cloth = GetDemoCloth();
+	    if (!Cloth)
+		return;
+	    if (Cloth->GetSettings().AnimationDrive.Enabled)
+		m_ClothAnimationTime += Dt;
+	    constexpr double Frequency = 1.1;
+	    constexpr float SwayAmplitude = 0.6f;
+	    const Vector3 Offset(0, 0, SwayAmplitude * (float)std::sin(Frequency * m_ClothAnimationTime));
+	    std::vector<Maths::TVector3<float>> Pose = m_ClothRestPose;
+	    for (Vector3 &Position : Pose)
+		Position += Offset;
+	    Cloth->SetAnimationPose(Pose, Dt);
+	    if (Riemann::ClothSystem *Partner = GetDemoClothPartner())
+	    {
+		Pose = m_ClothPartnerRestPose;
+		for (Vector3 &Position : Pose)
+		    Position += Offset;
+		Partner->SetAnimationPose(Pose, Dt);
+	    }
 	}
 
 	bool SceneWorld::CreatePhysicalAnimationDemo(const JsonValue& Root, std::string* Error)
 	{
-		if (!m_PhysicalAnimationDemo || ReadString(Root.Find("name"), "") != "Ragdoll") return true;
-		/* The existing stair scene keeps its passive falling character. On the
+	    if (!m_PhysicalAnimationDemo || ReadString(Root.Find("name"), "") != "Ragdoll")
+		return true;
+	    /* The existing stair scene keeps its passive falling character. On the
 		   landing, gold is a driven physical ragdoll and cyan is its presentation
 		   pose, translated sideways for comparison. Cyan geometry belongs only to
 		   the Viewer: it never enters collision queries or the constraint graph.
@@ -3303,26 +3773,32 @@ namespace Riemann
 		   bone around its COM instead would separate the animation's joint anchors.
 		   A world-space pelvis servo supplies external support; this demonstrates
 		   physical animation, not autonomous balance or an authored get-up motion. */
-		const Vector3 Origin(-12.8f, 0.5f, 0);
-		constexpr float MuscleStiffness = 200, MuscleDamping = 20, MuscleTorque = 100;
-		constexpr float RootStiffness = 400, RootDamping = 40, RootForce = 500, InitialPhysicsBlend = 0.5f;
-		constexpr int DemoSubsteps = 4;
-		RagdollSettings Settings; Settings.DisableSelfCollision = true;
-		Settings.DefinitionFile = DefaultRagdollDefinition(m_BaseDirectory, Settings.DefinitionFile);
-		auto* Character = m_World->CreateRagdoll(Settings, Transform(Origin));
-		if (!Character) { if (Error) *Error = "Failed to create physical animation ragdoll."; return false; }
+	    const Vector3 Origin(-12.8f, 0.5f, 0);
+	    constexpr float MuscleStiffness = 200, MuscleDamping = 20, MuscleTorque = 100;
+	    constexpr float RootStiffness = 400, RootDamping = 40, RootForce = 500, InitialPhysicsBlend = 0.5f;
+	    constexpr int DemoSubsteps = 4;
+	    RagdollSettings Settings;
+	    Settings.DisableSelfCollision = true;
+	    Settings.DefinitionFile = DefaultRagdollDefinition(m_BaseDirectory, Settings.DefinitionFile);
+	    Riemann::Ragdoll *Character = m_World->CreateRagdoll(Settings, Transform(Origin));
+	    if (!Character)
+	    {
+		if (Error)
+		    *Error = "Failed to create physical animation ragdoll.";
+		return false;
+	    }
 		m_DemoAnimation = m_World->CreatePhysicalAnimation(Character);
-		auto* Animation = m_DemoAnimation;
-		auto Muscles = Animation->GetControl(0); Muscles.Angular.Acceleration = false;
+		Riemann::PhysicalAnimation* Animation = m_DemoAnimation;
+		Riemann::PhysicalAnimationControl Muscles = Animation->GetControl(0); Muscles.Angular.Acceleration = false;
 		Muscles.Angular.Stiffness = MuscleStiffness; Muscles.Angular.Damping = MuscleDamping; Muscles.Angular.MaxForce = MuscleTorque;
 		Muscles.PhysicsBlend = InitialPhysicsBlend; Animation->SetControlBelow(0, Muscles);
-		auto Pelvis = Muscles; Pelvis.Space = PhysicalAnimationSpace::World;
+		Riemann::PhysicalAnimationControl Pelvis = Muscles; Pelvis.Space = PhysicalAnimationSpace::World;
 		Pelvis.Linear.PositionEnabled = Pelvis.Linear.VelocityEnabled = true; Pelvis.Linear.Acceleration = false;
 		Pelvis.Linear.Stiffness = RootStiffness; Pelvis.Linear.Damping = RootDamping; Pelvis.Linear.MaxForce = RootForce;
 		Pelvis.Angular.Damping = RootDamping; Pelvis.Angular.MaxForce = RootForce; Animation->SetControl(0, Pelvis);
-		auto Temporal = m_World->GetTemporalSubstepSettings(); Temporal.Enabled = true; Temporal.Substeps = DemoSubsteps;
+		Riemann::TemporalSubstepSettings Temporal = m_World->GetTemporalSubstepSettings(); Temporal.Enabled = true; Temporal.Substeps = DemoSubsteps;
 		m_World->SetTemporalSubstepSettings(Temporal);
-		const auto Rest = Animation->GetPhysicsPose(); const auto& Bones = Animation->GetBones();
+		const std::vector<Maths::Transform> Rest = Animation->GetPhysicsPose(); const std::vector<Riemann::PhysicalAnimationBone>& Bones = Animation->GetBones();
 		m_AnimationRestLocal.resize(Bones.size()); m_AnimationAnchors.resize(Bones.size()); m_AnimationAxes.resize(Bones.size());
 		for (size_t I = 0; I < Bones.size(); ++I)
 		{
@@ -3331,27 +3807,33 @@ namespace Riemann
 			if (Parent >= 0)
 			{
 				m_AnimationAxes[I] = Rest[Parent].WorldToLocalDirection(Vector3::UnitZ());
-				for (auto* Joint : Character->GetConstraints()) if (Joint->GetBodyB() == Bones[I].Body)
+				for (Riemann::PositionConstraint *Joint : Character->GetConstraints())
+				    if (Joint->GetBodyB() == Bones[I].Body)
 					m_AnimationAnchors[I] = Rest[Parent].WorldToLocal(static_cast<PointConstraint*>(Joint)->GetWorldAnchorA());
 			}
 			for (size_t J = 0; J < Bones[I].Body->Geometries().size(); ++J)
 			{
-				auto* Shape = Bones[I].Body->Geometries()[J]; Geometry* Copy = nullptr;
+				Riemann::Geometry* Shape = Bones[I].Body->Geometries()[J]; Geometry* Copy = nullptr;
 				// Only the three primitive types used by the existing ragdoll asset are
 				// copied. Preserve local shape data as well as the COM-to-shape offset.
-				if (const auto* Box = Shape->GetShapeObj<AxisAlignedBox3>())
+				if (const Riemann::AxisAlignedBox3* Box = Shape->GetShapeObj<AxisAlignedBox3>())
 				{
 					Copy = GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(1)); *Copy->GetShapeObj<AxisAlignedBox3>() = *Box;
 				}
-				else if (const auto* Sphere = Shape->GetShapeObj<Sphere3>())
+				else if (const Riemann::Sphere3* Sphere = Shape->GetShapeObj<Sphere3>())
 				{
 					Copy = GeometryFactory::CreateSphere(Vector3::Zero(), Sphere->Radius); *Copy->GetShapeObj<Sphere3>() = *Sphere;
 				}
-				else if (const auto* Capsule = Shape->GetShapeObj<Capsule3>())
+				else if (const Riemann::Capsule3* Capsule = Shape->GetShapeObj<Capsule3>())
 				{
 					Copy = GeometryFactory::CreateCapsule(Capsule->X0, Capsule->X1, Capsule->Radius); *Copy->GetShapeObj<Capsule3>() = *Capsule;
 				}
-				if (!Copy) { if (Error) *Error = "Unsupported physical animation demo shape."; return false; }
+				if (!Copy)
+				{
+				    if (Error)
+					*Error = "Unsupported physical animation demo shape.";
+				    return false;
+				}
 				PhysicalAnimationRenderState Surface; Surface.Bone = I; Surface.Surface.reset(Copy);
 				Surface.LocalTransform = Rest[I].TransformInv(Bones[I].Body->GetGeometryTransform(Shape));
 				Copy->UpdateVolumeProperties(); Copy->SetSimulationEnabled(false); Copy->SetQueryEnabled(false);
@@ -3367,70 +3849,90 @@ namespace Riemann
 	}
 	PhysicalAnimation* SceneWorld::GetDemoPhysicalAnimation() const
 	{
-		if (m_World && m_DemoAnimation) for (size_t I = 0; I < m_World->GetPhysicalAnimationCount(); ++I)
-			if (m_World->GetPhysicalAnimation(I) == m_DemoAnimation) return m_DemoAnimation;
-		return nullptr;
+	    if (m_World && m_DemoAnimation)
+		for (size_t I = 0; I < m_World->GetPhysicalAnimationCount(); ++I)
+		    if (m_World->GetPhysicalAnimation(I) == m_DemoAnimation)
+			return m_DemoAnimation;
+	    return nullptr;
 	}
 	bool SceneWorld::ApplyPhysicalAnimationDemo(bool Passive, float LeftArmStrength, float PhysicsBlend)
 	{
-		auto* Animation = GetDemoPhysicalAnimation();
+		Riemann::PhysicalAnimation* Animation = GetDemoPhysicalAnimation();
 		if (!Animation || !std::isfinite(LeftArmStrength) || !std::isfinite(PhysicsBlend)
-			|| LeftArmStrength < 0 || LeftArmStrength > 1 || PhysicsBlend < 0 || PhysicsBlend > 1) return false;
+			|| LeftArmStrength < 0 || LeftArmStrength > 1 || PhysicsBlend < 0 || PhysicsBlend > 1)
+			return false;
 		for (size_t I = 0; I < Animation->GetBones().size(); ++I)
 		{
-			auto Control = Animation->GetControl(I); Control.PhysicsBlend = PhysicsBlend; Animation->SetControl(I, Control);
+			Riemann::PhysicalAnimationControl Control = Animation->GetControl(I); Control.PhysicsBlend = PhysicsBlend; Animation->SetControl(I, Control);
 		}
 		const size_t Arm = (size_t)RagdollBone::LeftUpperArm;
-		auto Control = Animation->GetControl(Arm); Control.Strength = LeftArmStrength; Animation->SetControlBelow(Arm, Control);
+		Riemann::PhysicalAnimationControl Control = Animation->GetControl(Arm); Control.Strength = LeftArmStrength; Animation->SetControlBelow(Arm, Control);
 		constexpr float RecoveryDuration = 1.5f, KnockdownAngularSpeed = 1.5f;
 		if (Passive && Animation->GetState() != PhysicalAnimationState::Passive)
 		{
 			Animation->SetActive(false);
 			Animation->GetBones()[(size_t)RagdollBone::Torso].Body->W += Vector3::UnitZ() * KnockdownAngularSpeed;
 		}
-		else if (!Passive && Animation->GetState() == PhysicalAnimationState::Passive) Animation->BeginRecovery(RecoveryDuration);
+		else if (!Passive && Animation->GetState() == PhysicalAnimationState::Passive)
+		    Animation->BeginRecovery(RecoveryDuration);
 		SyncPhysicalAnimationDemo(); return true;
 	}
 	void SceneWorld::SamplePhysicalAnimationDemo(float Dt)
 	{
-		auto* Animation = GetDemoPhysicalAnimation(); if (!Animation) return;
-		m_PhysicalAnimationTime += Dt;
-		constexpr double Frequency = 1.2;
-		constexpr float ShoulderAmplitude = 20 * PI / 180, ElbowAmplitude = 35 * PI / 180;
-		const float Wave = (float)((1 - std::cos(m_PhysicalAnimationTime * Frequency)) / 2);
-		std::vector<Transform> Pose(m_AnimationRestLocal.size());
-		for (size_t I = 0; I < Pose.size(); ++I)
+	    Riemann::PhysicalAnimation *Animation = GetDemoPhysicalAnimation();
+	    if (!Animation)
+		return;
+	    m_PhysicalAnimationTime += Dt;
+	    constexpr double Frequency = 1.2;
+	    constexpr float ShoulderAmplitude = 20 * PI / 180, ElbowAmplitude = 35 * PI / 180;
+	    const float Wave = (float)((1 - std::cos(m_PhysicalAnimationTime * Frequency)) / 2);
+	    std::vector<Transform> Pose(m_AnimationRestLocal.size());
+	    for (size_t I = 0; I < Pose.size(); ++I)
+	    {
+		float Angle = 0;
+		const Riemann::RagdollBone Bone = (RagdollBone)I;
+		if (Bone == RagdollBone::LeftUpperArm)
+		    Angle = -ShoulderAmplitude * Wave;
+		if (Bone == RagdollBone::RightUpperArm)
+		    Angle = ShoulderAmplitude * Wave;
+		if (Bone == RagdollBone::LeftLowerArm)
+		    Angle = -ElbowAmplitude * Wave;
+		if (Bone == RagdollBone::RightLowerArm)
+		    Angle = ElbowAmplitude * Wave;
+		Transform Local = m_AnimationRestLocal[I];
+		if (Angle != 0)
 		{
-			float Angle = 0; const auto Bone = (RagdollBone)I;
-			if (Bone == RagdollBone::LeftUpperArm) Angle = -ShoulderAmplitude * Wave;
-			if (Bone == RagdollBone::RightUpperArm) Angle = ShoulderAmplitude * Wave;
-			if (Bone == RagdollBone::LeftLowerArm) Angle = -ElbowAmplitude * Wave;
-			if (Bone == RagdollBone::RightLowerArm) Angle = ElbowAmplitude * Wave;
-			Transform Local = m_AnimationRestLocal[I];
-			if (Angle != 0)
-			{
-				Quaternion Rotation; Rotation.FromRotationAxis(m_AnimationAxes[I], Angle);
-				Local.pos = m_AnimationAnchors[I] + Rotation * (Local.pos - m_AnimationAnchors[I]);
-				Local.quat = (Rotation * Local.quat).Unit();
-			}
-			const int Parent = Animation->GetBones()[I].Parent; Pose[I] = Parent < 0 ? Local : Pose[Parent] * Local;
+		    Quaternion Rotation;
+		    Rotation.FromRotationAxis(m_AnimationAxes[I], Angle);
+		    Local.pos = m_AnimationAnchors[I] + Rotation * (Local.pos - m_AnimationAnchors[I]);
+		    Local.quat = (Rotation * Local.quat).Unit();
 		}
+		const int Parent = Animation->GetBones()[I].Parent;
+		Pose[I] = Parent < 0 ? Local : Pose[Parent] * Local;
+	    }
 		Animation->SetAnimationPose(Pose, Dt);
 	}
 	void SceneWorld::SyncPhysicalAnimationDemo()
 	{
-		auto* Animation = GetDemoPhysicalAnimation();
+		Riemann::PhysicalAnimation* Animation = GetDemoPhysicalAnimation();
 		if (!Animation)
 		{
-			if (!m_DemoAnimation) return;
-			// Removing the controller or a bound body invalidates this demo adapter.
-			// Remove its render bindings before any borrowed geometry can be read.
-			m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [](const SceneObjectInstance& Object)
-				{ return Object.Id.find("physical_animation_") == 0; }), m_Objects.end());
-			m_AnimationSurfaces.clear(); m_DemoAnimation = nullptr; TouchRenderRevision(); return;
+		    if (!m_DemoAnimation)
+			return;
+		    // Removing the controller or a bound body invalidates this demo adapter.
+		    // Remove its render bindings before any borrowed geometry can be read.
+		    m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [](const SceneObjectInstance &Object)
+						   {
+						       return Object.Id.find("physical_animation_") == 0;
+						   }),
+				    m_Objects.end());
+		    m_AnimationSurfaces.clear();
+		    m_DemoAnimation = nullptr;
+		    TouchRenderRevision();
+		    return;
 		}
-		const auto Pose = Animation->GetBlendedPose(); const Vector3 ComparisonOffset(3.6f, 0, 0);
-		for (auto& Surface : m_AnimationSurfaces)
+		const std::vector<Maths::Transform> Pose = Animation->GetBlendedPose(); const Vector3 ComparisonOffset(3.6f, 0, 0);
+		for (Riemann::SceneWorld::PhysicalAnimationRenderState& Surface : m_AnimationSurfaces)
 		{
 			const Transform World = Pose[Surface.Bone] * Surface.LocalTransform;
 			Surface.Surface->SetTransform(World.pos + ComparisonOffset, World.quat);
@@ -3439,13 +3941,14 @@ namespace Riemann
 
 	bool SceneWorld::CreateReducedRagdollDemo(const JsonValue& Root, std::string* Error)
 	{
-		if (!m_ReducedRagdollDemo || ReadString(Root.Find("name"), "") != "Constraints") return true;
-		if (m_World->GetResolutionSolver() != ResolutionPhaseSolver::SequentialImpulse || m_World->GetSolverBackend() != SolverBackend::CPU
-			|| m_World->GetSupportStabilizationSettings().Enabled)
-		{
-			if (Error) *Error = "The reduced-coordinate ragdoll demo requires CPU sequential impulses with support stabilization disabled.";
-			return false;
-		}
+	    if (!m_ReducedRagdollDemo || ReadString(Root.Find("name"), "") != "Constraints")
+		return true;
+	    if (m_World->GetResolutionSolver() != ResolutionPhaseSolver::SequentialImpulse || m_World->GetSolverBackend() != SolverBackend::CPU || m_World->GetSupportStabilizationSettings().Enabled)
+	    {
+		if (Error)
+		    *Error = "The reduced-coordinate ragdoll demo requires CPU sequential impulses with support stabilization disabled.";
+		return false;
+	    }
 		/* These procedural mechanisms extend the existing constraint scene. The
 		   anchored chain demonstrates exact joint kinematics, the arm combines two
 		   hinges with a telescoping slider, and the floating chain tests contact
@@ -3458,46 +3961,53 @@ namespace Riemann
 		constexpr float ChainLength = 0.45f, ArmLength = 1.5f, FloatingLength = 1.0f, JointDamping = 0.05f;
 		const Vector3 ChainExtent(0.12f, ChainLength / 2, 0.12f), ArmExtent(0.2f, ArmLength / 2, 0.2f);
 		const Vector3 FloatingExtent(FloatingLength / 2, 0.18f, 0.18f), BaseExtent(0.25f);
-		auto AddTree = [&](const std::string& Name, RagdollSettings& Settings, const std::vector<Vector3>& Extents, const Vector4& Color)
+		struct AddTreeCallable
 		{
-			std::vector<RigidBodyDynamic*> Bodies;
-			for (size_t I = 0; I < Settings.Links.size(); ++I)
+			SceneWorld* capturedOwner;
+			const float& JointDamping;
+
+			Ragdoll * operator()(const std::string& Name, RagdollSettings& Settings, const std::vector<Vector3>& Extents, const Vector4& Color) const
 			{
-				auto& Link = Settings.Links[I]; const Vector3& H = Extents[I];
-				Link.Inertia = Matrix3(H.y * H.y + H.z * H.z, H.x * H.x + H.z * H.z, H.x * H.x + H.y * H.y) * (Link.Mass / 3);
-				Link.Damping = JointDamping;
-				auto* Shape = GeometryFactory::CreateOBB(Vector3::Zero(), H);
-				RigidBodyParam Parameters; Parameters.rigidType = RigidType::Dynamic; Parameters.maxContactImpulse = FLT_MAX;
-				auto* Body = m_World->CreateRigidBody(Shape, Parameters)->CastDynamic();
-				Body->SetRestitution(0); Body->SetFriction(0.7f, 0.8f); Bodies.push_back(Body);
-				SceneObjectInstance Object; Object.Id = Name + "_" + std::to_string(I); Object.GeometryPtr = Shape;
-				Object.Color = Link.Joint == RagdollReducedJointType::Fixed ? Vector4(0.9f, 0.9f, 0.9f, 1) : Color;
-				m_Objects.push_back(Object);
+				std::vector<RigidBodyDynamic*> Bodies;
+				for (size_t I = 0; I < Settings.Links.size(); ++I)
+				{
+					Riemann::RagdollLinkSettings& Link = Settings.Links[I]; const Vector3& H = Extents[I];
+					Link.Inertia = Matrix3(H.y * H.y + H.z * H.z, H.x * H.x + H.z * H.z, H.x * H.x + H.y * H.y) * (Link.Mass / 3);
+					Link.Damping = JointDamping;
+					Riemann::Geometry* Shape = GeometryFactory::CreateOBB(Vector3::Zero(), H);
+					RigidBodyParam Parameters; Parameters.rigidType = RigidType::Dynamic; Parameters.maxContactImpulse = FLT_MAX;
+					Riemann::RigidBodyDynamic* Body = capturedOwner->m_World->CreateRigidBody(Shape, Parameters)->CastDynamic();
+					Body->SetRestitution(0); Body->SetFriction(0.7f, 0.8f); Bodies.push_back(Body);
+					SceneObjectInstance Object; Object.Id = Name + "_" + std::to_string(I); Object.GeometryPtr = Shape;
+					Object.Color = Link.Joint == RagdollReducedJointType::Fixed ? Vector4(0.9f, 0.9f, 0.9f, 1) : Color;
+					capturedOwner->m_Objects.push_back(Object);
+				}
+				return capturedOwner->m_World->CreateRagdoll(Settings, Bodies);
 			}
-			return m_World->CreateRagdoll(Settings, Bodies);
 		};
+		AddTreeCallable AddTree{this, JointDamping};
 		RagdollSettings Chain = RagdollSettings::Reduced(); Chain.Links.resize(ChainLinks + 1);
 		std::vector<Vector3> ChainExtents(Chain.Links.size(), ChainExtent); ChainExtents[0] = BaseExtent;
 		Chain.Links[0].ParentToJoint.pos = Vector3(-8, 7, -6);
 		for (int I = 1; I <= ChainLinks; ++I)
 		{
-			auto& Link = Chain.Links[I]; Link.Parent = I - 1; Link.Joint = RagdollReducedJointType::Revolute;
+			Riemann::RagdollLinkSettings& Link = Chain.Links[I]; Link.Parent = I - 1; Link.Joint = RagdollReducedJointType::Revolute;
 			Link.ParentToJoint.pos = Vector3(0, I == 1 ? 0 : -ChainLength, 0); Link.CenterOfMass = Vector3(0, -ChainLength / 2, 0);
 		}
-		auto* Hanging = AddTree("ragdoll_chain", Chain, ChainExtents, Vector4(0.95f, 0.56f, 0.18f, 1));
-		auto Configuration = Hanging->GetDynamics().GetConfiguration(); Configuration[1].Position = 0.5;
+		Riemann::Ragdoll* Hanging = AddTree("ragdoll_chain", Chain, ChainExtents, Vector4(0.95f, 0.56f, 0.18f, 1));
+		std::vector<Riemann::RagdollConfiguration> Configuration = Hanging->GetDynamics().GetConfiguration(); Configuration[1].Position = 0.5;
 		Hanging->SetConfiguration(Configuration);
 
 		RagdollSettings Arm = RagdollSettings::Reduced(); Arm.Links.resize(ArmLinks);
 		for (int I = 0; I < ArmLinks; ++I)
 		{
-			auto& Link = Arm.Links[I]; Link.Parent = I - 1;
+			Riemann::RagdollLinkSettings& Link = Arm.Links[I]; Link.Parent = I - 1;
 			Link.Joint = I + 1 == ArmLinks ? RagdollReducedJointType::Prismatic : RagdollReducedJointType::Revolute;
 			Link.Axis = Link.Joint == RagdollReducedJointType::Prismatic ? -Vector3::UnitY() : Vector3::UnitZ();
 			Link.ParentToJoint.pos = I == 0 ? Vector3(0, 5, -6) : Vector3(0, -ArmLength, 0);
 			Link.CenterOfMass = Vector3(0, -ArmLength / 2, 0);
 		}
-		auto* Driven = AddTree("ragdoll_arm", Arm, std::vector<Vector3>(ArmLinks, ArmExtent), Vector4(0.2f, 0.8f, 0.7f, 1));
+		Riemann::Ragdoll* Driven = AddTree("ragdoll_arm", Arm, std::vector<Vector3>(ArmLinks, ArmExtent), Vector4(0.2f, 0.8f, 0.7f, 1));
 		const float Targets[] = { 0.6f, -0.8f, 0.4f };
 		constexpr float AngularLimit = 1.2f, SliderTravel = 0.6f, DriveStiffness = 40, DriveDamping = 12, DriveForce = 200;
 		for (int I = 0; I < ArmLinks; ++I)
@@ -3512,13 +4022,13 @@ namespace Riemann
 		RagdollSettings Floating = RagdollSettings::Reduced(); Floating.Links.resize(FloatingLinks);
 		for (int I = 0; I < FloatingLinks; ++I)
 		{
-			auto& Link = Floating.Links[I]; Link.Parent = I - 1;
+			Riemann::RagdollLinkSettings& Link = Floating.Links[I]; Link.Parent = I - 1;
 			Link.Joint = I == 0 ? RagdollReducedJointType::Floating : RagdollReducedJointType::Spherical;
 			Link.ParentToJoint.pos = I == 0 ? Vector3(4, 4, -6) : Vector3(FloatingLength, 0, 0);
 			Link.CenterOfMass = Vector3(FloatingLength / 2, 0, 0);
 		}
-		auto* Falling = AddTree("ragdoll_floating", Floating, std::vector<Vector3>(FloatingLinks, FloatingExtent), Vector4(0.6f, 0.4f, 0.9f, 1));
-		auto Velocity = Falling->GetDynamics().GetVelocity(); Velocity[2] = 0.2; Velocity[5] = 0.5; Falling->SetVelocity(Velocity);
+		Riemann::Ragdoll* Falling = AddTree("ragdoll_floating", Floating, std::vector<Vector3>(FloatingLinks, FloatingExtent), Vector4(0.6f, 0.4f, 0.9f, 1));
+		std::vector<double> Velocity = Falling->GetDynamics().GetVelocity(); Velocity[2] = 0.2; Velocity[5] = 0.5; Falling->SetVelocity(Velocity);
 
 		// Independent shafts share a fixed root so gear, rack and mimic rows close
 		// loops inside one reduced ragdoll. Bars visualize rotation; teeth are not
@@ -3528,12 +4038,12 @@ namespace Riemann
 		const Vector3 ShaftPositions[] = { Vector3(-1.3f, 0, 0), Vector3(1.3f, 0, 0), Vector3(1.3f, -1.4f, 0), Vector3(4.2f, 0, 0) };
 		for (size_t I = 1; I < Transmission.Links.size(); ++I)
 		{
-			auto& Link = Transmission.Links[I]; Link.Parent = 0; Link.ParentToJoint.pos = ShaftPositions[I - 1];
+			Riemann::RagdollLinkSettings& Link = Transmission.Links[I]; Link.Parent = 0; Link.ParentToJoint.pos = ShaftPositions[I - 1];
 			Link.Joint = I == 3 ? RagdollReducedJointType::Prismatic : RagdollReducedJointType::Revolute;
 			Link.Axis = I == 3 ? Vector3::UnitX() : Vector3::UnitZ();
 		}
 		const Vector3 InputExtent(1, 0.12f, 0.18f), OutputExtent(0.65f, 0.12f, 0.18f), RackExtent(1, 0.16f, 0.25f);
-		auto* Gears = AddTree("mechanism_transmission", Transmission, { BaseExtent, InputExtent, OutputExtent, RackExtent, OutputExtent }, Vector4(0.9f, 0.3f, 0.2f, 1));
+		Riemann::Ragdoll* Gears = AddTree("mechanism_transmission", Transmission, { BaseExtent, InputExtent, OutputExtent, RackExtent, OutputExtent }, Vector4(0.9f, 0.3f, 0.2f, 1));
 		constexpr double GearRatio = 1.5, PinionRadius = 0.65, MimicRatio = -1;
 		Gears->CreateMechanism(RagdollMechanismSettings::Gear(1, 2, GearRatio));
 		Gears->CreateMechanism(RagdollMechanismSettings::Rack(2, 3, PinionRadius));
@@ -3555,10 +4065,10 @@ namespace Riemann
 			RagdollSettings Cable = RagdollSettings::Reduced(); Cable.Links.resize(3); Cable.Links[0].ParentToJoint.pos = Vector3(5 + Mode * 6.0f, 6, -10);
 			for (int I = 1; I < 3; ++I)
 			{
-				auto& Link = Cable.Links[I]; Link.Parent = 0; Link.Joint = RagdollReducedJointType::Prismatic; Link.Axis = Vector3::UnitY();
+				Riemann::RagdollLinkSettings& Link = Cable.Links[I]; Link.Parent = 0; Link.Joint = RagdollReducedJointType::Prismatic; Link.Axis = Vector3::UnitY();
 				Link.ParentToJoint.pos = Vector3(I == 1 ? -GuideOffset : GuideOffset, -HangingLength, 0);
 			}
-			auto* Winch = AddTree(Name, Cable, { Vector3(GuideOffset + BaseExtent.x, 0.12f, 0.12f), Vector3(0.35f), Vector3(0.35f) }, Color);
+			Riemann::Ragdoll* Winch = AddTree(Name, Cable, { Vector3(GuideOffset + BaseExtent.x, 0.12f, 0.12f), Vector3(0.35f), Vector3(0.35f) }, Color);
 			RagdollMechanismSettings Tendon; Tendon.Type = RagdollMechanismType::SpatialTendon;
 			Tendon.Path = { { 1, Vector3::Zero() }, { 0, Vector3(-GuideOffset, 0, 0) }, { 0, Vector3(GuideOffset, 0, 0) }, { 2, Vector3::Zero() } };
 			Tendon.Target = 2 * (HangingLength + GuideOffset); Tendon.TensionOnly = true; Tendon.Compliant = Mode != 0;
@@ -3570,7 +4080,7 @@ namespace Riemann
 			m_Objects.push_back(Object); m_RopeSurfaces.push_back(std::move(Surface));
 		}
 		SyncRopeSurfaces();
-		auto Substeps = m_World->GetTemporalSubstepSettings(); Substeps.Enabled = true; Substeps.Substeps = DemoSubsteps;
+		Riemann::TemporalSubstepSettings Substeps = m_World->GetTemporalSubstepSettings(); Substeps.Enabled = true; Substeps.Substeps = DemoSubsteps;
 		m_World->SetTemporalSubstepSettings(Substeps);
 		TouchRenderRevision(); return true;
 	}
@@ -3578,20 +4088,37 @@ namespace Riemann
 	bool SceneWorld::CreateCharacterDemo(const JsonValue& Root, std::string* Error)
 	{
 		const JsonValue* Demo = Root.Find("characterDemo");
-		if (!Demo || !m_CharacterDemo) return true;
-		if (!Demo->IsObject()) { if (Error) *Error = "characterDemo must be an object"; return false; }
+		if (!Demo || !m_CharacterDemo)
+		    return true;
+		if (!Demo->IsObject())
+		{
+		    if (Error)
+			*Error = "characterDemo must be an object";
+		    return false;
+		}
 		const Vector3 Origin = ReadVector3(Demo->Find("origin"), Vector3::Zero());
 		if (!std::isfinite(Origin.x) || !std::isfinite(Origin.y) || !std::isfinite(Origin.z))
-		{ if (Error) *Error = "Invalid character demo origin"; return false; }
+		{
+		    if (Error)
+			*Error = "Invalid character demo origin";
+		    return false;
+		}
 		// This optional course is procedural and belongs to the existing constraint
 		// demo. It exercises stairs, a walkable ramp, a steep ramp and a lift.
-		auto AddBox = [&](const std::string& Id, const Vector3& Position, const Vector3& Extent, const Quaternion& Rotation, const Vector4& Color)
+		struct AddBoxCallable
 		{
-			Geometry* Shape = GeometryFactory::CreateOBB(Origin + Position, Extent, Rotation);
-			RigidBody* Body = m_World->CreateRigidBody(Shape, RigidBodyParam());
-			SceneObjectInstance Object; Object.Id = Id; Object.GeometryPtr = Shape; Object.Color = Color;
-			m_Objects.push_back(Object); return Body;
+			SceneWorld* capturedOwner;
+			const Vector3& Origin;
+
+			RigidBody * operator()(const std::string& Id, const Vector3& Position, const Vector3& Extent, const Quaternion& Rotation, const Vector4& Color) const
+			{
+				Geometry* Shape = GeometryFactory::CreateOBB(Origin + Position, Extent, Rotation);
+				RigidBody* Body = capturedOwner->m_World->CreateRigidBody(Shape, RigidBodyParam());
+				SceneObjectInstance Object; Object.Id = Id; Object.GeometryPtr = Shape; Object.Color = Color;
+				capturedOwner->m_Objects.push_back(Object); return Body;
+			}
 		};
+		AddBoxCallable AddBox{this, Origin};
 		const Quaternion Identity = Quaternion::One();
 		AddBox("character_course_floor", Vector3(7, -0.25f, 0), Vector3(10, 0.25f, 4), Identity, Vector4(0.24f, 0.3f, 0.35f, 1));
 		const int StairCount = 3;
@@ -3619,64 +4146,102 @@ namespace Riemann
 	bool SceneWorld::CreateVehicles(const JsonValue& root, const std::string& sourceName, std::string* errorMessage)
 	{
 		const JsonValue* vehicles = root.Find("vehicles");
-		if (!vehicles) return true;
-		auto Fail = [&](const std::string& message) -> bool
+		if (!vehicles)
+		    return true;
+		struct FailCallable2
 		{
-			if (errorMessage) *errorMessage = sourceName + ": vehicles: " + message;
-			return false;
+			std::string *& errorMessage;
+			const std::string& sourceName;
+
+			bool operator()(const std::string &message) const
+			{
+			    if (errorMessage)
+				*errorMessage = sourceName + ": vehicles: " + message;
+			    return false;
+			}
 		};
-		if (!vehicles->IsArray()) return Fail("expected an array");
+		FailCallable2 Fail{errorMessage, sourceName};
+		if (!vehicles->IsArray())
+		    return Fail("expected an array");
 		for (const JsonValue& value : vehicles->arrayValue)
 		{
-			if (!value.IsObject()) return Fail("each entry must be an object");
-			const std::string id = ReadString(value.Find("id"), "vehicle");
-			const std::string chassisId = ReadString(value.Find("chassis"), "");
-			RigidBody* chassis = nullptr;
-			for (const SceneObjectInstance& object : m_Objects)
-			{
-				if (object.Id == id + "_body") return Fail("duplicate vehicle id '" + id + "'");
-				for (int wheel = 0; wheel < 4; ++wheel)
-					if (object.Id == id + "_wheel_" + std::to_string(wheel))
-						return Fail("duplicate wheel id for '" + id + "'");
-				if (object.Id == chassisId && object.GeometryPtr)
-					chassis = object.GeometryPtr->GetParent<RigidBody>();
-			}
+		    if (!value.IsObject())
+			return Fail("each entry must be an object");
+		    const std::string id = ReadString(value.Find("id"), "vehicle");
+		    const std::string chassisId = ReadString(value.Find("chassis"), "");
+		    RigidBody *chassis = nullptr;
+		    for (const SceneObjectInstance &object : m_Objects)
+		    {
+			if (object.Id == id + "_body")
+			    return Fail("duplicate vehicle id '" + id + "'");
+			for (int wheel = 0; wheel < 4; ++wheel)
+			    if (object.Id == id + "_wheel_" + std::to_string(wheel))
+				return Fail("duplicate wheel id for '" + id + "'");
+			if (object.Id == chassisId && object.GeometryPtr)
+			    chassis = object.GeometryPtr->GetParent<RigidBody>();
+		    }
 			if (id.empty() || chassisId.empty() || !chassis || !chassis->CastDynamic())
 				return Fail("a vehicle requires an id and an existing dynamic chassis");
 			bool valid = true;
-			auto Scalar = [&](const JsonValue& object, const char* key, float& result)
+			struct ScalarCallable3
 			{
-				const JsonValue* number = object.Find(key);
-				if (!number) return;
-				if (!number->IsNumber() || !std::isfinite(number->numberValue)
-					|| number->numberValue < 0.0 || number->numberValue > FLT_MAX) valid = false;
-				else result = (float)number->numberValue;
-			};
-			auto Vector = [&](const char* key, Vector3& result)
-			{
-				const JsonValue* array = value.Find(key);
-				if (!array) return;
-				if (!array->IsArray() || array->arrayValue.size() != 3) { valid = false; return; }
-				for (int axis = 0; axis < 3; ++axis)
+				bool& valid;
+
+				void operator()(const JsonValue& object, const char* key, float& result) const
 				{
-					const JsonValue& number = array->arrayValue[axis];
-					if (!number.IsNumber() || !std::isfinite(number.numberValue) || std::abs(number.numberValue) > FLT_MAX)
+					const JsonValue* number = object.Find(key);
+					if (!number)
+					    return;
+					if (!number->IsNumber() || !std::isfinite(number->numberValue)
+						|| number->numberValue < 0.0 || number->numberValue > FLT_MAX)
 						valid = false;
-					else result[axis] = (float)number.numberValue;
+					else
+						result = (float)number->numberValue;
 				}
 			};
+			ScalarCallable3 Scalar{valid};
+			struct VectorCallable
+			{
+				const JsonValue& value;
+				bool& valid;
+
+				void operator()(const char* key, Vector3& result) const
+				{
+					const JsonValue* array = value.Find(key);
+					if (!array)
+					    return;
+					if (!array->IsArray() || array->arrayValue.size() != 3)
+					{
+					    valid = false;
+					    return;
+					}
+					for (int axis = 0; axis < 3; ++axis)
+					{
+						const JsonValue& number = array->arrayValue[axis];
+						if (!number.IsNumber() || !std::isfinite(number.numberValue) || std::abs(number.numberValue) > FLT_MAX)
+							valid = false;
+						else
+							result[axis] = (float)number.numberValue;
+					}
+				}
+			};
+			VectorCallable Vector{value, valid};
 			VehicleDeformationSettings settings;
 			Vector("halfExtent", settings.HalfExtent);
 			const JsonValue* cells = value.Find("cells");
 			if (cells)
 			{
-				if (!cells->IsArray() || cells->arrayValue.size() != 3) valid = false;
-				else for (int axis = 0; axis < 3; ++axis)
+			    if (!cells->IsArray() || cells->arrayValue.size() != 3)
+				valid = false;
+			    else
+				for (int axis = 0; axis < 3; ++axis)
 				{
 					const JsonValue& number = cells->arrayValue[axis];
 					if (!number.IsNumber() || !std::isfinite(number.numberValue) || number.numberValue < 2
-						|| number.numberValue > 16 || std::floor(number.numberValue) != number.numberValue) valid = false;
-					else settings.Cells[axis] = (int)number.numberValue;
+						|| number.numberValue > 16 || std::floor(number.numberValue) != number.numberValue)
+						valid = false;
+					else
+						settings.Cells[axis] = (int)number.numberValue;
 				}
 			}
 			Scalar(value, "cabinHeight", settings.CabinHeight);
@@ -3689,17 +4254,28 @@ namespace Riemann
 			Scalar(value, "minImpactImpulse", settings.MinImpactImpulse);
 			Scalar(value, "maxDeformationImpulse", settings.MaxDeformationImpulse);
 			const JsonValue* material = value.Find("material");
-			if (material && !material->IsObject()) return Fail("material must be an object");
+			if (material && !material->IsObject())
+			    return Fail("material must be an object");
 			if (material)
 			{
-				auto Iterations = [&](const char* key, int& result)
+				struct IterationsCallable
 				{
-					const JsonValue* number = material->Find(key);
-					if (!number) return;
-					if (!number->IsNumber() || !std::isfinite(number->numberValue) || number->numberValue < 1
-						|| number->numberValue > 128 || std::floor(number->numberValue) != number->numberValue) valid = false;
-					else result = (int)number->numberValue;
+					const JsonValue *& material;
+					bool& valid;
+
+					void operator()(const char* key, int& result) const
+					{
+						const JsonValue* number = material->Find(key);
+						if (!number)
+						    return;
+						if (!number->IsNumber() || !std::isfinite(number->numberValue) || number->numberValue < 1
+							|| number->numberValue > 128 || std::floor(number->numberValue) != number->numberValue)
+							valid = false;
+						else
+							result = (int)number->numberValue;
+					}
 				};
+				IterationsCallable Iterations{material, valid};
 				Iterations("substeps", settings.Material.Substeps);
 				Iterations("iterations", settings.Material.SolverIterations);
 				Scalar(*material, "compliance", settings.Material.EdgeCompliance);
@@ -3711,16 +4287,24 @@ namespace Riemann
 			}
 			Vector3 position = Vector3::Zero();
 			Vector("position", position);
-			auto FiniteNumber = [](const JsonValue* number)
+			struct FiniteNumberCallable
 			{
-				return number && number->IsNumber() && std::isfinite(number->numberValue)
-					&& std::abs(number->numberValue) <= FLT_MAX;
+
+				bool operator()(const JsonValue* number) const
+				{
+					return number && number->IsNumber() && std::isfinite(number->numberValue)
+						&& std::abs(number->numberValue) <= FLT_MAX;
+				}
 			};
+			FiniteNumberCallable FiniteNumber{};
 			const JsonValue* quaternion = value.Find("rotation");
 			if (quaternion)
 			{
-				if (!quaternion->IsArray() || quaternion->arrayValue.size() != 4) valid = false;
-				else for (const JsonValue& number : quaternion->arrayValue) valid = valid && FiniteNumber(&number);
+			    if (!quaternion->IsArray() || quaternion->arrayValue.size() != 4)
+				valid = false;
+			    else
+				for (const JsonValue &number : quaternion->arrayValue)
+				    valid = valid && FiniteNumber(&number);
 			}
 			else if (value.Find("rotationAxis") || value.Find("rotationDegrees"))
 			{
@@ -3744,8 +4328,10 @@ namespace Riemann
 			const JsonValue* height = value.Find("wheelHeight");
 			if (height)
 			{
-				if (!height->IsNumber() || !std::isfinite(height->numberValue) || std::abs(height->numberValue) > FLT_MAX) valid = false;
-				else wheelHeight = (float)height->numberValue;
+			    if (!height->IsNumber() || !std::isfinite(height->numberValue) || std::abs(height->numberValue) > FLT_MAX)
+				valid = false;
+			    else
+				wheelHeight = (float)height->numberValue;
 			}
 			if (!valid || settings.HalfExtent.x <= 0.0f || settings.HalfExtent.y <= 0.0f || settings.HalfExtent.z <= 0.0f
 				|| settings.ShellMass <= 0.0f || wheelMass <= 0.0f
@@ -3765,20 +4351,22 @@ namespace Riemann
 			if (m_VehicleDynamicsDemo)
 			{
 				const float mass = 1.0f / chassis->InvMass;
-				if (!(mass > 0) || !std::isfinite(mass)) return Fail("vehicle dynamics requires a finite positive chassis mass");
-				auto Dynamics = VehicleDynamicsSettings::Roadster(mass, wheelbase, track);
+				if (!(mass > 0) || !std::isfinite(mass))
+				    return Fail("vehicle dynamics requires a finite positive chassis mass");
+				Riemann::VehicleDynamicsSettings Dynamics = VehicleDynamicsSettings::Roadster(mass, wheelbase, track);
 				Dynamics.Forward = rotation * Vector3::UnitZ();
 				Dynamics.Up = rotation * Vector3::UnitY();
 				Dynamics.CenterOfPressure = position;
-				for (auto& Wheel : Dynamics.Wheels)
+				for (Riemann::VehicleWheelSettings& Wheel : Dynamics.Wheels)
 				{
 					Wheel.Radius = radius;
 					Wheel.Attachment.y = wheelHeight;
 					Wheel.Attachment = position + rotation * Wheel.Attachment;
 					Wheel.SuspensionDirection = -Dynamics.Up;
 				}
-				if (!Dynamics.IsValid()) return Fail("invalid roadster settings for '" + id + "'");
-				for (const auto& Wheel : Dynamics.Wheels)
+				if (!Dynamics.IsValid())
+				    return Fail("invalid roadster settings for '" + id + "'");
+				for (const Riemann::VehicleWheelSettings& Wheel : Dynamics.Wheels)
 					chassis->X.y = std::max(chassis->X.y, radius + Wheel.Travel - (chassis->Q * Wheel.Attachment).y);
 				chassis->V = chassis->W = Vector3::Zero();
 				chassis->CastDynamic()->MaxContactImpulse = FLT_MAX;
@@ -3809,14 +4397,18 @@ namespace Riemann
 				mount.LocalPose = *wheel->GetTransform();
 				if (wheelBreakStrain > 0)
 				{
-					const auto& cage = state.Vehicle->GetCage();
+					const Riemann::DeformableBody& cage = state.Vehicle->GetCage();
 					float nearest = FLT_MAX;
 					for (int i = 0; i < cage.GetParticleCount(); ++i)
 					{
 						const float distance = (cage.GetParticle(i).InitialPosition - center).SquareLength();
-						if (distance < nearest) { nearest = distance; mount.MountNode = i; }
+						if (distance < nearest)
+						{
+						    nearest = distance;
+						    mount.MountNode = i;
+						}
 					}
-					const auto& edges = cage.GetEdges();
+					const std::vector<Riemann::DeformableEdge>& edges = cage.GetEdges();
 					for (int i = 0; i < (int)edges.size(); ++i)
 						if (edges[i].ParticleA == mount.MountNode || edges[i].ParticleB == mount.MountNode)
 							mount.MountEdges.push_back(i);
@@ -3857,86 +4449,93 @@ namespace Riemann
 		bool changed = false;
 		for (VehicleRenderState& state : m_Vehicles)
 		{
-			if (dt > 0.0f) state.Vehicle->Simulate(dt);
-			const Transform frame = state.Vehicle->GetWorldTransform();
-			const float travel = (frame.pos - state.PreviousPosition).Dot(frame.quat * Vector3::UnitZ());
-			state.WheelAngle = std::fmod(state.WheelAngle + travel / state.WheelRadius, 2.0f * kPi);
-			state.PreviousPosition = frame.pos;
-			Quaternion roll;
-			roll.FromRotationAxis(Vector3::UnitX(), state.WheelAngle);
-			for (size_t i = 0; i < state.Wheels.size(); ++i)
+		    if (dt > 0.0f)
+			state.Vehicle->Simulate(dt);
+		    const Transform frame = state.Vehicle->GetWorldTransform();
+		    const float travel = (frame.pos - state.PreviousPosition).Dot(frame.quat * Vector3::UnitZ());
+		    state.WheelAngle = std::fmod(state.WheelAngle + travel / state.WheelRadius, 2.0f * kPi);
+		    state.PreviousPosition = frame.pos;
+		    Quaternion roll;
+		    roll.FromRotationAxis(Vector3::UnitX(), state.WheelAngle);
+		    for (size_t i = 0; i < state.Wheels.size(); ++i)
+		    {
+			Riemann::SceneWorld::VehicleRenderState::Wheel &mount = state.Wheels[i];
+			if (!mount.AttachedShape)
+			    continue;
+			Transform pose = state.Dynamics ? state.Dynamics->GetWheelTransform(i) : Transform(frame.LocalToWorld(mount.LocalPose.pos), frame.quat * roll);
+			pose.quat *= mount.LocalPose.quat;
+			float strain = 0;
+			Vector3 localVelocity = Vector3::Zero();
+			if (mount.MountNode >= 0)
 			{
-				auto& mount = state.Wheels[i];
-				if (!mount.AttachedShape) continue;
-				Transform pose = state.Dynamics ? state.Dynamics->GetWheelTransform(i) :
-					Transform(frame.LocalToWorld(mount.LocalPose.pos), frame.quat * roll);
-				pose.quat *= mount.LocalPose.quat;
-				float strain = 0;
-				Vector3 localVelocity = Vector3::Zero();
-				if (mount.MountNode >= 0)
-				{
-					const auto& cage = state.Vehicle->GetCage();
-					const auto& node = cage.GetParticle(mount.MountNode);
-					pose.pos += frame.quat * (node.Position - node.InitialPosition);
-					localVelocity = node.Velocity;
-					for (int j : mount.MountEdges)
-					{
-						const auto& edge = cage.GetEdges()[j];
-						strain = std::max(strain, std::abs(edge.RestLength / edge.InitialRestLength - 1.0f));
-					}
-				}
-				mount.AttachedShape->SetTransform(pose.pos, pose.quat);
-				if (mount.MountNode < 0 || strain < state.WheelBreakStrain) continue;
-
-				const RigidBody* chassis = state.Vehicle->GetBody();
-				const Vector3 axle = pose.quat * Vector3::UnitY();
-				const float spin = state.Dynamics ? state.Dynamics->GetWheels()[i].AngularSpeed :
-					(dt > 0 ? travel / (dt * state.WheelRadius) : 0);
-				RigidBodyParam param;
-				param.rigidType = RigidType::Dynamic;
-				param.linearVelocity = chassis->V + chassis->W.Cross(pose.pos - chassis->X) + frame.quat * localVelocity;
-				param.angularVelocity = chassis->W + axle * spin;
-				param.maxContactImpulse = FLT_MAX;
-				mount.AttachedShape->SetSimulationEnabled(true);
-				mount.AttachedShape->SetQueryEnabled(true);
-				auto* loose = m_World->CreateRigidBody(mount.AttachedShape.release(), param);
-				const float invMass = 1.0f / state.WheelMass;
-				loose->InvInertia *= invMass / loose->InvMass;
-				loose->InvMass = invMass;
-				loose->SetRestitution(0.12f);
-				if (state.Dynamics) state.Dynamics->DetachWheel(i);
-				changed = true;
+			    const Riemann::DeformableBody &cage = state.Vehicle->GetCage();
+			    const Riemann::DeformableParticle &node = cage.GetParticle(mount.MountNode);
+			    pose.pos += frame.quat * (node.Position - node.InitialPosition);
+			    localVelocity = node.Velocity;
+			    for (int j : mount.MountEdges)
+			    {
+				const Riemann::DeformableEdge &edge = cage.GetEdges()[j];
+				strain = std::max(strain, std::abs(edge.RestLength / edge.InitialRestLength - 1.0f));
+			    }
 			}
+			mount.AttachedShape->SetTransform(pose.pos, pose.quat);
+			if (mount.MountNode < 0 || strain < state.WheelBreakStrain)
+			    continue;
+
+			const RigidBody *chassis = state.Vehicle->GetBody();
+			const Vector3 axle = pose.quat * Vector3::UnitY();
+			const float spin = state.Dynamics ? state.Dynamics->GetWheels()[i].AngularSpeed : (dt > 0 ? travel / (dt * state.WheelRadius) : 0);
+			RigidBodyParam param;
+			param.rigidType = RigidType::Dynamic;
+			param.linearVelocity = chassis->V + chassis->W.Cross(pose.pos - chassis->X) + frame.quat * localVelocity;
+			param.angularVelocity = chassis->W + axle * spin;
+			param.maxContactImpulse = FLT_MAX;
+			mount.AttachedShape->SetSimulationEnabled(true);
+			mount.AttachedShape->SetQueryEnabled(true);
+			Riemann::RigidBody *loose = m_World->CreateRigidBody(mount.AttachedShape.release(), param);
+			const float invMass = 1.0f / state.WheelMass;
+			loose->InvInertia *= invMass / loose->InvMass;
+			loose->InvMass = invMass;
+			loose->SetRestitution(0.12f);
+			if (state.Dynamics)
+			    state.Dynamics->DetachWheel(i);
+			changed = true;
+		    }
 			if (state.LastRevision != state.Vehicle->GetRevision())
 			{
 				state.LastRevision = state.Vehicle->GetRevision();
 				changed = true;
 			}
 		}
-		if (changed) TouchRenderRevision();
+		if (changed)
+		    TouchRenderRevision();
 	}
 
 	bool SceneWorld::CreateObject(const SceneObjectDesc& desc, std::string* errorMessage)
 	{
 		if (!desc.FrictionValid)
 		{
-			if (errorMessage) *errorMessage = "invalid frictionDynamic or frictionStatic for object " + desc.Id;
-			return false;
+		    if (errorMessage)
+			*errorMessage = "invalid frictionDynamic or frictionStatic for object " + desc.Id;
+		    return false;
 		}
 		if (!desc.SDFValid)
 		{
-			if (errorMessage) *errorMessage = "invalid sdfCollision or sdfResolution for object " + desc.Id;
-			return false;
+		    if (errorMessage)
+			*errorMessage = "invalid sdfCollision or sdfResolution for object " + desc.Id;
+		    return false;
 		}
 		if (!desc.ContactOffsetsValid)
 		{
-			if (errorMessage) *errorMessage = "invalid contactOffset or restOffset for object " + desc.Id;
-			return false;
+		    if (errorMessage)
+			*errorMessage = "invalid contactOffset or restOffset for object " + desc.Id;
+		    return false;
 		}
 		if (!desc.FilterDataValid)
 		{
-			if (errorMessage) *errorMessage = "invalid collisionLayer or collisionMask for object " + desc.Id;
-			return false;
+		    if (errorMessage)
+			*errorMessage = "invalid collisionLayer or collisionMask for object " + desc.Id;
+		    return false;
 		}
 		if (desc.Type == "destructionBox")
 		{
@@ -3989,7 +4588,8 @@ namespace Riemann
 			{
 				body->SetRestitution(desc.Restitution);
 			}
-			if (desc.HasFriction) body->SetFriction(desc.FrictionDynamic, desc.FrictionStatic);
+			if (desc.HasFriction)
+			    body->SetFriction(desc.FrictionDynamic, desc.FrictionStatic);
 			if (desc.HasDensity && !ApplyBodyDensity(body, desc.Density))
 			{
 				if (errorMessage)
@@ -4055,7 +4655,8 @@ namespace Riemann
 		{
 			body->SetRestitution(desc.Restitution);
 		}
-		if (desc.HasFriction) body->SetFriction(desc.FrictionDynamic, desc.FrictionStatic);
+		if (desc.HasFriction)
+		    body->SetFriction(desc.FrictionDynamic, desc.FrictionStatic);
 		if (desc.HasDensity && !ApplyBodyDensity(body, desc.Density))
 		{
 			if (errorMessage)
@@ -4212,12 +4813,18 @@ namespace Riemann
 		{
 			try
 			{
-				const auto Asset = DestructionAsset::Capture(*destructSet);
+				const Riemann::DestructionAsset Asset = DestructionAsset::Capture(*destructSet);
 				destructSet.reset(new DestructionSet(m_World.get())); destructSet->InitializeAsset(Asset,Transform(desc.Position,desc.Rotation));
 			}
-			catch (const std::exception& Error) { if (errorMessage) *errorMessage = "destruction asset " + desc.Id + ": " + Error.what(); return false; }
+			catch (const std::exception &Error)
+			{
+			    if (errorMessage)
+				*errorMessage = "destruction asset " + desc.Id + ": " + Error.what();
+			    return false;
+			}
 		}
-		else destructSet->RebuildClustersFromGraph();
+		else
+			destructSet->RebuildClustersFromGraph();
 		for (DestructionCluster* cluster : destructSet->GetClusters())
 		{
 			RigidBodyDynamic* body = cluster ? cluster->GetRigidBody() : nullptr;
@@ -4233,7 +4840,8 @@ namespace Riemann
 			{
 				body->SetRestitution(desc.Restitution);
 			}
-			if (desc.HasFriction) body->SetFriction(desc.FrictionDynamic, desc.FrictionStatic);
+			if (desc.HasFriction)
+			    body->SetFriction(desc.FrictionDynamic, desc.FrictionStatic);
 			if (desc.DestructionInitiallyFixed)
 			{
 				body->Freeze();
@@ -4364,12 +4972,18 @@ namespace Riemann
 		{
 			try
 			{
-				const auto Asset = DestructionAsset::Capture(*destructSet);
+				const Riemann::DestructionAsset Asset = DestructionAsset::Capture(*destructSet);
 				destructSet.reset(new DestructionSet(m_World.get())); destructSet->InitializeAsset(Asset,Transform(desc.Position,desc.Rotation));
 			}
-			catch (const std::exception& Error) { if (errorMessage) *errorMessage = "glass asset " + desc.Id + ": " + Error.what(); return false; }
+			catch (const std::exception &Error)
+			{
+			    if (errorMessage)
+				*errorMessage = "glass asset " + desc.Id + ": " + Error.what();
+			    return false;
+			}
 		}
-		else destructSet->RebuildClustersFromGraph();
+		else
+			destructSet->RebuildClustersFromGraph();
 		for (DestructionCluster* cluster : destructSet->GetClusters())
 		{
 			RigidBodyDynamic* body = cluster ? cluster->GetRigidBody() : nullptr;
@@ -4415,8 +5029,9 @@ namespace Riemann
 		{
 			if (!desc.SDFValid || (desc.Type != "box" && desc.Type != "obb" && desc.Type != "sphere"))
 			{
-				if (errorMessage) *errorMessage = "SDF demo cooking requires a box/sphere and a valid sdfResolution: " + desc.Id;
-				return nullptr;
+			    if (errorMessage)
+				*errorMessage = "SDF demo cooking requires a box/sphere and a valid sdfResolution: " + desc.Id;
+			    return nullptr;
 			}
 			const Vector3 Extent = desc.Type == "sphere" ? Vector3(desc.Radius) : desc.HalfExtent;
 			const float PaddingRatio = 0.25f;
@@ -4425,18 +5040,22 @@ namespace Riemann
 			SignedDistanceField3 Grid;
 			if (!Grid.Reset(Box3(Vector3(-Radius), Vector3(Radius)), Cells, Cells, Cells, 2 * Radius / Cells))
 			{
-				if (errorMessage) *errorMessage = "Invalid SDF source dimensions: " + desc.Id;
-				return nullptr;
+			    if (errorMessage)
+				*errorMessage = "Invalid SDF source dimensions: " + desc.Id;
+			    return nullptr;
 			}
-			for (int Z = 0; Z <= Cells; ++Z) for (int Y = 0; Y <= Cells; ++Y) for (int X = 0; X <= Cells; ++X)
-			{
-				const Vector3 P = Grid.GridPointToWorld(X, Y, Z);
-				const Vector3 D = P.Abs() - Extent;
-				Grid.At(X, Y, Z) = desc.Type == "sphere" ? P.Length() - desc.Radius
-					: D.Max(Vector3::Zero()).Length() + std::min(0.0f, std::max(D.x, std::max(D.y, D.z)));
-			}
+			for (int Z = 0; Z <= Cells; ++Z)
+			    for (int Y = 0; Y <= Cells; ++Y)
+				for (int X = 0; X <= Cells; ++X)
+				{
+				    const Vector3 P = Grid.GridPointToWorld(X, Y, Z);
+				    const Vector3 D = P.Abs() - Extent;
+				    Grid.At(X, Y, Z) = desc.Type == "sphere" ? P.Length() - desc.Radius
+									     : D.Max(Vector3::Zero()).Length() + std::min(0.0f, std::max(D.x, std::max(D.y, D.z)));
+				}
 			RuntimeDistanceField Runtime; DistanceFieldShape Field;
-			if (!Runtime.Build(Grid, RuntimeDistanceFieldSettings(), errorMessage) || !Field.Build(Runtime, DistanceFieldShapeSettings(), errorMessage)) return nullptr;
+			if (!Runtime.Build(Grid, RuntimeDistanceFieldSettings(), errorMessage) || !Field.Build(Runtime, DistanceFieldShapeSettings(), errorMessage))
+			    return nullptr;
 			return GeometryFactory::CreateDistanceField(Field, desc.Position, desc.Rotation);
 		}
 		if (desc.Type == "voxelMesh")
@@ -4445,8 +5064,9 @@ namespace Riemann
 				|| !std::isfinite(desc.VoxelSize) || desc.VoxelSize <= 0.0f
 				|| !std::isfinite(desc.VoxelHeight) || desc.VoxelHeight <= 0.0f)
 			{
-				if (errorMessage) *errorMessage = "invalid static voxel mesh: " + desc.Id;
-				return nullptr;
+			    if (errorMessage)
+				*errorMessage = "invalid static voxel mesh: " + desc.Id;
+			    return nullptr;
 			}
 			VoxelField field;
 			const Vector3 dimensions(desc.VoxelGrid.x * desc.VoxelSize,
@@ -4458,8 +5078,9 @@ namespace Riemann
 				if (!field.AddVoxel(desc.VoxelSpans[i + 1] * desc.VoxelGrid.x + desc.VoxelSpans[i],
 					(uint16_t)desc.VoxelSpans[i + 2], (uint16_t)desc.VoxelSpans[i + 3], 0.0f))
 				{
-					if (errorMessage) *errorMessage = "invalid voxel span: " + desc.Id;
-					return nullptr;
+				    if (errorMessage)
+					*errorMessage = "invalid voxel span: " + desc.Id;
+				    return nullptr;
 				}
 			}
 			Geometry* geometry = GeometryFactory::CreateTriangleMesh();
@@ -4467,7 +5088,8 @@ namespace Riemann
 			if (!field.GenerateMesh(*mesh) || mesh->GetTriangleCount() == 0)
 			{
 				delete geometry;
-				if (errorMessage) *errorMessage = "voxel mesh generation failed: " + desc.Id;
+				if (errorMessage)
+				    *errorMessage = "voxel mesh generation failed: " + desc.Id;
 				return nullptr;
 			}
 			mesh->BuildBVH();
@@ -4482,8 +5104,9 @@ namespace Riemann
 				|| !std::isfinite(desc.HalfExtent.x) || !std::isfinite(desc.HalfExtent.z)
 				|| desc.HalfExtent.x <= 0.0f || desc.HalfExtent.z <= 0.0f)
 			{
-				if (errorMessage) *errorMessage = "invalid static heightfield dimensions or samples: " + desc.Id;
-				return nullptr;
+			    if (errorMessage)
+				*errorMessage = "invalid static heightfield dimensions or samples: " + desc.Id;
+			    return nullptr;
 			}
 			Geometry* geometry = GeometryFactory::CreateHeightField(
 				Box3(Vector3(-desc.HalfExtent.x, 0.0f, -desc.HalfExtent.z), Vector3(desc.HalfExtent.x, 0.0f, desc.HalfExtent.z)),
@@ -4540,7 +5163,8 @@ namespace Riemann
 			std::vector<Vector3> Vertices, Normals;
 			std::vector<uint16_t> Indices;
 			Sphere3(Vector3::Zero(), 1).GetMesh(Vertices, Indices, Normals);
-			for (Vector3& V : Vertices) V = V * desc.HalfExtent;
+			for (Vector3 &V : Vertices)
+			    V = V * desc.HalfExtent;
 			Geometry* G = GeometryFactory::CreateTriangleMesh();
 			TriangleMesh* Mesh = G->GetShapeObj<TriangleMesh>();
 			Mesh->SetData(Vertices.data(), Indices.data(), (uint32_t)Vertices.size(), (uint32_t)Indices.size() / 3, true, true);
@@ -4580,13 +5204,18 @@ namespace Riemann
 		bool changed = false;
 		for (size_t StateIndex = 0; StateIndex < m_DestructionRenderStates.size(); ++StateIndex)
 		{
-			auto& state = m_DestructionRenderStates[StateIndex];
-			if (auto* Playback = GetDestructionPlayback(StateIndex))
+			Riemann::SceneWorld::DestructionRenderState& state = m_DestructionRenderStates[StateIndex];
+			if (Riemann::DestructionPlayback* Playback = GetDestructionPlayback(StateIndex))
 			{
-				if (!force && state.LastPlaybackRevision == Playback->GetRevision()) continue;
-				m_Objects.erase(std::remove_if(m_Objects.begin(),m_Objects.end(),[&](const SceneObjectInstance& O)
-					{ return O.DestructSet == state.Set; }),m_Objects.end());
-				for (const auto& Chunk : Playback->GetSample().Chunks) if (auto* Shape = Playback->GetChunkGeometry(Chunk.ChunkIndex))
+			    if (!force && state.LastPlaybackRevision == Playback->GetRevision())
+				continue;
+			    m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [&](const SceneObjectInstance &O)
+							   {
+							       return O.DestructSet == state.Set;
+							   }),
+					    m_Objects.end());
+			    for (const Riemann::DestructionEventChunk &Chunk : Playback->GetSample().Chunks)
+				if (Riemann::Geometry *Shape = Playback->GetChunkGeometry(Chunk.ChunkIndex))
 				{
 					SceneObjectInstance Object; Object.Id = state.Id+"_cache_"+std::to_string(Chunk.ChunkIndex);
 					Object.GeometryPtr = Shape; Object.DestructSet = state.Set; Object.Color = state.Color; Object.RenderBounds = state.RenderBounds;
@@ -4718,7 +5347,8 @@ namespace Riemann
 	{
 		std::vector<std::string> ids;
 		for (const SceneObjectInstance& object : m_Objects)
-			if (object.GeometryPtr && object.GeometryPtr->GetShapeType() == PrimitiveType::HEIGHTFIELD) ids.push_back(object.Id);
+		    if (object.GeometryPtr && object.GeometryPtr->GetShapeType() == PrimitiveType::HEIGHTFIELD)
+			ids.push_back(object.Id);
 		return ids;
 	}
 
@@ -4728,7 +5358,8 @@ namespace Riemann
 		for (const SceneObjectInstance& object : m_Objects)
 		{
 			Geometry* geometry = object.GeometryPtr;
-			if (object.Id != id || !geometry || geometry->GetShapeType() != PrimitiveType::HEIGHTFIELD) continue;
+			if (object.Id != id || !geometry || geometry->GetShapeType() != PrimitiveType::HEIGHTFIELD)
+			    continue;
 			RigidBody* body = geometry->GetParent<RigidBody>();
 			const Transform transform = body ? body->GetGeometryTransform(geometry) : *geometry->GetTransform();
 			RayCastOption option;
@@ -4736,10 +5367,13 @@ namespace Riemann
 			option.HitBothSides = true;
 			option.MaxDist = maxDistance;
 			RayCastResult result;
-			if (!geometry->RayCast(transform, origin, direction, &option, &result)) return false;
+			if (!geometry->RayCast(transform, origin, direction, &option, &result))
+			    return false;
 			const Vector3 point = origin + direction * result.hitTime;
-			if (hitPoint) *hitPoint = point;
-			if (localHeight) *localHeight = transform.WorldToLocal(point).y;
+			if (hitPoint)
+			    *hitPoint = point;
+			if (localHeight)
+			    *localHeight = transform.WorldToLocal(point).y;
 			return true;
 		}
 		return false;
@@ -4748,76 +5382,104 @@ namespace Riemann
 	bool SceneWorld::SyncTerrainRevisions()
 	{
 		bool changed = false;
-		for (auto& entry : m_TerrainRevisions)
+		for (std::pair<Geometry*, uint64_t>& entry : m_TerrainRevisions)
 		{
 			const uint64_t revision = entry.first->GetShapeObj<HeightField3>()->GetRevision();
 			changed = changed || revision != entry.second;
 			entry.second = revision;
 		}
-		if (changed) TouchRenderRevision();
+		if (changed)
+		    TouchRenderRevision();
 		return changed;
 	}
 
 	int SceneWorld::EditTerrain(const std::string& id, const Vector3& worldCenter, float radius, float value, int mode, float strength)
 	{
-		if (!m_World) return 0;
-		for (const SceneObjectInstance& object : m_Objects)
-		{
-			if (object.Id != id || !object.GeometryPtr || object.GeometryPtr->GetShapeType() != PrimitiveType::HEIGHTFIELD) continue;
-			int count = 0;
-			if (mode == 0) count = m_World->ModifyHeightField(object.GeometryPtr, worldCenter, radius, value);
-			else if (mode == 1) count = m_World->FillHeightField(object.GeometryPtr, worldCenter, radius, value, strength);
-			else if (mode == 2) count = m_World->SmoothHeightField(object.GeometryPtr, worldCenter, radius, strength);
-			SyncTerrainRevisions();
-			return count;
-		}
+	    if (!m_World)
+		return 0;
+	    for (const SceneObjectInstance &object : m_Objects)
+	    {
+		if (object.Id != id || !object.GeometryPtr || object.GeometryPtr->GetShapeType() != PrimitiveType::HEIGHTFIELD)
+		    continue;
+		int count = 0;
+		if (mode == 0)
+		    count = m_World->ModifyHeightField(object.GeometryPtr, worldCenter, radius, value);
+		else if (mode == 1)
+		    count = m_World->FillHeightField(object.GeometryPtr, worldCenter, radius, value, strength);
+		else if (mode == 2)
+		    count = m_World->SmoothHeightField(object.GeometryPtr, worldCenter, radius, strength);
+		SyncTerrainRevisions();
+		return count;
+	    }
 		return 0;
 	}
 
 	StrandSystem* SceneWorld::GetDemoStrands() const
 	{
-		if (m_World) for (size_t I=0; I<m_World->GetStrandSystemCount(); ++I)
-			if (m_World->GetStrandSystem(I)==m_DemoStrands && m_DemoStrands->GetInstanceId()==m_DemoStrandInstanceId) return m_DemoStrands;
-		return nullptr;
+	    if (m_World)
+		for (size_t I = 0; I < m_World->GetStrandSystemCount(); ++I)
+		    if (m_World->GetStrandSystem(I) == m_DemoStrands && m_DemoStrands->GetInstanceId() == m_DemoStrandInstanceId)
+			return m_DemoStrands;
+	    return nullptr;
 	}
 	bool SceneWorld::CreateStrandDemo()
 	{
-		if (!m_StrandDemo || m_Name!="Rope Towing Around a Post") return true;
-		RigidBody* Handle=nullptr;
-		for (const auto& O : m_Objects) if (O.Id=="handle" && O.GeometryPtr) Handle=O.GeometryPtr->GetParent<RigidBody>();
-		if (!Handle) return false;
-		// Reuse scene 18's moving handle and tube renderer. Elliptical sections make
-		// material-frame twist visible. Dimensions are demonstration parameters;
-		// external groom/scalp authoring remains an asset-dependent extension.
-		const int GuideCount=8, Segments=12; const float Length=1.8f, Spacing=0.14f, RootHeight=1;
-		const double YoungModulus=2e7, Density=10, RadiusX=0.035, RadiusY=0.012;
-		std::vector<StrandGuide> Guides;
-		for (int G=0; G<GuideCount; ++G)
-		{
-			StrandGuide Guide; Guide.ReferenceNormal=Vector3::UnitZ(); Guide.Material.YoungModulus=YoungModulus;
-			Guide.Material.Density=Density; Guide.Material.RadiusX=RadiusX; Guide.Material.RadiusY=RadiusY;
-			const Vector3 Root=Handle->X+Vector3(0,RootHeight,(G-(GuideCount-1)*0.5f)*Spacing);
-			for (int P=0; P<=Segments; ++P) Guide.Positions.push_back(Root+Vector3(Length*P/Segments,0,0));
-			Guides.push_back(std::move(Guide));
-		}
+	    if (!m_StrandDemo || m_Name != "Rope Towing Around a Post")
+		return true;
+	    RigidBody *Handle = nullptr;
+	    for (const Riemann::SceneObjectInstance &O : m_Objects)
+		if (O.Id == "handle" && O.GeometryPtr)
+		    Handle = O.GeometryPtr->GetParent<RigidBody>();
+	    if (!Handle)
+		return false;
+	    // Reuse scene 18's moving handle and tube renderer. Elliptical sections make
+	    // material-frame twist visible. Dimensions are demonstration parameters;
+	    // external groom/scalp authoring remains an asset-dependent extension.
+	    const int GuideCount = 8, Segments = 12;
+	    const float Length = 1.8f, Spacing = 0.14f, RootHeight = 1;
+	    const double YoungModulus = 2e7, Density = 10, RadiusX = 0.035, RadiusY = 0.012;
+	    std::vector<StrandGuide> Guides;
+	    for (int G = 0; G < GuideCount; ++G)
+	    {
+		StrandGuide Guide;
+		Guide.ReferenceNormal = Vector3::UnitZ();
+		Guide.Material.YoungModulus = YoungModulus;
+		Guide.Material.Density = Density;
+		Guide.Material.RadiusX = RadiusX;
+		Guide.Material.RadiusY = RadiusY;
+		const Vector3 Root = Handle->X + Vector3(0, RootHeight, (G - (GuideCount - 1) * 0.5f) * Spacing);
+		for (int P = 0; P <= Segments; ++P)
+		    Guide.Positions.push_back(Root + Vector3(Length * P / Segments, 0, 0));
+		Guides.push_back(std::move(Guide));
+	    }
 		StrandSettings Settings; Settings.LinearDamping=Settings.AngularDamping=2;
 		m_DemoStrands=m_World->CreateStrands(Guides,Settings);
 		m_DemoStrandInstanceId=m_DemoStrands->GetInstanceId();
-		for (const auto& O : m_Objects) if ((O.Id=="ground" || O.Id=="post") && O.GeometryPtr) if (!m_DemoStrands->AddCollider(O.GeometryPtr)) return false;
+		for (const Riemann::SceneObjectInstance &O : m_Objects)
+		    if ((O.Id == "ground" || O.Id == "post") && O.GeometryPtr)
+			if (!m_DemoStrands->AddCollider(O.GeometryPtr))
+			    return false;
 		StrandGroomDefinition Groom; const int RenderCurves=32; const float RenderRadius=0.008f, RenderRootOffset=0.04f, CurlHeight=0.015f;
 		for (int C=0; C<RenderCurves; ++C)
 		{
 			GroomStrand Curve; Curve.ReferenceNormal=Vector3::UnitZ(); Curve.RadiusX=RenderRadius; Curve.RadiusY=RenderRadius*0.5f;
 			const Vector3 Root=Handle->X+Vector3(0,RootHeight+RenderRootOffset,(float)C*(GuideCount-1)*Spacing/(RenderCurves-1)-(GuideCount-1)*Spacing*0.5f);
-			for (int P=0; P<=Segments; ++P) { const float S=(float)P/Segments; Curve.Positions.push_back(Root+Vector3(Length*S,CurlHeight*std::sin(kPi*S),0)); }
+			for (int P = 0; P <= Segments; ++P)
+			{
+			    const float S = (float)P / Segments;
+			    Curve.Positions.push_back(Root + Vector3(Length * S, CurlHeight * std::sin(kPi * S), 0));
+			}
 			Groom.Strands.push_back(std::move(Curve));
 		}
-		GroomLod Full; for (int I=0; I<GuideCount; ++I) Full.Guides.push_back(I); Groom.Lods.push_back(Full);
+		GroomLod Full;
+		for (int I = 0; I < GuideCount; ++I)
+		    Full.Guides.push_back(I);
+		Groom.Lods.push_back(Full);
 		GroomLod Medium; Medium.Guides={0,2,4,6}; Medium.Distance=10; Groom.Lods.push_back(Medium);
 		GroomLod Low; Low.Guides={0,4}; Low.Distance=25; Groom.Lods.push_back(Low); m_DemoStrands->ConfigureGroom(Groom);
 		for (int G=0; G<GuideCount; ++G)
 		{
-			const auto Root=m_DemoStrands->GetRootPose(G); m_DemoStrands->AttachRoot(G,Handle,Root);
+			const Maths::Transform Root=m_DemoStrands->GetRootPose(G); m_DemoStrands->AttachRoot(G,Handle,Root);
 			m_StrandRootLocal.emplace_back(Handle->WorldToBodyLocal(Root.pos),(Handle->Q.Conjugate()*Root.quat).Unit());
 			RopeSurfaceState Surface; Surface.Strands=m_DemoStrands; Surface.GuideIndex=G; Surface.Radius=(float)RadiusX; Surface.RadiusY=(float)RadiusY;
 			Surface.StrandInstanceId=m_DemoStrandInstanceId;
@@ -4839,26 +5501,41 @@ namespace Riemann
 	}
 	bool SceneWorld::ApplyStrandCollisionDemo(bool Enabled,bool Self,bool Continuous,bool Friction)
 	{
-		auto* S=GetDemoStrands(); if (!S) return false; auto Collision=S->GetSettings().Collision;
-		Collision.Enabled=Enabled; Collision.SelfCollision=Collision.InterGuideCollision=Self; Collision.Continuous=Continuous;
-		const double StaticFriction=0.5, DynamicFriction=0.3; Collision.Material.StaticFriction=Friction ? StaticFriction : 0; Collision.Material.DynamicFriction=Friction ? DynamicFriction : 0;
-		S->SetCollisionSettings(Collision); return true;
+	    Riemann::StrandSystem *S = GetDemoStrands();
+	    if (!S)
+		return false;
+	    Riemann::StrandCollisionSettings Collision = S->GetSettings().Collision;
+	    Collision.Enabled = Enabled;
+	    Collision.SelfCollision = Collision.InterGuideCollision = Self;
+	    Collision.Continuous = Continuous;
+	    const double StaticFriction = 0.5, DynamicFriction = 0.3;
+	    Collision.Material.StaticFriction = Friction ? StaticFriction : 0;
+	    Collision.Material.DynamicFriction = Friction ? DynamicFriction : 0;
+	    S->SetCollisionSettings(Collision);
+	    return true;
 	}
-	size_t SceneWorld::GetStrandDemoLod() const { const auto* S=GetDemoStrands(); return S ? S->GetGroomLod() : 0; }
+	size_t SceneWorld::GetStrandDemoLod() const { const Riemann::StrandSystem* S=GetDemoStrands(); return S ? S->GetGroomLod() : 0; }
 	bool SceneWorld::ApplyStrandDemo(float RootTwist, bool Coupled, size_t Lod)
 	{
-		auto* Strands=GetDemoStrands(); if (!Strands || !std::isfinite(RootTwist)) return false;
-		if (!Strands->GetGroom() || Lod>=Strands->GetGroom()->GetLodCount()) return false;
-		RigidBody* Handle=nullptr;
-		for (const auto& O : m_Objects) if (O.Id=="handle" && O.GeometryPtr) Handle=O.GeometryPtr->GetParent<RigidBody>();
-		if (!Handle) return false;
-		Strands->SetGroomLod(Lod);
-		Strands->SetSolver(Coupled ? StrandSolver::CoupledBanded : StrandSolver::SequentialBlocks);
-		const auto Twist=StrandElasticity::Increment(StrandVector(0,0,RootTwist));
-		for (size_t G=0; G<Strands->GetGuideCount(); ++G)
-		{
-			const auto& Local=m_StrandRootLocal[G]; Strands->AttachRoot(G,Handle,Transform(Handle->BodyLocalToWorld(Local.pos),(Handle->Q*Local.quat*Twist).Unit()));
-		}
+	    Riemann::StrandSystem *Strands = GetDemoStrands();
+	    if (!Strands || !std::isfinite(RootTwist))
+		return false;
+	    if (!Strands->GetGroom() || Lod >= Strands->GetGroom()->GetLodCount())
+		return false;
+	    RigidBody *Handle = nullptr;
+	    for (const Riemann::SceneObjectInstance &O : m_Objects)
+		if (O.Id == "handle" && O.GeometryPtr)
+		    Handle = O.GeometryPtr->GetParent<RigidBody>();
+	    if (!Handle)
+		return false;
+	    Strands->SetGroomLod(Lod);
+	    Strands->SetSolver(Coupled ? StrandSolver::CoupledBanded : StrandSolver::SequentialBlocks);
+	    const Maths::Quaternion Twist = StrandElasticity::Increment(StrandVector(0, 0, RootTwist));
+	    for (size_t G = 0; G < Strands->GetGuideCount(); ++G)
+	    {
+		const Maths::Transform &Local = m_StrandRootLocal[G];
+		Strands->AttachRoot(G, Handle, Transform(Handle->BodyLocalToWorld(Local.pos), (Handle->Q * Local.quat * Twist).Unit()));
+	    }
 		m_StrandDemoTwist=RootTwist; return true;
 	}
 	void SceneWorld::SyncRopeSurfaces()
@@ -4868,15 +5545,18 @@ namespace Riemann
 		{
 			std::vector<Vector3> Positions;
 			std::vector<Quaternion> Directors;
-			if (surface.SpringBodyA && surface.SpringBodyB)
+			if (surface.SpringBodyA || surface.SpringBodyB)
 			{
-				// The coil visualizes a joint spring; the joint alone supplies its forces.
-				const Vector3 Start = surface.SpringBodyA->BodyLocalToWorld(surface.SpringAnchorA);
-				const Vector3 End = surface.SpringBodyB->BodyLocalToWorld(surface.SpringAnchorB);
+				// Coils are visual only; an endpoint without a body stays fixed in world space.
+				const Vector3 Start = surface.SpringBodyA
+					? surface.SpringBodyA->BodyLocalToWorld(surface.SpringAnchorA) : surface.SpringAnchorA;
+				const Vector3 End = surface.SpringBodyB
+					? surface.SpringBodyB->BodyLocalToWorld(surface.SpringAnchorB) : surface.SpringAnchorB;
 				const Vector3 Delta = End - Start;
 				const Vector3 Axis = SafeUnitVector(Delta, Vector3::UnitY());
 				Vector3 Normal, Binormal; Axis.GetPerpVectors(Normal, Binormal);
-				const int Segments = surface.SpringTurns * 24;
+				// Zero turns and radius form a straight guide between the same anchors.
+				const int Segments = surface.SpringTurns > 0 ? surface.SpringTurns * 24 : 1;
 				for (int I = 0; I <= Segments; ++I)
 				{
 					const float T = (float)I / Segments;
@@ -4886,37 +5566,49 @@ namespace Riemann
 				}
 			}
 			else if (surface.Rope)
-				for (int I = 0; I < surface.Rope->GetParticleCount(); ++I) Positions.push_back(surface.Rope->GetParticle(I).Position);
+			    for (int I = 0; I < surface.Rope->GetParticleCount(); ++I)
+				Positions.push_back(surface.Rope->GetParticle(I).Position);
 			else if (surface.Strands)
 			{
 				bool Exists=false;
 				for (size_t I=0; I<m_World->GetStrandSystemCount(); ++I)
-					if (m_World->GetStrandSystem(I)==surface.Strands) Exists=surface.Strands->GetInstanceId()==surface.StrandInstanceId;
+				    if (m_World->GetStrandSystem(I) == surface.Strands)
+					Exists = surface.Strands->GetInstanceId() == surface.StrandInstanceId;
 				const bool Valid=Exists && (!surface.GroomRender || (surface.Strands->GetGroom() && surface.GroomIndex<surface.Strands->GetGroom()->GetStrandCount()));
 				if (Valid && surface.GroomRender)
 				{
-					const auto& Curve=surface.Strands->GetGroomStrand(surface.GroomIndex); Positions=Curve.Positions; Directors=Curve.Directors;
+					const Riemann::GroomCurveState& Curve=surface.Strands->GetGroomStrand(surface.GroomIndex); Positions=Curve.Positions; Directors=Curve.Directors;
 				}
 				else if (Valid)
 				{
-					for (size_t I=0; I<surface.Strands->GetParticleCount(surface.GuideIndex); ++I) Positions.push_back(surface.Strands->GetParticle(surface.GuideIndex,I).Position);
-					for (size_t I=0; I<surface.Strands->GetDirectorCount(surface.GuideIndex); ++I) Directors.push_back(surface.Strands->GetDirector(surface.GuideIndex,I).Orientation);
+				    for (size_t I = 0; I < surface.Strands->GetParticleCount(surface.GuideIndex); ++I)
+					Positions.push_back(surface.Strands->GetParticle(surface.GuideIndex, I).Position);
+				    for (size_t I = 0; I < surface.Strands->GetDirectorCount(surface.GuideIndex); ++I)
+					Directors.push_back(surface.Strands->GetDirector(surface.GuideIndex, I).Orientation);
 				}
 				else
 				{
-					if (!Exists) surface.Strands=nullptr;
-					surface.LastPositions.clear(); surface.LastDirectors.clear(); auto* Mesh=surface.Surface->GetShapeObj<TriangleMesh>();
-					if (Mesh->NumVertices) { Mesh->Clear(); changed=true; }
+				    if (!Exists)
+					surface.Strands = nullptr;
+				    surface.LastPositions.clear();
+				    surface.LastDirectors.clear();
+				    Riemann::TriangleMesh *Mesh = surface.Surface->GetShapeObj<TriangleMesh>();
+				    if (Mesh->NumVertices)
+				    {
+					Mesh->Clear();
+					changed = true;
+				    }
 				}
 			}
 			else if (surface.TendonOwner)
 			{
 				bool Exists = false;
-				for (size_t I = 0; I < m_World->GetReducedRagdollCount(); ++I) Exists |= m_World->GetReducedRagdoll(I) == surface.TendonOwner;
+				for (size_t I = 0; I < m_World->GetReducedRagdollCount(); ++I)
+				    Exists |= m_World->GetReducedRagdoll(I) == surface.TendonOwner;
 				if (Exists && surface.TendonIndex < surface.TendonOwner->GetMechanismCount())
 				{
-					const auto& Model = surface.TendonOwner->GetDynamics();
-					for (const auto& P : surface.TendonOwner->GetMechanism(surface.TendonIndex)->GetSettings().Path)
+					const Riemann::FeatherstoneSolver& Model = surface.TendonOwner->GetDynamics();
+					for (const Riemann::RagdollTendonPoint& P : surface.TendonOwner->GetMechanism(surface.TendonIndex)->GetSettings().Path)
 						Positions.push_back(P.Link < 0 ? P.Point : Model.GetLinkTransform(P.Link).LocalToWorld(P.Point));
 				}
 				if (Positions.empty())
@@ -4926,9 +5618,11 @@ namespace Riemann
 				}
 			}
 			const int count = (int)Positions.size(), sides = surface.Sides;
-			if (count < 2) continue;
+			if (count < 2)
+			    continue;
 			const bool moved = surface.LastPositions != Positions || surface.LastDirectors != Directors;
-			if (!moved) continue;
+			if (!moved)
+			    continue;
 			surface.LastPositions = std::move(Positions);
 			surface.LastDirectors = std::move(Directors);
 			TriangleMesh* mesh = surface.Surface->GetShapeObj<TriangleMesh>();
@@ -4965,15 +5659,19 @@ namespace Riemann
 			{
 				const Vector3 delta = surface.LastPositions[std::min(i + 1, count - 1)]
 					- surface.LastPositions[std::max(i - 1, 0)];
-				if (delta.SquareLength() > 1.0e-12f) tangent = delta.SafeUnit();
+				if (delta.SquareLength() > 1.0e-12f)
+				    tangent = delta.SafeUnit();
 				// Material frames retain torsion; ropes use parallel transport instead.
-				if (!surface.LastDirectors.empty()) normal=surface.LastDirectors[std::min((size_t)i,surface.LastDirectors.size()-1)]*Vector3::UnitX();
+				if (!surface.LastDirectors.empty())
+				    normal = surface.LastDirectors[std::min((size_t)i, surface.LastDirectors.size() - 1)] * Vector3::UnitX();
 				normal -= tangent * normal.Dot(tangent);
 				Vector3 binormal;
-				if (normal.SquareLength() < 1.0e-8f) tangent.GetPerpVectors(normal, binormal);
+				if (normal.SquareLength() < 1.0e-8f)
+				    tangent.GetPerpVectors(normal, binormal);
 				normal = normal.SafeUnit();
 				binormal = tangent.Cross(normal).SafeUnit();
-				if (i == 0) surface.FirstNormal = normal;
+				if (i == 0)
+				    surface.FirstNormal = normal;
 				for (int side = 0; side < sides; ++side)
 				{
 					const float angle = 2.0f * 3.14159265358979323846f * side / sides;
@@ -5000,36 +5698,47 @@ namespace Riemann
 			surface.Surface->SetShapeBounds(mesh->BoundingVolume);
 			changed = true;
 		}
-		if (changed) TouchRenderRevision();
+		if (changed)
+		    TouchRenderRevision();
 	}
 
 	bool SceneWorld::ApplyPhysicsFieldsDemo(bool Enabled, bool Frozen, bool StrainPulse, bool VelocityPulse)
 	{
-		if (!m_World || (VelocityPulse && m_World->GetReducedRagdollCount() > 0)) return false;
-		if (Enabled && m_DemoFieldIds.empty())
-		{
-			// Derive the field region from existing actors; no resource or scene file.
-			Box3 Bounds = Box3::Empty();
-			for (const auto& Set : m_DestructionSets) Bounds.Encapsulate(Set->GetBounds());
-			for (const auto& O : m_Objects) if (O.GeometryPtr)
-				if (auto* B = O.GeometryPtr->GetParent<RigidBody>()) if (B->CastDynamic()) Bounds.Encapsulate(B->X);
-			const float MinimumRadius = 1, RadiusScale = 1.2f, InnerFraction = 0.1f, BoxInnerFraction = 0.3f;
-			const bool HasBounds = Bounds.Min.x <= Bounds.Max.x;
-			const float Radius = !HasBounds ? MinimumRadius : std::max(MinimumRadius,Bounds.GetExtent().Length()*RadiusScale);
-			m_DemoFieldCenter = !HasBounds ? Vector3::Zero() : Bounds.GetCenter();
-			m_DemoFieldMask = ScalarField::Multiply(ScalarField::Radial(m_DemoFieldCenter,Radius*InnerFraction,Radius),
-				ScalarField::Box(Transform(m_DemoFieldCenter),Vector3(Radius*BoxInnerFraction),Vector3(Radius)));
-			const double Lift = 0.8, Swirl = 2, Modulation = 0.4, FrequencyHz = 0.35;
-			PhysicsFieldCommand C; C.Persistent = true; C.Target = PhysicsFieldTarget::Acceleration; C.Mask = m_DemoFieldMask;
-			const auto Direction = VectorField::Add(VectorField::Constant(Vector3(0,(float)Lift,0)),
-				VectorField::Scale(VectorField::Cross(VectorField::Constant(Vector3::UnitY()),VectorField::Radial(m_DemoFieldCenter)),ScalarField::Constant(Swirl)));
-			C.Vector = VectorField::Scale(Direction,ScalarField::Wave(1,Modulation,FrequencyHz)); m_DemoFieldIds.push_back(m_World->AddPhysicsField(C));
-			const double MinimumFriction = 0.2, FrictionVariation = 0.6, DynamicRatio = 0.5, MaximumRestitution = 0.25;
-			C.Target = PhysicsFieldTarget::Material;
-			C.StaticFriction = ScalarField::Add(ScalarField::Constant(MinimumFriction),ScalarField::Multiply(m_DemoFieldMask,ScalarField::Constant(FrictionVariation)));
-			C.DynamicFriction = ScalarField::Multiply(C.StaticFriction,ScalarField::Constant(DynamicRatio));
-			C.Restitution = ScalarField::Multiply(m_DemoFieldMask,ScalarField::Constant(MaximumRestitution)); m_DemoFieldIds.push_back(m_World->AddPhysicsField(C));
-		}
+	    if (!m_World || (VelocityPulse && m_World->GetReducedRagdollCount() > 0))
+		return false;
+	    if (Enabled && m_DemoFieldIds.empty())
+	    {
+		// Derive the field region from existing actors; no resource or scene file.
+		Box3 Bounds = Box3::Empty();
+		for (const std::unique_ptr<Riemann::DestructionSet> &Set : m_DestructionSets)
+		    Bounds.Encapsulate(Set->GetBounds());
+		for (const Riemann::SceneObjectInstance &O : m_Objects)
+		    if (O.GeometryPtr)
+			if (Riemann::RigidBody *B = O.GeometryPtr->GetParent<RigidBody>())
+			    if (B->CastDynamic())
+				Bounds.Encapsulate(B->X);
+		const float MinimumRadius = 1, RadiusScale = 1.2f, InnerFraction = 0.1f, BoxInnerFraction = 0.3f;
+		const bool HasBounds = Bounds.Min.x <= Bounds.Max.x;
+		const float Radius = !HasBounds ? MinimumRadius : std::max(MinimumRadius, Bounds.GetExtent().Length() * RadiusScale);
+		m_DemoFieldCenter = !HasBounds ? Vector3::Zero() : Bounds.GetCenter();
+		m_DemoFieldMask = ScalarField::Multiply(ScalarField::Radial(m_DemoFieldCenter, Radius * InnerFraction, Radius),
+							ScalarField::Box(Transform(m_DemoFieldCenter), Vector3(Radius * BoxInnerFraction), Vector3(Radius)));
+		const double Lift = 0.8, Swirl = 2, Modulation = 0.4, FrequencyHz = 0.35;
+		PhysicsFieldCommand C;
+		C.Persistent = true;
+		C.Target = PhysicsFieldTarget::Acceleration;
+		C.Mask = m_DemoFieldMask;
+		const Riemann::VectorField Direction = VectorField::Add(VectorField::Constant(Vector3(0, (float)Lift, 0)),
+							VectorField::Scale(VectorField::Cross(VectorField::Constant(Vector3::UnitY()), VectorField::Radial(m_DemoFieldCenter)), ScalarField::Constant(Swirl)));
+		C.Vector = VectorField::Scale(Direction, ScalarField::Wave(1, Modulation, FrequencyHz));
+		m_DemoFieldIds.push_back(m_World->AddPhysicsField(C));
+		const double MinimumFriction = 0.2, FrictionVariation = 0.6, DynamicRatio = 0.5, MaximumRestitution = 0.25;
+		C.Target = PhysicsFieldTarget::Material;
+		C.StaticFriction = ScalarField::Add(ScalarField::Constant(MinimumFriction), ScalarField::Multiply(m_DemoFieldMask, ScalarField::Constant(FrictionVariation)));
+		C.DynamicFriction = ScalarField::Multiply(C.StaticFriction, ScalarField::Constant(DynamicRatio));
+		C.Restitution = ScalarField::Multiply(m_DemoFieldMask, ScalarField::Constant(MaximumRestitution));
+		m_DemoFieldIds.push_back(m_World->AddPhysicsField(C));
+	    }
 		if (m_PhysicsFieldFreeze != (Enabled && Frozen))
 		{
 			PhysicsFieldCommand C; C.Target = PhysicsFieldTarget::Activation; C.Mask = m_DemoFieldMask;
@@ -5043,12 +5752,19 @@ namespace Riemann
 				C.Activation = PhysicsFieldActivation::Unfreeze; m_World->AddPhysicsField(C);
 			}
 		}
-		if (!Enabled) { for (auto Id : m_DemoFieldIds) m_World->RemovePhysicsField(Id); m_DemoFieldIds.clear(); }
+		if (!Enabled)
+		{
+		    for (uint64_t Id : m_DemoFieldIds)
+			m_World->RemovePhysicsField(Id);
+		    m_DemoFieldIds.clear();
+		}
 		if (Enabled && StrainPulse)
 		{
 			double Capacity = 0;
-			for (const auto& Set : m_DestructionSets) for (const auto& Row : Set->GetGraph().GetBondLists())
-				for (const auto& Bond : Row.Bonds) Capacity = std::max(Capacity,(double)Bond.strength);
+			for (const std::unique_ptr<Riemann::DestructionSet> &Set : m_DestructionSets)
+			    for (const Riemann::DestructionBondList &Row : Set->GetGraph().GetBondLists())
+				for (const Riemann::Bond &Bond : Row.Bonds)
+				    Capacity = std::max(Capacity, (double)Bond.strength);
 			constexpr double StrainCapacityFactor = 2;
 			PhysicsFieldCommand C; C.Target = PhysicsFieldTarget::Strain; C.Mask = m_DemoFieldMask; C.Scalar = ScalarField::Constant(Capacity*StrainCapacityFactor); m_World->AddPhysicsField(C);
 		}
@@ -5073,96 +5789,186 @@ namespace Riemann
 	{ return m_DestructionCaches.empty() ? m_DestructionRecordingTime : m_DestructionCaches.front().GetStats().Duration; }
 	bool SceneWorld::ApplyDestructionCacheDemo(DestructionPlaybackCommand Command, float SeekFraction)
 	{
-		if (Command == DestructionPlaybackCommand::None) return true;
-		if (!m_World || !m_DestructionCacheDemo || !std::isfinite(SeekFraction) || SeekFraction < 0 || SeekFraction > 1) return false;
-		if (Command == DestructionPlaybackCommand::Replay)
+	    if (Command == DestructionPlaybackCommand::None)
+		return true;
+	    if (!m_World || !m_DestructionCacheDemo || !std::isfinite(SeekFraction) || SeekFraction < 0 || SeekFraction > 1)
+		return false;
+	    if (Command == DestructionPlaybackCommand::Replay)
+	    {
+		if (!m_DestructionRecorders.empty())
 		{
-			if (!m_DestructionRecorders.empty())
-			{
-				if (!(m_DestructionRecordingTime > 0)) return false;
-				for (const auto& Recorder : m_DestructionRecorders) m_DestructionCaches.push_back(Recorder->Finish());
-				m_DestructionRecorders.clear();
-			}
-			if (m_DestructionCaches.empty()) return false;
-			std::vector<std::unique_ptr<DestructionPlayback>> Players;
-			if (m_DestructionPlaybacks.empty())
-			{
-				for (size_t I = 0; I < m_DestructionCaches.size(); ++I)
-					Players.emplace_back(new DestructionPlayback(*m_World,m_DestructionCaches[I],m_DestructionSets[I]->GetAssetPlacement()));
-				m_Objects.erase(std::remove_if(m_Objects.begin(),m_Objects.end(),[](const SceneObjectInstance& O)
-					{ return O.DestructSet != nullptr; }),m_Objects.end());
-				for (const auto& Set : m_DestructionSets) Set->Clear();
-				m_DestructionPlaybacks.swap(Players);
-			}
-			for (const auto& Player : m_DestructionPlaybacks) { Player->Seek(0); Player->SetPlaying(true); }
-			m_DestructionPlaybackEvents.clear(); SyncDestructionObjects(true); return true;
+		    if (!(m_DestructionRecordingTime > 0))
+			return false;
+		    for (const std::shared_ptr<Riemann::DestructionCacheRecorder> &Recorder : m_DestructionRecorders)
+			m_DestructionCaches.push_back(Recorder->Finish());
+		    m_DestructionRecorders.clear();
 		}
-		if (m_DestructionPlaybacks.empty()) return false;
-		if (Command == DestructionPlaybackCommand::TogglePause)
+		if (m_DestructionCaches.empty())
+		    return false;
+		std::vector<std::unique_ptr<DestructionPlayback>> Players;
+		if (m_DestructionPlaybacks.empty())
 		{
-			const bool Play = !IsDestructionCachePlaying();
-			for (const auto& Player : m_DestructionPlaybacks) Player->SetPlaying(Play);
-			return true;
+		    for (size_t I = 0; I < m_DestructionCaches.size(); ++I)
+			Players.emplace_back(new DestructionPlayback(*m_World, m_DestructionCaches[I], m_DestructionSets[I]->GetAssetPlacement()));
+		    m_Objects.erase(std::remove_if(m_Objects.begin(), m_Objects.end(), [](const SceneObjectInstance &O)
+						   {
+						       return O.DestructSet != nullptr;
+						   }),
+				    m_Objects.end());
+		    for (const std::unique_ptr<Riemann::DestructionSet> &Set : m_DestructionSets)
+			Set->Clear();
+		    m_DestructionPlaybacks.swap(Players);
 		}
+		for (const std::unique_ptr<Riemann::DestructionPlayback> &Player : m_DestructionPlaybacks)
+		{
+		    Player->Seek(0);
+		    Player->SetPlaying(true);
+		}
+		m_DestructionPlaybackEvents.clear();
+		SyncDestructionObjects(true);
+		return true;
+	    }
+	    if (m_DestructionPlaybacks.empty())
+		return false;
+	    if (Command == DestructionPlaybackCommand::TogglePause)
+	    {
+		const bool Play = !IsDestructionCachePlaying();
+		for (const std::unique_ptr<Riemann::DestructionPlayback> &Player : m_DestructionPlaybacks)
+		    Player->SetPlaying(Play);
+		return true;
+	    }
 		if (Command == DestructionPlaybackCommand::Seek)
 		{
-			for (const auto& Player : m_DestructionPlaybacks) Player->Seek(SeekFraction*Player->GetCache().GetStats().Duration);
-			m_DestructionPlaybackEvents.clear(); SyncDestructionObjects(false); return true;
+		    for (const std::unique_ptr<Riemann::DestructionPlayback> &Player : m_DestructionPlaybacks)
+			Player->Seek(SeekFraction * Player->GetCache().GetStats().Duration);
+		    m_DestructionPlaybackEvents.clear();
+		    SyncDestructionObjects(false);
+		    return true;
 		}
 		return false;
 	}
 
+	bool SceneWorld::SupportsCheckpoint() const
+	{
+		return m_World && m_World->SupportsStateCapture() && !m_TrainingDisplay;
+	}
+
+	PhysicsWorldState SceneWorld::CaptureCheckpoint(const std::function<void(PhysicsStateRecorder&)>& captureFields)
+	{
+		return m_World->CaptureState([this, &captureFields](PhysicsStateRecorder& state)
+		{
+			captureFields(state);
+			state.Save(m_Objects, m_ConstraintInstances, m_MouseControlGeometries, m_MouseControlGeometry,
+				m_MouseControlBody, m_MouseControlRope, m_MouseControlRopeParticle);
+			state.RequireUnchanged(m_TrainingDisplay);
+			if (GetRobotDemoController())
+			{
+				state.Save(m_RobotWalkMode, m_RobotAutoWalk, m_RobotDriveInput, m_RobotDriveCommand,
+					m_RobotDriveHeading, m_SweepRobotPrevious, m_SweepRobotPhase);
+				if (m_SweepRobotPose)
+				{
+					state.Save(*m_SweepRobotPose);
+				}
+				for (const RobotSurface& part : m_RobotSurfaces)
+				{
+					part.Shape->CaptureState(state);
+				}
+			}
+			for (VehicleRenderState& vehicle : m_Vehicles)
+			{
+				vehicle.Vehicle->CaptureState(state);
+				state.Save(vehicle.PreviousPosition, vehicle.WheelAngle, vehicle.LastRevision);
+				for (VehicleRenderState::Wheel& wheel : vehicle.Wheels)
+				{
+					state.SaveShapeOwner(wheel.AttachedShape);
+				}
+			}
+			state.Save(m_DestructionRecorders, m_DestructionCaches, m_DestructionEvents, m_DestructionPlaybackEvents,
+				m_DestructionRecordingTime, m_DestructionEventCount, m_DestructionDroppedEvents);
+			for (const std::shared_ptr<DestructionCacheRecorder>& recorder : m_DestructionRecorders)
+			{
+				recorder->CaptureState(state);
+			}
+			state.Save(m_PressPhase, m_PressYoungModulus, m_PressDamping, m_PressTravel, m_PressFrequency,
+				m_PhysicalAnimationTime, m_CharacterDemoTime, m_MechanismDemoTime, m_ClothAnimationTime,
+				m_StrandDemoTwist, m_StrandRootLocal,
+				m_DemoFieldIds, m_DemoFreezeField, m_PhysicsFieldFreeze, m_DemoFieldCenter);
+			state.AfterRestore([this]()
+			{
+				SyncDestructionObjects(true);
+				SyncTerrainRevisions();
+				SyncRopeSurfaces();
+				SyncPhysicalAnimationDemo();
+			});
+		});
+	}
+
 	void SceneWorld::Step(float dt)
 	{
-		if (!std::isfinite(dt) || dt <= 0.0f) return;
-		m_DestructionEvents.clear(); m_DestructionPlaybackEvents.clear();
-		if (m_World)
+	    if (!std::isfinite(dt) || dt <= 0.0f)
+		return;
+	    m_DestructionEvents.clear();
+	    m_DestructionPlaybackEvents.clear();
+	    if (m_World)
+	    {
+		UpdateBunnyPress(dt);
+		SamplePhysicalAnimationDemo(dt);
+		SampleClothDemo(dt);
+		if (m_World->GetJointDrivesEnabled())
 		{
-			SamplePhysicalAnimationDemo(dt);
-			SampleClothDemo(dt);
-			if (m_World->GetJointDrivesEnabled())
+		    m_MechanismDemoTime += dt;
+		    constexpr double InputAmplitude = 1.5, WinchAmplitude = 0.7, Frequency = 1.2;
+		    for (size_t I = 0; I < m_MechanismDemoDrivers.size(); ++I)
+		    {
+			Riemann::Ragdoll *Owner = m_MechanismDemoDrivers[I];
+			bool Exists = false;
+			for (size_t J = 0; J < m_World->GetReducedRagdollCount(); ++J)
+			    Exists |= m_World->GetReducedRagdoll(J) == Owner;
+			if (!Exists)
 			{
-				m_MechanismDemoTime += dt;
-				constexpr double InputAmplitude = 1.5, WinchAmplitude = 0.7, Frequency = 1.2;
-				for (size_t I = 0; I < m_MechanismDemoDrivers.size(); ++I)
-				{
-					auto* Owner = m_MechanismDemoDrivers[I]; bool Exists = false;
-					for (size_t J = 0; J < m_World->GetReducedRagdollCount(); ++J) Exists |= m_World->GetReducedRagdoll(J) == Owner;
-					if (!Exists) { m_MechanismDemoDrivers[I] = nullptr; continue; }
-					auto Control = Owner->GetControl(0);
-					Control.Drive.TargetPosition = (float)((I == 0 ? InputAmplitude : WinchAmplitude) * std::sin(Frequency * m_MechanismDemoTime));
-					Owner->SetControl(0, Control);
-				}
+			    m_MechanismDemoDrivers[I] = nullptr;
+			    continue;
 			}
-			if (m_CharacterPlatform)
-			{
-				m_CharacterDemoTime += dt;
-				const float LiftAmplitude = 0.5f, LiftFrequency = 0.8f;
-				m_CharacterPlatform->X = m_CharacterPlatformOrigin + Vector3(0, LiftAmplitude * (1 - std::cos(LiftFrequency * m_CharacterDemoTime)), 0);
-				m_CharacterPlatform->Q.FromRotateY(m_CharacterDemoTime * 0.2f);
-			}
-			UpdateRobotDrive(dt);
-			m_World->Simulate(dt);
-			m_DestructionDroppedEvents = 0;
-			for (const auto& Set : m_DestructionSets) if (Set->GetEventSettings().Enabled)
-			{
-				auto Events = Set->TakeEvents(); m_DestructionEventCount += Events.size();
-				m_DestructionDroppedEvents += Set->GetEventStats().Dropped;
-				for (auto& Event : Events) m_DestructionEvents.push_back(std::move(Event));
-			}
-			if (!m_DestructionRecorders.empty())
-			{
-				m_DestructionRecordingTime += dt;
-				for (size_t I = 0; I < m_DestructionRecorders.size(); ++I)
-				{
-					std::vector<DestructionEvent> Batch;
-					for (const auto& E : m_DestructionEvents) if (E.InstanceId == m_DestructionSets[I]->GetInstanceId()) Batch.push_back(E);
-					m_DestructionRecorders[I]->Record(m_DestructionRecordingTime,*m_DestructionSets[I],Batch);
-				}
-			}
-			for (const auto& Playback : m_DestructionPlaybacks)
-				for (auto& Event : Playback->TakeEvents()) m_DestructionPlaybackEvents.push_back(std::move(Event));
+			Riemann::RagdollControl Control = Owner->GetControl(0);
+			Control.Drive.TargetPosition = (float)((I == 0 ? InputAmplitude : WinchAmplitude) * std::sin(Frequency * m_MechanismDemoTime));
+			Owner->SetControl(0, Control);
+		    }
 		}
+		if (m_CharacterPlatform)
+		{
+		    m_CharacterDemoTime += dt;
+		    const float LiftAmplitude = 0.5f, LiftFrequency = 0.8f;
+		    m_CharacterPlatform->X = m_CharacterPlatformOrigin + Vector3(0, LiftAmplitude * (1 - std::cos(LiftFrequency * m_CharacterDemoTime)), 0);
+		    m_CharacterPlatform->Q.FromRotateY(m_CharacterDemoTime * 0.2f);
+		}
+		UpdateRobotDrive(dt);
+		m_World->Simulate(dt);
+		m_DestructionDroppedEvents = 0;
+		for (const std::unique_ptr<Riemann::DestructionSet> &Set : m_DestructionSets)
+		    if (Set->GetEventSettings().Enabled)
+		    {
+			std::vector<Riemann::DestructionEvent> Events = Set->TakeEvents();
+			m_DestructionEventCount += Events.size();
+			m_DestructionDroppedEvents += Set->GetEventStats().Dropped;
+			for (Riemann::DestructionEvent &Event : Events)
+			    m_DestructionEvents.push_back(std::move(Event));
+		    }
+		if (!m_DestructionRecorders.empty())
+		{
+		    m_DestructionRecordingTime += dt;
+		    for (size_t I = 0; I < m_DestructionRecorders.size(); ++I)
+		    {
+			std::vector<DestructionEvent> Batch;
+			for (const Riemann::DestructionEvent &E : m_DestructionEvents)
+			    if (E.InstanceId == m_DestructionSets[I]->GetInstanceId())
+				Batch.push_back(E);
+			m_DestructionRecorders[I]->Record(m_DestructionRecordingTime, *m_DestructionSets[I], Batch);
+		    }
+		}
+		for (const std::unique_ptr<Riemann::DestructionPlayback> &Playback : m_DestructionPlaybacks)
+		    for (Riemann::DestructionPlaybackEvent &Event : Playback->TakeEvents())
+			m_DestructionPlaybackEvents.push_back(std::move(Event));
+	    }
 		SyncDestructionObjects(false);
 		SyncTerrainRevisions();
 		SyncRopeSurfaces();
@@ -5173,14 +5979,15 @@ namespace Riemann
 
 	int SceneWorld::GetAerodynamicsRigidBodyCount() const
 	{
-		if ((m_FieldSimulation.Type != "aerodynamics3d" || m_FieldSimulation.Aerodynamics.Algorithm != AerodynamicsAlgorithm::Incompressible)) return 0;
-		std::vector<const RigidBody*> bodies;
-		for (const SceneObjectInstance& object : m_Objects)
-		{
-			const RigidBody* body = object.GeometryPtr ? object.GeometryPtr->GetParent<RigidBody>() : nullptr;
-			if (body && body->mRigidType == RigidType::Dynamic
-				&& std::find(bodies.begin(), bodies.end(), body) == bodies.end()) bodies.push_back(body);
-		}
+	    if ((m_FieldSimulation.Type != "aerodynamics3d" || m_FieldSimulation.Aerodynamics.Algorithm != AerodynamicsAlgorithm::Incompressible))
+		return 0;
+	    std::vector<const RigidBody *> bodies;
+	    for (const SceneObjectInstance &object : m_Objects)
+	    {
+		const RigidBody *body = object.GeometryPtr ? object.GeometryPtr->GetParent<RigidBody>() : nullptr;
+		if (body && body->mRigidType == RigidType::Dynamic && std::find(bodies.begin(), bodies.end(), body) == bodies.end())
+		    bodies.push_back(body);
+	    }
 		return (int)bodies.size();
 	}
 

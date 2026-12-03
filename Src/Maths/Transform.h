@@ -434,8 +434,8 @@ namespace Maths
 		}
 
 		static Matrix4		BuildPerspectiveMatrix_LHCoordinateSystem(float Fov, float Aspect, float zNear, float zFar) {
-			auto yscale = 1.0f / tanf(Fov * 0.5f);
-			auto xscale = yscale / Aspect;
+			float yscale = 1.0f / tanf(Fov * 0.5f);
+			float xscale = yscale / Aspect;
 
 			return Matrix4(
 				xscale, 0.0f, 0.0f, 0.0f,
@@ -446,8 +446,8 @@ namespace Maths
 		}
 
 		static Matrix4		BuildPerspectiveMatrix_RHCoordinateSystem(float Fov, float Aspect, float zNear, float zFar) {
-			auto yscale = 1.0f / tanf(Fov * 0.5f);
-			auto xscale = yscale / Aspect;
+			float yscale = 1.0f / tanf(Fov * 0.5f);
+			float xscale = yscale / Aspect;
 
 			return Matrix4(
 				xscale, 0.0f, 0.0f, 0.0f,

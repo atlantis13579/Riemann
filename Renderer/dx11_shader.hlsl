@@ -22,6 +22,7 @@ struct VS_OUTPUT
 	float3 PosWorld : TEXCOORD0;
 	float3 Normal : TEXCOORD1;
 	float4 PosLight : TEXCOORD2;
+	float Moisture : TEXCOORD3;
 };
 
 struct SHADOW_OUTPUT
@@ -29,7 +30,7 @@ struct SHADOW_OUTPUT
 	float4 Pos : SV_POSITION;
 };
 
-VS_OUTPUT MainVS(float4 Pos : POSITION, float3 Normal : NORMAL)
+VS_OUTPUT MainVS(float4 Pos : POSITION, float3 Normal : NORMAL, float Moisture : TEXCOORD0)
 {
 	VS_OUTPUT output = (VS_OUTPUT)0;
 
@@ -43,6 +44,7 @@ VS_OUTPUT MainVS(float4 Pos : POSITION, float3 Normal : NORMAL)
 	output.PosLight = mul(output.PosLight, LightProjection);
 
 	output.Normal = mul(float4(Normal, 0.0f), World).xyz;
+	output.Moisture = Moisture;
 	return output;
 }
 
@@ -151,7 +153,11 @@ float4 MainPS(VS_OUTPUT input) : SV_Target
 	float specular = pow(saturate(dot(normal, halfVector)), 64.0f);
 	float shadow = SampleShadow(input.PosLight);
 
-	if (RenderParams.z > 0.5) return float4(ShadeSnowSand(input.PosWorld,normal,toLight,toEye,LightColor.rgb,shadow,LightDir.w,RenderParams.w),1);
+	if (RenderParams.z > 0.5)
+	{
+		float3 surface = ShadeSnowSand(input.PosWorld, normal, toLight, toEye, LightColor.rgb, shadow, LightDir.w, RenderParams.w);
+		return float4(surface * (1.0f - 0.68f * saturate(input.Moisture) * (1.0f - RenderParams.w)), 1);
+	}
 
 	float3 baseColor = MaterialColor.rgb;
 	float ambient = LightDir.w;
@@ -182,7 +188,7 @@ cbuffer VolumeParameters : register(b1)
 	float4 VolumeTracer;
 };
 
-Texture3D<float> DensityVolume : register(t1);
+Texture3D<float2> DensityVolume : register(t1);
 Texture2D<float> SceneDepth : register(t2);
 SamplerState VolumeSampler : register(s1);
 
@@ -203,7 +209,7 @@ VOLUME_OUTPUT VolumeVS(uint Vertex : SV_VertexID)
 float VolumeDeviation(float3 Position)
 {
 	float3 UV = (Position - VolumeMinDensity.xyz) / (VolumeMaxThreshold.xyz - VolumeMinDensity.xyz);
-	float Density = DensityVolume.SampleLevel(VolumeSampler, UV, 0);
+	float Density = DensityVolume.SampleLevel(VolumeSampler, UV, 0).x;
 	return VolumeTracer.x > 0 ? Density : Density * VolumeMinDensity.w - 1;
 }
 
@@ -211,7 +217,8 @@ float VolumeOpacityDensity(float Deviation)
 {
 	// A smooth dead band keeps ambient air invisible without an isosurface pop.
 	float Magnitude = abs(Deviation);
-	if (VolumeTracer.x > 0) return max(0, Deviation);
+	if (VolumeTracer.x > 0)
+	    return max(0, Deviation);
 	return Magnitude * smoothstep(VolumeMaxThreshold.w * 0.25, VolumeMaxThreshold.w, Magnitude);
 }
 
@@ -237,7 +244,8 @@ float4 VolumePS(VOLUME_OUTPUT Input) : SV_Target
 	float SceneDistance = VolumeEyeNear.w * VolumeForwardFar.w
 		/ (VolumeForwardFar.w - Depth * (VolumeForwardFar.w - VolumeEyeNear.w)) / CosForward;
 	End = min(End, SceneDistance);
-	if (End <= Begin) return 0;
+	if (End <= Begin)
+	    return 0;
 
 	// Integrate the entire interval even if the safety sample cap is reached.
 	int Steps = min(256, max(1, (int)ceil((End - Begin) / VolumeControl.x)));
@@ -249,8 +257,15 @@ float4 VolumePS(VOLUME_OUTPUT Input) : SV_Target
 	{
 		float3 Position = VolumeEyeNear.xyz + Ray * (Begin + (Index + 0.5) * Step);
 		float Deviation = VolumeDeviation(Position);
-		float Sigma = VolumeOpacityDensity(Deviation) * VolumeControl.y;
-		if (Sigma < 1e-5) continue;
+		float Smoke = VolumeOpacityDensity(Deviation) * VolumeControl.y;
+		float Heat = 0;
+		if (VolumeTracer.z > 0)
+		{
+			Heat = DensityVolume.SampleLevel(VolumeSampler, (Position - VolumeMinDensity.xyz) / Extent, 0).y;
+		}
+		float Sigma = Smoke + 0.8 * Heat;
+		if (Sigma < 1e-5)
+		    continue;
 		float4 Tint = Deviation >= 0 ? VolumeCompressed : VolumeRarefied;
 		float Alpha = 1 - exp(-Sigma * Step * Tint.a);
 
@@ -270,9 +285,17 @@ float4 VolumePS(VOLUME_OUTPUT Input) : SV_Target
 				OpticalDepth += VolumeOpacityDensity(VolumeDeviation(Probe)) * LightInterval * VolumeControl.y;
 		}
 		float Lighting = saturate(VolumeLight.w + 0.8 * exp(-OpticalDepth));
-		Result.rgb += (1 - Result.a) * Alpha * Tint.rgb * Lighting;
+		float3 Radiance = Tint.rgb * Lighting;
+		if (Heat > 0)
+		{
+			float T = saturate(Heat * 0.38);
+			float3 Flame = float3(1.0, 0.12 + 0.85 * T, 0.015 + 0.66 * T * T);
+			Radiance = (Smoke * Radiance + 2.2 * Heat * Flame) / Sigma;
+		}
+		Result.rgb += (1 - Result.a) * Alpha * Radiance;
 		Result.a += (1 - Result.a) * Alpha;
-		if (Result.a >= 0.995) break;
+		if (Result.a >= 0.995)
+		    break;
 	}
 	return Result;
 }

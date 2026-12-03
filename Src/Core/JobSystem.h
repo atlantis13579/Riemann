@@ -1,12 +1,17 @@
 #pragma once
 
 #include <atomic>
-#include <chrono>
+#include <algorithm>
+#include <exception>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <functional>
 #include <string>
 #include "Graph.h"
 #include "ThreadPool.h"
-#include "RingBuffer.h"
+
 
 namespace Riemann
 {
@@ -60,7 +65,8 @@ namespace Riemann
 			if (mRefCount.fetch_sub(1, std::memory_order_release) == 1)
 			{
 				std::atomic_thread_fence(std::memory_order_acquire);
-				if (mFreeOnRelease) delete this;
+				if (mFreeOnRelease)
+				    delete this;
 			}
 		}
 
@@ -71,7 +77,7 @@ namespace Riemann
 
 		bool	RemoveDependency()
 		{
-			if (mDependencies.fetch_sub(1, std::memory_order_release) == 1)
+			if (mDependencies.fetch_sub(1, std::memory_order_acq_rel) == 1)
 			{
 				return true;
 			}
@@ -99,7 +105,7 @@ namespace Riemann
 		std::string			mJobName;
 		JobFunction 		mJobFunction;
 		std::atomic<int>	mDependencies;
-		std::atomic<int>	mRefCount;
+		std::atomic<int>	mRefCount{0};
 		bool				mFreeOnRelease;
 
 	public:
@@ -125,7 +131,7 @@ namespace Riemann
 		{
 			for (size_t i = 0; i < edges.size(); ++i)
 			{
-				auto p = edges[i];
+				Graph<Job*>::Edge p = edges[i];
 				nodes[p.n0]->AddChild(nodes[p.n1]);
 			}
 		}
@@ -148,20 +154,93 @@ namespace Riemann
 	class JobSystem
 	{
 	public:
-		JobSystem()
-		{
-			mTerminate = false;
-		}
+		JobSystem() = default;
 		~JobSystem()
 		{
 			Terminate();
-			mWorkers.WaitUntilAllThreadExit();
 		}
 
-		void CreateWorkers(int num_workers)
+		void CreateWorkers(int Count)
 		{
-			mWorkers.Stop();
-			mWorkers.Start(num_workers, [this](int id) { JobThreadMain(id); });
+			Terminate();
+			mTerminate = false;
+			mWorkerCount = Count < 0 ? std::max(1, ThreadPool::GetMaxHardwareConcurrency()) : Count;
+			try
+			{
+				mWorkers.Start(mWorkerCount, [this](int) { JobThreadMain(); });
+			}
+			catch (...)
+			{
+				Terminate();
+				throw;
+			}
+		}
+
+		int GetWorkerCount() const { return mWorkerCount; }
+
+		template<class Function>
+		void ParallelFor(size_t Count, size_t Grain, const Function& Run)
+		{
+			if (!Count)
+			{
+				return;
+			}
+			Grain = std::max<size_t>(1, Grain);
+			const size_t Batches = 1 + (Count - 1) / Grain;
+			const size_t Jobs = std::min<size_t>(Batches, GetWorkerCount());
+			if (Jobs < 2 || WorkerPool() == this)
+			{
+				for (size_t I = 0; I < Count; ++I)
+				{
+					Run(I);
+				}
+				return;
+			}
+			std::atomic<size_t> Next{0};
+			std::vector<std::exception_ptr> Errors(Jobs);
+			JobGraph Graph;
+			std::vector<std::unique_ptr<Job>> Workers;
+			Workers.reserve(Jobs);
+			Graph.nodes.reserve(Jobs);
+			for (size_t J = 0; J < Jobs; ++J)
+			{
+				Workers.emplace_back(new Job("Parallel range", [&, J]
+				{
+					try
+					{
+						for (;;)
+						{
+							const size_t Batch = Next.fetch_add(1, std::memory_order_relaxed);
+							if (Batch >= Batches)
+							{
+								break;
+							}
+							const size_t Begin = Batch * Grain;
+							const size_t End = Begin + std::min(Grain, Count - Begin);
+							for (size_t I = Begin; I < End; ++I)
+							{
+								Run(I);
+							}
+						}
+					}
+					catch (...)
+					{
+						Errors[J] = std::current_exception();
+					}
+				}));
+				Graph.AddNode(Workers.back().get());
+			}
+			if (!ExecuteGraph(Graph))
+			{
+				throw std::logic_error("Worker pool is stopped");
+			}
+			for (const std::exception_ptr& Error : Errors)
+			{
+				if (Error)
+				{
+					std::rethrow_exception(Error);
+				}
+			}
 		}
 
 		bool ExecuteGraph(const JobGraph& graph)
@@ -170,99 +249,108 @@ namespace Riemann
 			{
 				return false;
 			}
-			WaitOneExecution();
+			std::unique_lock<std::mutex> Lock(mMutex);
+			mCompletion.wait(Lock, [this] { return mPending == 0; });
 			return true;
 		}
 
-		bool ExecuteGraphAsync(const JobGraph& graph)
+		bool ExecuteGraphAsync(const JobGraph& Graph)
 		{
-			if (!Execute(graph))
-			{
-				return false;
-			}
-			return true;
+			return Execute(Graph);
 		}
 
 		void Terminate()
 		{
-			mTerminate = true;
-			mSemaphore.Signal(MAX_JOB_QUEUE_SIZE);
+			{
+				std::unique_lock<std::mutex> Lock(mMutex);
+				mCompletion.wait(Lock, [this] { return mPending == 0; });
+				mTerminate = true;
+			}
+			mWorkAvailable.notify_all();
+			mWorkers.Stop();
+			mWorkerCount = 0;
 		}
 
 	private:
-		void WaitOneExecution() const
+		static JobSystem*& WorkerPool()
 		{
-			while (!mTerminate && mJobsReminding > 0)
-			{
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-				continue;
-			}
+			static thread_local JobSystem* Current = nullptr;
+			return Current;
 		}
 
-		void JobThreadMain(int id)
+		void JobThreadMain()
 		{
-			while (!mTerminate)
+			WorkerPool() = this;
+			std::unique_lock<std::mutex> Lock(mMutex);
+			for (;;)
 			{
-				mSemaphore.Wait(1);
-
-				Job* job = mActiveQueue.pop();
-				if (job)
+				mWorkAvailable.wait(Lock, [this] { return mTerminate || !mReady.empty(); });
+				if (mTerminate)
 				{
-					job->Execute();
-					RemoveDependencys(job);
-					job->Release();
-
-					--mJobsReminding;
+					break;
+				}
+				Job* Work = mReady.back();
+				mReady.pop_back();
+				Lock.unlock();
+				Work->Execute();
+				Lock.lock();
+				bool ReleasedChildren = false;
+				for (Job* Child : Work->mChildJobs)
+				{
+					if (Child->RemoveDependency())
+					{
+						Child->mStatus = Job::Queueing;
+						mReady.push_back(Child);
+						ReleasedChildren = true;
+					}
+				}
+				Work->Release();
+				if (ReleasedChildren)
+				{
+					mWorkAvailable.notify_all();
+				}
+				if (--mPending == 0)
+				{
+					mCompletion.notify_all();
 				}
 			}
+			WorkerPool() = nullptr;
 		}
 
-		bool Execute(const JobGraph& g)
+		bool Execute(const JobGraph& Graph)
 		{
-			mJobsReminding += (int)g.nodes.size();
-			mActiveQueue.clear();
-			int count = 0;
-			for (size_t i = 0; i < g.nodes.size(); ++i)
+			std::lock_guard<std::mutex> Lock(mMutex);
+			if (mTerminate || !mWorkerCount)
 			{
-				Job* job = g.nodes[i];
-				if (job->GetDependencies() == 0)
+				return false;
+			}
+			// Reserve for descendants too, so releasing dependencies cannot allocate.
+			mReady.reserve(mPending + Graph.nodes.size());
+			mPending += Graph.nodes.size();
+			for (auto It = Graph.nodes.rbegin(); It != Graph.nodes.rend(); ++It)
+			{
+				Job* Work = *It;
+				if (Work->GetDependencies() == 0)
 				{
-					job->mStatus = Job::Job_status::Queueing;
-					mActiveQueue.push(job, false);
-					count++;
+					Work->mStatus = Job::Queueing;
+					mReady.push_back(Work);
 				}
 				else
 				{
-					job->mStatus = Job::Job_status::WaitDependency;
+					Work->mStatus = Job::WaitDependency;
 				}
 			}
-			mSemaphore.Signal(count);
+			mWorkAvailable.notify_all();
 			return true;
 		}
 
-		void RemoveDependencys(Job* job)
-		{
-			int count = 0;
-			const std::vector<Job*>& ChildJobs = job->mChildJobs;
-			for (size_t i = 0; i < ChildJobs.size(); ++i)
-			{
-				Job* job = ChildJobs[i];
-				if (job->RemoveDependency())
-				{
-					job->mStatus = Job::Job_status::Queueing;
-					mActiveQueue.push(job, false);
-					count++;
-				}
-			}
-			mSemaphore.Signal(count);
-		}
-
-	private:
-		ThreadPool										mWorkers;
-		ThreadSafeRingBuffer<Job*, MAX_JOB_QUEUE_SIZE>	mActiveQueue;
-		std::atomic<bool>								mTerminate;
-		std::atomic<int>								mJobsReminding;
-		Semaphore										mSemaphore;
+		ThreadPool mWorkers;
+		std::vector<Job*> mReady;
+		std::mutex mMutex;
+		std::condition_variable mWorkAvailable, mCompletion;
+		size_t mPending = 0;
+		bool mTerminate = false;
+		std::atomic<int> mWorkerCount{0};
 	};
 
 }

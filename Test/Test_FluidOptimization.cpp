@@ -25,8 +25,10 @@ namespace
 		for (int X = 0; X < 2; ++X)
 		{
 			Vector3i C(Base.x + X, Base.y + Y, Base.z + Z);
-			if (C[Component] < 0 || C[Component] >= Size[Component]) continue;
-			for (int Axis = 0; Axis < 3; ++Axis) C[Axis] = std::max(0, std::min(Size[Axis] - 1, C[Axis]));
+			if (C[Component] < 0 || C[Component] >= Size[Component])
+			    continue;
+			for (int Axis = 0; Axis < 3; ++Axis)
+			    C[Axis] = std::max(0, std::min(Size[Axis] - 1, C[Axis]));
 			Result += Field[C.x + Size.x * (C.y + Size.y * C.z)][Component]
 				* (X ? T.x : 1 - T.x) * (Y ? T.y : 1 - T.y) * (Z ? T.z : 1 - T.z);
 		}
@@ -45,7 +47,8 @@ void TestFluidOptimization()
 	{
 		const Vector3 P(-1.1f + (I % 37) * 0.27f, -1.2f + (I % 29) * 0.3f, -1.3f + (I % 41) * 0.31f);
 		const Vector3 Value = SampleMACVelocity(Field.data(), Size, P);
-		for (int C = 0; C < 3; ++C) EXPECT_NEAR(Value[C], ReferenceMAC(Field, Size, P, C), 5.0e-6f);
+		for (int C = 0; C < 3; ++C)
+		    EXPECT_NEAR(Value[C], ReferenceMAC(Field, Size, P, C), 5.0e-6f);
 	}
 
 	// Anisotropic closed and free-surface domains exercise the pressure nullspace
@@ -78,7 +81,8 @@ void TestFluidOptimization()
 	for (int Step = 0; Step < 4; ++Step)
 	{
 		Particles.Step(1.0f / 60.0f);
-		if (Step == 1) Particles.AddFluidSphere(Vector3(0, 0.8f, 0), 0.2f);
+		if (Step == 1)
+		    Particles.AddFluidSphere(Vector3(0, 0.8f, 0), 0.2f);
 		const float H = Settings.SmoothingRadius, H2 = H * H;
 		const float Poly6 = 315.0f / (64.0f * 3.14159265358979323846f * std::pow(H, 9.0f));
 		for (int Sample = 0; Sample < 20; ++Sample)
@@ -88,7 +92,8 @@ void TestFluidOptimization()
 			for (const FluidParticle& Particle : Particles.GetParticles())
 			{
 				const float R2 = (P - Particle.Position).SquareLength();
-				if (R2 < H2) Density += Particle.Mass * Poly6 * std::pow(H2 - R2, 3.0f);
+				if (R2 < H2)
+				    Density += Particle.Mass * Poly6 * std::pow(H2 - R2, 3.0f);
 			}
 			EXPECT_NEAR(Particles.SampleDensity(P), Density, 0.002f);
 		}

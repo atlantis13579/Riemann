@@ -22,7 +22,11 @@ namespace Riemann
 			const Vector3& Command, RoboticsRobotControl& Control, bool Directional, int& Shift, Vector3& PreviousCommand)
 		{
 			std::vector<float> Observation = ObserveRoboticsRobot(Tree, Command, Control);
-			if (!Directional) { Shift = 0; PreviousCommand = Vector3::Zero(); }
+			if (!Directional)
+			{
+			    Shift = 0;
+			    PreviousCommand = Vector3::Zero();
+			}
 			if (Directional)
 			{
 				// Rotate the policy's coordinate frame and relabel the eight identical
@@ -37,7 +41,7 @@ namespace Riemann
 					PreviousCommand = Command;
 				}
 				const float C = std::cos(Shift * Sector), S = std::sin(Shift * Sector);
-				const auto Original = Observation;
+				const std::vector<float> Original = Observation;
 				for (int I = 0; I < 12; I += 3)
 				{
 					Observation[I] = C * Original[I] + S * Original[I + 1];
@@ -142,33 +146,46 @@ namespace Riemann
 
 	void SceneWorld::CreateRobotLandmarks(bool Course)
 	{
-		const auto Add = [this](const std::string& Id, Geometry* Shape, const Vector4& Color, bool Collision)
+		struct AddCallable
 		{
-			std::unique_ptr<Geometry> Owned(Shape);
-			Shape->SetSimulationEnabled(Collision);
-			Shape->SetQueryEnabled(Collision);
-			if (!m_World->CreateRigidBody(Shape, RigidBodyParam()))
-				throw std::runtime_error("Could not create robot landmark: " + Id);
-			SceneObjectInstance Object;
-			Object.Id = Id;
-			Object.GeometryPtr = Owned.release();
-			Object.Color = Color;
-			m_Objects.push_back(std::move(Object));
+			SceneWorld* capturedOwner;
+
+			void operator()(const std::string& Id, Geometry* Shape, const Vector4& Color, bool Collision) const
+			{
+				std::unique_ptr<Geometry> Owned(Shape);
+				Shape->SetSimulationEnabled(Collision);
+				Shape->SetQueryEnabled(Collision);
+				if (!capturedOwner->m_World->CreateRigidBody(Shape, RigidBodyParam()))
+					throw std::runtime_error("Could not create robot landmark: " + Id);
+				SceneObjectInstance Object;
+				Object.Id = Id;
+				Object.GeometryPtr = Owned.release();
+				Object.Color = Color;
+				capturedOwner->m_Objects.push_back(std::move(Object));
+			}
 		};
+		const AddCallable Add{this};
 		std::vector<const Geometry*> Terrain;
 		for (const SceneObjectInstance& Object : m_Objects)
-			if (Object.Id.find("course_") == 0) Terrain.push_back(Object.GeometryPtr);
-		const auto GroundHeight = [&Terrain](float X, float Z)
+		    if (Object.Id.find("course_") == 0)
+			Terrain.push_back(Object.GeometryPtr);
+		struct GroundHeightCallable
 		{
-			RayCastOption Option; Option.MaxDist = 12;
-			RayCastResult Hit;
-			float Distance = Option.MaxDist;
-			for (const Geometry* Tile : Terrain)
-				if (Tile->RayCast(Tile->GetParent<RigidBody>()->GetGeometryTransform(Tile),
-					Vector3(X, 10, Z), -Vector3::UnitY(), &Option, &Hit))
-					Distance = std::min(Distance, Hit.hitTime);
-			return Distance < Option.MaxDist ? 10 - Distance : 0.0f;
+			std::vector<const Geometry *>& Terrain;
+
+			float operator()(float X, float Z) const
+			{
+				RayCastOption Option; Option.MaxDist = 12;
+				RayCastResult Hit;
+				float Distance = Option.MaxDist;
+				for (const Geometry* Tile : Terrain)
+					if (Tile->RayCast(Tile->GetParent<RigidBody>()->GetGeometryTransform(Tile),
+						Vector3(X, 10, Z), -Vector3::UnitY(), &Option, &Hit))
+						Distance = std::min(Distance, Hit.hitTime);
+				return Distance < Option.MaxDist ? 10 - Distance : 0.0f;
+			}
 		};
+		const GroundHeightCallable GroundHeight{Terrain};
 
 		// World-fixed metre markings provide optic flow under the following camera.
 		// They are visual only, so feet still contact the level corridor.
@@ -296,44 +313,48 @@ namespace Riemann
 
 	void SceneWorld::BeginRoboticsTrainingDisplay(size_t EnvironmentCount)
 	{
-		if (m_TrainingDisplay || !IsRoboticsWalkingDemo() || !GetWalkingRobot()) return;
-		if (EnvironmentCount < 1 || EnvironmentCount > RoboticsTrainingEnvironmentCount) return;
-		m_TrainingDisplay = true;
-		auto Control = std::make_shared<RoboticsRobotControl>();
-		const ArticulatedRobotSettings Settings = CreateRoboticsRobotSettings(Control);
-		for (size_t E = 1; E < EnvironmentCount; ++E)
-		{
-			m_TrainingBuildIndex = E;
-			CreateRobotPrimitives(Settings);
-		}
+	    if (m_TrainingDisplay || !IsRoboticsWalkingDemo() || !GetWalkingRobot())
+		return;
+	    if (EnvironmentCount < 1 || EnvironmentCount > RoboticsTrainingEnvironmentCount)
+		return;
+	    m_TrainingDisplay = true;
+	    std::shared_ptr<Riemann::RoboticsRobotControl> Control = std::make_shared<RoboticsRobotControl>();
+	    const ArticulatedRobotSettings Settings = CreateRoboticsRobotSettings(Control);
+	    for (size_t E = 1; E < EnvironmentCount; ++E)
+	    {
+		m_TrainingBuildIndex = E;
+		CreateRobotPrimitives(Settings);
+	    }
 		m_TrainingBuildIndex = 0;
 		TouchRenderRevision();
 	}
 
 	void SceneWorld::ShowRoboticsTrainingSnapshot(const RoboticsTrainingSnapshot& Snapshot, bool ShowAll, size_t Selected)
 	{
-		if (!m_TrainingDisplay) return;
-		bool VisibilityChanged = false;
-		for (const RobotSurface& Part : m_RobotSurfaces)
+	    if (!m_TrainingDisplay)
+		return;
+	    bool VisibilityChanged = false;
+	    for (const RobotSurface &Part : m_RobotSurfaces)
+	    {
+		const size_t E = Part.Environment;
+		const bool Visible = ShowAll || E == Selected;
+		SceneObjectInstance &Object = m_Objects[Part.ObjectIndex];
+		if (Object.RenderEnabled != Visible)
 		{
-			const size_t E = Part.Environment;
-			const bool Visible = ShowAll || E == Selected;
-			SceneObjectInstance& Object = m_Objects[Part.ObjectIndex];
-			if (Object.RenderEnabled != Visible)
-			{
-				Object.RenderEnabled = Visible;
-				VisibilityChanged = true;
-			}
-			if (!Snapshot.ready[E] || !Visible)
-			{
-				Part.Shape->SetTransform(Vector3(100000, 100000, 100000), Quaternion::One());
-				continue;
-			}
-			const Transform T = Snapshot.links[E][Part.Link] * Part.Local;
-			const Vector3 Offset = ShowAll ? Vector3(4.5f * float(E % 4), 0, 3.0f * float(E / 4)) : Vector3::Zero();
-			Part.Shape->SetTransform(T.pos + Offset, T.quat);
+		    Object.RenderEnabled = Visible;
+		    VisibilityChanged = true;
 		}
-		if (VisibilityChanged) TouchRenderRevision();
+		if (!Snapshot.ready[E] || !Visible)
+		{
+		    Part.Shape->SetTransform(Vector3(100000, 100000, 100000), Quaternion::One());
+		    continue;
+		}
+		const Transform T = Snapshot.links[E][Part.Link] * Part.Local;
+		const Vector3 Offset = ShowAll ? Vector3(4.5f * float(E % 4), 0, 3.0f * float(E / 4)) : Vector3::Zero();
+		Part.Shape->SetTransform(T.pos + Offset, T.quat);
+	    }
+	    if (VisibilityChanged)
+		TouchRenderRevision();
 	}
 
 	bool SceneWorld::CreateWalkingRobot(bool Course, const std::string& Model, bool Landmarks, std::string* Error)
@@ -345,19 +366,19 @@ namespace Riemann
 			const std::string Directory = m_BaseDirectory + "../Robots/";
 			m_RoboticsWalkingDemo = Model == "SpiderPolicy";
 			const bool Sweep = m_RoboticsWalkingDemo && m_RobotWalkMode == RobotWalkMode::Sweep;
-			auto Control = std::make_shared<RoboticsRobotControl>();
+			std::shared_ptr<Riemann::RoboticsRobotControl> Control = std::make_shared<RoboticsRobotControl>();
 			ArticulatedRobotSettings Settings = CreateRoboticsRobotSettings(Control);
 			if (Model == "SpiderPolicy" && !Sweep)
 			{
 				std::ifstream WeightsFile(Directory + "Spider/actor.bin", std::ios::binary);
 				if (!WeightsFile)
 					throw std::runtime_error("Spider policy file is missing");
-				auto Actor = std::make_shared<NeuralNetwork>(86,
+				std::shared_ptr<Maths::LinearAlgebra::NeuralNetwork> Actor = std::make_shared<NeuralNetwork>(86,
 					std::vector<NeuralLayer>{{NeuralLayerType::Linear, 128}, {NeuralLayerType::ELU},
 					{NeuralLayerType::Linear, 128}, {NeuralLayerType::ELU},
 					{NeuralLayerType::Linear, 128}, {NeuralLayerType::ELU},
 					{NeuralLayerType::Linear, 25}}, LoadWeights(Directory + "Spider/actor.bin"));
-				const auto StandActuate = Settings.Actuate;
+				const std::function<void(const FeatherstoneSolver&, const Vector3&, size_t, std::vector<double>&)> StandActuate = Settings.Actuate;
 				Settings.Actuate = [this, Actor, Control, StandActuate, Shift = 0, PreviousCommand = Vector3::Zero()](const FeatherstoneSolver& Tree,
 					const Vector3& Command, size_t Tick, std::vector<double>& Torque) mutable
 				{
@@ -403,7 +424,8 @@ namespace Riemann
 				m_SweepRobotPose = std::make_unique<FeatherstoneSolver>(Settings.Links);
 				m_SweepRobotPose->SetConfiguration(Settings.Pose);
 			}
-			else m_WalkingRobot = m_World->CreateRobotController(Settings);
+			else
+				m_WalkingRobot = m_World->CreateRobotController(Settings);
 			if (!Sweep)
 				m_WalkingRobot->AddLinkCollider(0, Transform(),
 					std::unique_ptr<Geometry>(GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(0.27f, 0.22f, 0.08f))));
@@ -445,19 +467,21 @@ namespace Riemann
 
 	void SceneWorld::UpdateRobotDrive(float Dt)
 	{
-		if (!m_RoboticsWalkingDemo) return;
-		if (m_RobotAutoWalk)
-		{
-			m_RobotDriveHeading = 0;
-			m_RobotDriveCommand = Vector3(0.8f, 0, 0);
-		}
+	    if (!m_RoboticsWalkingDemo)
+		return;
+	    if (m_RobotAutoWalk)
+	    {
+		m_RobotDriveHeading = 0;
+		m_RobotDriveCommand = Vector3(0.8f, 0, 0);
+	    }
 		else
 		{
 			m_RobotDriveHeading = std::remainder(m_RobotDriveHeading + m_RobotDriveInput.y * Dt, 2 * float(Pi));
 			const Vector3 Forward(std::cos(m_RobotDriveHeading), 0, -std::sin(m_RobotDriveHeading));
 			const Vector3 Right(-Forward.z, 0, Forward.x);
 			m_RobotDriveCommand = Forward * m_RobotDriveInput.x + Right * m_RobotDriveInput.z;
-			if (m_RobotDriveCommand.SquareLength() > 1) m_RobotDriveCommand.Normalize();
+			if (m_RobotDriveCommand.SquareLength() > 1)
+			    m_RobotDriveCommand.Normalize();
 			m_RobotDriveCommand *= 0.8f;
 		}
 		GetRobotDemoController()->SetMoveVelocity(m_RobotDriveCommand);
@@ -475,7 +499,7 @@ namespace Riemann
 			m_SweepRobotPrevious = Position;
 			const float Speed = Dt > 0 ? Travel.Length() / Dt : 0;
 			m_SweepRobotPhase = std::fmod(m_SweepRobotPhase + Travel.Length() * 7.5f, 2 * float(Pi));
-			auto Pose = m_SweepRobotPose->GetConfiguration();
+			std::vector<Riemann::RagdollConfiguration> Pose = m_SweepRobotPose->GetConfiguration();
 			Quaternion Yaw, Up;
 			Yaw.FromRotateY(m_RobotDriveHeading); Up.FromRotateX(-float(Pi) * 0.5f);
 			Pose[0].Translation = Position;
@@ -495,7 +519,8 @@ namespace Riemann
 				RayCastResult Hit;
 				float Ground = Position.y - 0.51f;
 				if (m_World->GetGeometryQuery()->RayCastQuery(Vector3(WorldFoot.x, Position.y + 1, WorldFoot.z),
-					-Vector3::UnitY(), Option, &Hit)) Ground = Position.y + 1 - Hit.hitTimeMin;
+					-Vector3::UnitY(), Option, &Hit))
+					Ground = Position.y + 1 - Hit.hitTimeMin;
 				Foot.z = Ground + 0.035f - Position.y + std::min(Speed, 0.8f) * 0.16f * std::max(0.0f, std::sin(Phase));
 				Foot -= Radial * 0.28f;
 				const float LocalX = Foot.x * Radial.x + Foot.y * Radial.y;

@@ -1,4 +1,5 @@
 #include "RoboticsRobot.h"
+#include "../../RigidBodyDynamics/WorldState.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -105,6 +106,10 @@ namespace Riemann
 				const double Effort = 120 * (Target - Q) - 5 * V + 800 * LimitError;
 				Torque[Dof] = std::max(-Control->TorqueLimit[M], std::min(Control->TorqueLimit[M], Effort));
 			}
+		};
+		Settings.CaptureActuatorState = [Control](PhysicsStateRecorder& state)
+		{
+			state.Save(*Control);
 		};
 		return Settings;
 	}

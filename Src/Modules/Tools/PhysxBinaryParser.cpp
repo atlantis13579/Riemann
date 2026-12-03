@@ -287,8 +287,10 @@ namespace Riemann
 						{
 							g->SetTransform(p, q);
 						}
-						if (geoms) geoms->push_back(g);
-						if (bodies) body->AddGeometry(g);
+						if (geoms)
+						    geoms->push_back(g);
+						if (bodies)
+						    body->AddGeometry(g);
 					}
 				}
 
@@ -341,8 +343,10 @@ namespace Riemann
 						{
 							g->SetTransform(p, q);
 						}
-						if (geoms) geoms->push_back(g);
-						if (bodies) body->AddGeometry(g);
+						if (geoms)
+						    geoms->push_back(g);
+						if (bodies)
+						    body->AddGeometry(g);
 					}
 				}
 
@@ -849,7 +853,7 @@ namespace Riemann
 		}
 
 		bool success = true;
-		for (auto it : Statistic)
+		for (std::pair<const unsigned short, int> it : Statistic)
 		{
 			if (it.second >= 0)
 			{
@@ -882,14 +886,16 @@ namespace Riemann
 
 	bool	LoadPhysxBinary(const char* Filename, std::vector<RigidBody*>* bodies, std::vector<Geometry*>* geoms)
 	{
-		if (bodies) bodies->clear();
-		if (geoms) geoms->clear();
+	    if (bodies)
+		bodies->clear();
+	    if (geoms)
+		geoms->clear();
 
-		MemoryFileAligned<128> file(Filename);
-		if (file.GetSize() <= 0)
-		{
-			return false;
-		}
+	    MemoryFileAligned<128> file(Filename);
+	    if (file.GetSize() <= 0)
+	    {
+		return false;
+	    }
 
 		PhysxCollections collection;
 		if (!DeserializeFromBuffer(file.GetData(), collection))
@@ -897,7 +903,7 @@ namespace Riemann
 			return false;
 		}
 
-		for (auto it : collection.mClass)
+		for (std::pair<void *const, int> it : collection.mClass)
 		{
 			PhysxBinaryParser::CreateRigidBodies(it.first, it.second, collection.mObjects[it.first], bodies, geoms, false);
 		}
@@ -907,8 +913,10 @@ namespace Riemann
 
 	IBinaryData* LoadPhysxBinaryMmap(const char* Filename, std::vector<RigidBody*>* bodies, std::vector<Geometry*>* geoms)
 	{
-		if (bodies) bodies->clear();
-		if (geoms) geoms->clear();
+	    if (bodies)
+		bodies->clear();
+	    if (geoms)
+		geoms->clear();
 
 #if defined(__linux__) && !defined(__android__)
 		IBinaryData* file = new MmapFile(Filename);
@@ -928,7 +936,7 @@ namespace Riemann
 			return nullptr;
 		}
 
-		for (auto it : collection.mClass)
+		for (std::pair<void *const, int> it : collection.mClass)
 		{
 			PhysxBinaryParser::CreateRigidBodies(it.first, it.second, collection.mObjects[it.first], bodies, geoms, true);
 		}
@@ -953,7 +961,7 @@ namespace Riemann
 			return false;
 		}
 
-		for (auto it : collection.mClass)
+		for (std::pair<void *const, int> it : collection.mClass)
 		{
 			PhysxBinaryParser::GenerateTriangles(it.first, it.second, collection.mObjects[it.first], vertices, indices);
 		}
@@ -972,8 +980,10 @@ namespace Riemann
 
     bool LoadPhysxBinary(const char*, std::vector<RigidBody*>* bodies, std::vector<Geometry*>* geoms)
     {
-        if (bodies) bodies->clear();
-        if (geoms) geoms->clear();
+	if (bodies)
+	    bodies->clear();
+	if (geoms)
+	    geoms->clear();
         ReportUnsupportedPhysxLayout();
         return false;
     }

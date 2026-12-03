@@ -42,6 +42,7 @@ namespace Riemann
 		explicit AerodynamicsRigidCoupling(AerodynamicsSimulation* Simulation,
 			const AerodynamicsRigidCouplingSettings& Settings = AerodynamicsRigidCouplingSettings());
 
+		void CaptureState(PhysicsStateRecorder& state) override;
 		bool ApplyForce(RigidBodyDynamic* Rigid) override;
 		void SetSimulation(AerodynamicsSimulation* Simulation);
 		bool Synchronize(const std::vector<Geometry*>& Geometries, const std::vector<AerodynamicsSurfaceMesh>& Surfaces = {});

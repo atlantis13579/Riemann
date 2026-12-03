@@ -212,6 +212,7 @@ namespace Riemann
 		void BeginStep(float Dt, bool Drives);
 		void IntegratePoses(float Dt);
 		void Synchronize(bool Poses);
+		void CaptureState(PhysicsStateRecorder& state);
 		void UpdateControlResponses();
 		double Coordinate(size_t Dof) const;
 		std::unique_ptr<FeatherstoneSolver> m_Dynamics;
@@ -220,7 +221,7 @@ namespace Riemann
 		std::vector<RagdollControl> m_Controls;
 		std::vector<size_t> m_CoordinateLinks;
 		std::vector<double> m_Forces;
-		std::vector<std::unique_ptr<RagdollMechanism>> m_Mechanisms;
+		std::vector<std::shared_ptr<RagdollMechanism>> m_Mechanisms;
 		struct ControlRow { std::vector<double> Response; double DriveImpulse = 0, LowerImpulse = 0, UpperImpulse = 0; };
 		std::vector<ControlRow> m_Rows;
 		struct ConeRow { std::vector<double> Gradient, Response; double Angle = 0, Weight = 0, Impulse = 0; bool Bilateral = false; };

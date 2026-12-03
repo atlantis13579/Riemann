@@ -54,22 +54,29 @@ namespace Riemann
 
 			std::unordered_set<uint64_t> uniqueEdges;
 			uniqueEdges.reserve(triangleIndices.size());
-			auto appendEdge = [&uniqueEdges, wireframeIndices](uint32_t first, uint32_t second)
+			struct AppendEdgeCallable
 			{
-				if (first == second)
-				{
-					return;
-				}
+				std::unordered_set<uint64_t>& uniqueEdges;
+				std::vector<uint32_t> * wireframeIndices;
 
-				const uint32_t minimum = std::min(first, second);
-				const uint32_t maximum = std::max(first, second);
-				const uint64_t edgeKey = (static_cast<uint64_t>(minimum) << 32) | maximum;
-				if (uniqueEdges.insert(edgeKey).second)
+				void operator()(uint32_t first, uint32_t second) const
 				{
-					wireframeIndices->push_back(first);
-					wireframeIndices->push_back(second);
+					if (first == second)
+					{
+						return;
+					}
+
+					const uint32_t minimum = std::min(first, second);
+					const uint32_t maximum = std::max(first, second);
+					const uint64_t edgeKey = (static_cast<uint64_t>(minimum) << 32) | maximum;
+					if (uniqueEdges.insert(edgeKey).second)
+					{
+						wireframeIndices->push_back(first);
+						wireframeIndices->push_back(second);
+					}
 				}
 			};
+			AppendEdgeCallable appendEdge{uniqueEdges, wireframeIndices};
 
 			for (size_t index = 0; index < triangleIndices.size(); index += 3)
 			{
@@ -276,8 +283,10 @@ namespace Riemann
 		{
 			InitializeSurfaceMeshDesc(id, center, color, unlit, blendMode, mesh);
 			FluidSurfaceMesh surface;
-			if (!MarchingCubes::Extract(input, &surface)) return false;
-			if (surface.Indices.empty()) return true;
+			if (!MarchingCubes::Extract(input, &surface))
+			    return false;
+			if (surface.Indices.empty())
+			    return true;
 			mesh->Vertices.reserve(surface.Positions.size());
 			for (size_t index = 0; index < surface.Positions.size(); ++index)
 			{
@@ -293,10 +302,17 @@ namespace Riemann
 		{
 			const size_t NX = (size_t)resolution.x;
 			const size_t NY = (size_t)resolution.y;
-			auto Index = [NX, NY](int X, int Y, int Z) -> size_t
+			struct IndexCallable
 			{
-				return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+				const size_t NX;
+				const size_t NY;
+
+				size_t operator()(int X, int Y, int Z) const
+				{
+					return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+				}
 			};
+			IndexCallable Index{NX, NY};
 			const float lowerOutside = std::nextafter(isoValue,
 				-std::numeric_limits<float>::infinity());
 			const float upperOutside = std::nextafter(isoValue,
@@ -385,7 +401,8 @@ namespace Riemann
 			return false;
 		}
 		std::vector<float> cellDensity;
-		if (!simulation.BuildDensityField(&cellDensity)) return false;
+		if (!simulation.BuildDensityField(&cellDensity))
+		    return false;
 		const FluidSimulationSettings& settings = simulation.GetSettings();
 		const Vector3i paddedResolution(settings.Resolution.x + 2,
 			settings.Resolution.y + 2, settings.Resolution.z + 2);
@@ -398,10 +415,17 @@ namespace Riemann
 			return false;
 		}
 		std::vector<float> paddedDensity(NX * NY * NZ, 0.0f);
-		auto PaddedIndex = [NX, NY](int X, int Y, int Z) -> size_t
+		struct PaddedIndexCallable
 		{
-			return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+			const size_t NX;
+			const size_t NY;
+
+			size_t operator()(int X, int Y, int Z) const
+			{
+				return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+			}
 		};
+		PaddedIndexCallable PaddedIndex{NX, NY};
 		for (int Z = 0; Z < settings.Resolution.z; ++Z)
 		for (int Y = 0; Y < settings.Resolution.y; ++Y)
 		for (int X = 0; X < settings.Resolution.x; ++X)
@@ -430,6 +454,74 @@ namespace Riemann
 		return BuildAerodynamicsDensityVolume(simulation, volume, relativeThreshold);
 	}
 
+	// Renderers without a 3D texture pass integrate optically thin emission with
+	// additive grid slices. Slice spacing follows the view ray through each voxel.
+	static bool BuildFlameSlices(const AerodynamicsSimulation& Simulation, const std::string& Id,
+		const Vector3& ToEye, std::vector<RenderMeshDesc>& Meshes)
+	{
+		DensityVolumeDesc Volume;
+		if (!BuildAerodynamicsDensityVolume(Simulation, &Volume) || Volume.Incandescence.empty())
+		{
+			return false;
+		}
+		const Vector3 Cell = Simulation.GetCellSize();
+		const Vector3 View = ToEye.SafeUnit();
+		int Axis = 0;
+		for (int A = 1; A < 3; ++A)
+		{
+			if (std::fabs(View[A]) / Cell[A] > std::fabs(View[Axis]) / Cell[Axis])
+			{
+				Axis = A;
+			}
+		}
+		const float RayStep = Cell[Axis] / std::max(0.01f, std::fabs(View[Axis]));
+		Vector3 U = Vector3::Zero(), V = Vector3::Zero(), Normal = Vector3::Zero();
+		const int A = (Axis + 1) % 3, B = (Axis + 2) % 3;
+		U[A] = 0.5f * Cell[A];
+		V[B] = (View[Axis] >= 0.0f ? 0.5f : -0.5f) * Cell[B];
+		Normal[Axis] = View[Axis] >= 0.0f ? 1.0f : -1.0f;
+		const size_t First = Meshes.size();
+		Meshes.resize(First + FlameSliceBands);
+		for (int I = 0; I < FlameSliceBands; ++I)
+		{
+			RenderMeshDesc& Mesh = Meshes[First + I];
+			Mesh.Id = Id + ".fire." + std::to_string(I);
+			const float Level = (I + 0.5f) / FlameSliceBands;
+			const float Heat = 4.0f * Level * Level;
+			const float T = std::min(1.0f, 0.38f * Heat);
+			Mesh.Color = Vector4(1.0f, 0.12f + 0.85f * T, 0.015f + 0.66f * T * T,
+				std::min(0.98f, -std::expm1(-2.2f * Heat * RayStep)));
+			Mesh.Unlit = true;
+			Mesh.CastShadow = false;
+			Mesh.BlendMode = RenderBlendMode::Additive;
+			Mesh.FillMode = RenderFillMode::Solid;
+			Mesh.WorldTransform = Transform::Identity();
+		}
+		for (size_t I = 0; I < Volume.Incandescence.size(); ++I)
+		{
+			const float Heat = Volume.Incandescence[I];
+			if (Heat < 0.012f)
+			{
+				continue;
+			}
+			const int Band = std::min(FlameSliceBands - 1, static_cast<int>(std::sqrt(std::min(4.0f, Heat) * 0.25f) * FlameSliceBands));
+			RenderMeshDesc& Mesh = Meshes[First + Band];
+			const Vector3i& N = Volume.Resolution;
+			const Vector3 P = Volume.BoundsMin + Vector3((I % N.x + 0.5f) * Cell.x,
+				(I / N.x % N.y + 0.5f) * Cell.y, (I / (N.x * N.y) + 0.5f) * Cell.z);
+			const uint32_t Base = static_cast<uint32_t>(Mesh.Vertices.size());
+			for (const Vector3& Corner : {P - U - V, P + U - V, P + U + V, P - U + V})
+			{
+				Mesh.Vertices.emplace_back(Corner, Normal);
+			}
+			for (uint32_t Index : {0u, 1u, 2u, 0u, 2u, 3u})
+			{
+				Mesh.Indices.push_back(Base + Index);
+			}
+		}
+		return true;
+	}
+
 	bool BuildGasDensityMeshes(const AerodynamicsSimulation& simulation, const std::string& idPrefix,
 		std::vector<RenderMeshDesc>* meshes, const GasDensityVisualizationSettings& settings)
 	{
@@ -443,19 +535,27 @@ namespace Riemann
 			return false;
 		}
 
+		if (simulation.GetSettings().Combustion.Rate > 0.0f)
+		{
+			return BuildFlameSlices(simulation, idPrefix, settings.ToEye, *meshes);
+		}
+
 		std::vector<float> cellDensity;
-		if (!simulation.BuildDensityField(&cellDensity)) return false;
+		if (!simulation.BuildDensityField(&cellDensity))
+		    return false;
 		const AerodynamicsSimulationSettings& simulationSettings = simulation.GetSettings();
 		const size_t expectedCellCount = (size_t)simulationSettings.Resolution.x
 			* (size_t)simulationSettings.Resolution.y * (size_t)simulationSettings.Resolution.z;
-		if (cellDensity.size() != expectedCellCount) return false;
+		if (cellDensity.size() != expectedCellCount)
+		    return false;
 		float minimumDensity = std::numeric_limits<float>::max();
 		float maximumDensity = 0.0f;
 		for (float density : cellDensity)
 		{
-			if (!std::isfinite(density) || density < 0.0f) return false;
-			minimumDensity = std::min(minimumDensity, density);
-			maximumDensity = std::max(maximumDensity, density);
+		    if (!std::isfinite(density) || density < 0.0f)
+			return false;
+		    minimumDensity = std::min(minimumDensity, density);
+		    maximumDensity = std::max(maximumDensity, density);
 		}
 
 		const Vector3i paddedResolution(simulationSettings.Resolution.x + 2,
@@ -469,10 +569,17 @@ namespace Riemann
 			return false;
 		}
 		std::vector<float> paddedDensity(NX * NY * NZ, simulationSettings.AmbientDensity);
-		auto PaddedIndex = [NX, NY](int X, int Y, int Z) -> size_t
+		struct PaddedIndexCallable2
 		{
-			return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+			const size_t NX;
+			const size_t NY;
+
+			size_t operator()(int X, int Y, int Z) const
+			{
+				return (size_t)X + NX * ((size_t)Y + NY * (size_t)Z);
+			}
 		};
+		PaddedIndexCallable2 PaddedIndex{NX, NY};
 		for (int Z = 0; Z < simulationSettings.Resolution.z; ++Z)
 		for (int Y = 0; Y < simulationSettings.Resolution.y; ++Y)
 		for (int X = 0; X < simulationSettings.Resolution.x; ++X)
@@ -501,7 +608,8 @@ namespace Riemann
 		for (int X = 1; X + 1 < paddedResolution.x; ++X)
 		{
 			float& density = paddedDensity[PaddedIndex(X, Y, Z)];
-			if (density == compressedIso) density = compressedOutside;
+			if (density == compressedIso)
+			    density = compressedOutside;
 		}
 		SetGasGhostSamples(&paddedDensity, paddedResolution, simulationSettings.AmbientDensity,
 			compressedIso, true);
@@ -510,7 +618,8 @@ namespace Riemann
 		if (maximumDensity > compressedIso)
 		{
 			if (!ExtractSurfaceMeshDesc(input, idPrefix + ".compressed", center,
-				settings.CompressedColor, true, RenderBlendMode::Additive, &result[0])) return false;
+				settings.CompressedColor, true, RenderBlendMode::Additive, &result[0]))
+				return false;
 		}
 		else
 		{
@@ -527,7 +636,8 @@ namespace Riemann
 		if (minimumDensity < rarefiedIso)
 		{
 			if (!ExtractSurfaceMeshDesc(input, idPrefix + ".rarefied", center,
-				settings.RarefiedColor, true, RenderBlendMode::Additive, &result[1])) return false;
+				settings.RarefiedColor, true, RenderBlendMode::Additive, &result[1]))
+				return false;
 		}
 		else
 		{
@@ -543,17 +653,27 @@ namespace Riemann
 	{
 		RenderMeshDesc detail;
 		detail.WorldTransform = GetGeometryWorldTransform(geometry);
-		auto Triangle = [&](Vector3 a, Vector3 b, Vector3 c, const Vector3& outward)
+		struct TriangleCallable
 		{
-			Vector3 normal = (b - a).Cross(c - a).SafeUnit();
-			if (normal.Dot(outward) < 0) { std::swap(b, c); normal = -normal; }
-			for (const Vector3& p : { a, b, c })
+			RenderMeshDesc& detail;
+
+			void operator()(Vector3 a, Vector3 b, Vector3 c, const Vector3& outward) const
 			{
-				detail.Indices.push_back((uint32_t)detail.Vertices.size());
-				detail.Vertices.emplace_back(p, normal);
+				Vector3 normal = (b - a).Cross(c - a).SafeUnit();
+				if (normal.Dot(outward) < 0)
+				{
+				    std::swap(b, c);
+				    normal = -normal;
+				}
+				for (const Vector3& p : { a, b, c })
+				{
+					detail.Indices.push_back((uint32_t)detail.Vertices.size());
+					detail.Vertices.emplace_back(p, normal);
+				}
 			}
 		};
-		if (const auto* tire = geometry->GetShapeObj<Cylinder3>())
+		TriangleCallable Triangle{detail};
+		if (const Riemann::Cylinder3* tire = geometry->GetShapeObj<Cylinder3>())
 		{
 			detail.Id = id + ".rim";
 			detail.Color = Vector4(0.55f, 0.59f, 0.62f, 1);
@@ -561,9 +681,17 @@ namespace Riemann
 			for (float side : { -1.0f, 1.0f })
 			{
 				const Vector3 normal(0, side, 0), center = normal * (1.02f * tire->GetHalfHeight());
-				auto RimPoint = [&](float angle, float radius) {
-					return center + Vector3(std::cos(angle), 0, std::sin(angle)) * (radius * tire->Radius);
+				struct RimPointCallable
+				{
+					const Vector3& center;
+					const Riemann::Cylinder3 *& tire;
+
+					Vector3 operator()(float angle, float radius) const
+					{
+						return center + Vector3(std::cos(angle), 0, std::sin(angle)) * (radius * tire->Radius);
+					}
 				};
+				RimPointCallable RimPoint{center, tire};
 				for (int spoke = 0; spoke < spokes; ++spoke)
 				{
 					const float angle = 6.2831853f * spoke / spokes;
@@ -580,23 +708,63 @@ namespace Riemann
 			detail.Id = id + ".glass";
 			detail.Color = Vector4(0.10f, 0.22f, 0.29f, 1);
 			const Vector3i cells = vehicle.GetSettings().Cells;
-			auto Node = [&](int x, int y, int z) {
-				return vehicle.GetCage().GetParticle(x + (cells.x + 1) * (y + (cells.y + 1) * z)).Position;
+			struct NodeCallable
+			{
+				const VehicleDeformation& vehicle;
+				const Vector3i& cells;
+
+				Vector3 operator()(int x, int y, int z) const
+				{
+					return vehicle.GetCage().GetParticle(x + (cells.x + 1) * (y + (cells.y + 1) * z)).Position;
+				}
 			};
+			NodeCallable Node{vehicle, cells};
 			// Inset each pane on its supporting cage quad so pillars and seals
 			// follow the same deformation as the surrounding sheet metal.
-			auto Pane = [&](Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward,
-				float u0, float u1, float v0, float v1)
+			struct PaneCallable
 			{
-				const Vector3 lift = outward * (vehicle.GetSettings().HalfExtent.y * 0.015f);
-				auto Point = [&](float u, float v) {
-					return Vector3::Lerp(Vector3::Lerp(a, b, u), Vector3::Lerp(d, c, u), v) + lift;
-				};
-				const Vector3 p = Point(u0, v0), q = Point(u1, v0), r = Point(u1, v1), s = Point(u0, v1);
-				Triangle(p, q, r, outward); Triangle(p, r, s, outward);
+				const VehicleDeformation& vehicle;
+				TriangleCallable& Triangle;
+
+				void operator()(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward,
+					float u0, float u1, float v0, float v1) const
+				{
+					const Vector3 lift = outward * (vehicle.GetSettings().HalfExtent.y * 0.015f);
+					struct PointCallable
+					{
+						Vector3& a;
+						Vector3& b;
+						Vector3& d;
+						Vector3& c;
+						const Vector3& lift;
+
+						Vector3 operator()(float u, float v) const
+						{
+							return Vector3::Lerp(Vector3::Lerp(a, b, u), Vector3::Lerp(d, c, u), v) + lift;
+						}
+					};
+					PointCallable Point{a, b, d, c, lift};
+					const Vector3 p = Point(u0, v0), q = Point(u1, v0), r = Point(u1, v1), s = Point(u0, v1);
+					Triangle(p, q, r, outward); Triangle(p, r, s, outward);
+				}
 			};
-			auto Station = [&](int z) { return std::abs((2.0f * z + 1.0f) / cells.z - 1.0f); };
-			auto Windscreen = [&](int z) { return Station(z) > 0.38f && Station(z) < 0.70f; };
+			PaneCallable Pane{vehicle, Triangle};
+			struct StationCallable
+			{
+				const Vector3i& cells;
+
+				float operator()(int z) const
+				{ return std::abs((2.0f * z + 1.0f) / cells.z - 1.0f); }
+			};
+			StationCallable Station{cells};
+			struct WindscreenCallable
+			{
+				StationCallable& Station;
+
+				bool operator()(int z) const
+				{ return Station(z) > 0.38f && Station(z) < 0.70f; }
+			};
+			WindscreenCallable Windscreen{Station};
 			for (int z = 0; z < cells.z; ++z)
 			{
 				if (Station(z) < 0.57f)
@@ -628,8 +796,8 @@ namespace Riemann
 
 		if (geometry->GetShapeType() == PrimitiveType::DISTANCE_FIELD)
 		{
-			const auto* field = geometry->GetShapeObj<DistanceFieldShape>();
-			const auto& mesh = field->GetDisplayMesh();
+			const Riemann::DistanceFieldShape* field = geometry->GetShapeObj<DistanceFieldShape>();
+			const Riemann::StaticMesh& mesh = field->GetDisplayMesh();
 			std::vector<Vertex1> vertices;
 			std::vector<uint32_t> indices;
 			for (uint32_t i = 0; i < mesh.NumVertices; ++i)
@@ -644,8 +812,9 @@ namespace Riemann
 			}
 			RenderMeshDesc result = MakeMeshDesc(id, GetGeometryWorldTransform(geometry), vertices, indices, color, RenderPrimitiveTopology::Triangles, true);
 			BuildTriangleWireframeIndices(indices, &result.WireframeIndices); meshes->push_back(std::move(result));
-			if (renderBounds) AppendAabbWireMesh(AxisAlignedBox3(geometry->GetShapeBounds().Min, geometry->GetShapeBounds().Max),
-				GetGeometryWorldTransform(geometry), id + ".bounds", Vector4(1), meshes);
+			if (renderBounds)
+			    AppendAabbWireMesh(AxisAlignedBox3(geometry->GetShapeBounds().Min, geometry->GetShapeBounds().Max),
+					       GetGeometryWorldTransform(geometry), id + ".bounds", Vector4(1), meshes);
 		}
 		else if (geometry->GetShapeType() == PrimitiveType::TRIANGLE_MESH)
 		{

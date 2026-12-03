@@ -5,6 +5,7 @@
 
 namespace Riemann
 {
+	class PhysicsStateRecorder;
 	class Geometry;
 	class RigidBody;
 
@@ -43,6 +44,7 @@ namespace Riemann
 		RopeSystem(const RopeSettings& settings, const Vector3& start, const Vector3& end);
 		~RopeSystem();
 
+		void CaptureState(PhysicsStateRecorder& state);
 		void Simulate(float dt);
 		bool PinParticle(int index, const Vector3& worldPosition);
 		bool UnpinParticle(int index);

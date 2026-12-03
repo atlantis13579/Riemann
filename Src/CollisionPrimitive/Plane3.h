@@ -112,7 +112,7 @@ namespace Riemann
 				return false;
 			}
 			*t = -(Origin.Dot(Normal) + D) / det;
-			return *t >= 0.0;
+			return *t >= 0.0f;
 		}
 
 		bool IntersectPoint(const Vector3& Point) const

@@ -6,12 +6,14 @@
 #include <utility>
 #include <array>
 
+#include "../Solver/SolverBackend.h"
 #include "RigidBody.h"
 #include "ContactGeneration.h"
 
 namespace Riemann
 {
 	class Geometry;
+	namespace DX11Compute { class DX11Device; }
 	class CollisionFilter;
 	struct BroadPhaseProxy
 	{
@@ -106,7 +108,8 @@ namespace Riemann
 			{
 				m_Rows.clear(); m_Source = &Source; m_Revision = Source.GetRevision();
 			}
-			for (size_t I = m_Rows.size(); I < Source.States.size(); ++I) m_Rows.push_back(Find((int)I));
+			for (size_t I = m_Rows.size(); I < Source.States.size(); ++I)
+			    m_Rows.push_back(Find((int)I));
 		}
 		const Row& operator[](int Index) const { return m_Rows[Index]; }
 	private:
@@ -119,6 +122,9 @@ namespace Riemann
 	class BroadPhase
 	{
 	public:
+		virtual void CaptureState(PhysicsStateRecorder&) {}
+		virtual SolverBackend GetBackend() const { return SolverBackend::CPU; }
+		virtual DX11Compute::DX11Device* GetComputeDevice() { return nullptr; }
 		virtual ~BroadPhase() {}
 		void SetCollisionFilter(CollisionFilter* Filter) { m_Filter = Filter; }
 		void SetContactGeneration(const ContactGenerationSettings& Settings, float Dt) { m_ContactSettings = Settings; m_Dt = Dt; }
@@ -131,6 +137,7 @@ namespace Riemann
 		static BroadPhase* Create_AllPairs();		// Slow, debug purpose
 		static BroadPhase* Create_Bruteforce();		// Slow, debug purpose
 		static BroadPhase* Create_SAP();
+		static BroadPhase* Create_Compute(SolverBackend backend = SolverBackend::ComputeShader);
 		static BroadPhase* Create_ABP();
 		static BroadPhase* Create_MBP();
 		static BroadPhase* Create_DynamicAABB();

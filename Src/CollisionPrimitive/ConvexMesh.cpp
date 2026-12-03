@@ -7,6 +7,7 @@
 #include "../Geometry/ConvexHull3.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -194,27 +195,82 @@ Box3 ConvexMesh::ComputeBoundingVolume() const
 	return box;
 }
 
+namespace
+{
+	// Hull normals are unit length. Rescale by a power of two only when an
+	// intermediate sum overflows, so ordinary rays retain the native float path.
+	float RayPlaneDot(const Vector3& Value, const Vector3& Normal, float Offset, int& Exponent)
+	{
+		const float Dot = std::fma(Value.x, Normal.x, std::fma(Value.y, Normal.y, std::fma(Value.z, Normal.z, Offset)));
+		if (std::isfinite(Dot))
+		{
+			Exponent = 0;
+			return Dot;
+		}
+		Exponent = 3;
+		return std::fma(Value.x * 0.125f, Normal.x, std::fma(Value.y * 0.125f, Normal.y,
+			std::fma(Value.z * 0.125f, Normal.z, Offset * 0.125f)));
+	}
+}
+
 bool ConvexMesh::IntersectRay(const Vector3& Origin, const Vector3& Direction, float* t) const
 {
-	// Clip an unbounded forward ray against outward half spaces. The scene-query
-	// caller applies MaxDist; limiting this interval to [0,1] would test a segment
-	// and make distant convex objects disappear from picking and ray queries.
-	if (!t || NumFaces == 0 || (Direction.x == 0 && Direction.y == 0 && Direction.z == 0)) return false;
-	double Enter = 0, Exit = std::numeric_limits<double>::infinity();
+	// Clip an unbounded forward ray against outward half spaces. The caller
+	// applies MaxDist. Rays starting inside the hull hit at zero.
+	if (!t || NumFaces == 0 || (Direction.x == 0 && Direction.y == 0 && Direction.z == 0))
+	{
+		return false;
+	}
+	float Enter = 0.0f;
+	float Exit = std::numeric_limits<float>::infinity();
 	for (uint16_t I = 0; I < NumFaces; ++I)
 	{
-		const auto& P = Faces[I].plane;
-		const double Distance = (double)Origin.x*P.Normal.x + (double)Origin.y*P.Normal.y + (double)Origin.z*P.Normal.z + P.D;
-		const double Slope = (double)Direction.x*P.Normal.x + (double)Direction.y*P.Normal.y + (double)Direction.z*P.Normal.z;
-		if (!std::isfinite(Distance) || !std::isfinite(Slope)) return false;
-		if (Slope == 0) { if (Distance > 0) return false; continue; }
-		const double Boundary = -Distance/Slope;
-		if (Slope < 0) Enter = std::max(Enter,Boundary);
-		else Exit = std::min(Exit,Boundary);
-		if (Enter > Exit) return false;
+		const Plane3& Plane = Faces[I].plane;
+		int DistanceExponent, SlopeExponent;
+		const float Distance = RayPlaneDot(Origin, Plane.Normal, Plane.D, DistanceExponent);
+		const float Slope = RayPlaneDot(Direction, Plane.Normal, 0.0f, SlopeExponent);
+		if (!std::isfinite(Distance) || !std::isfinite(Slope))
+		{
+			return false;
+		}
+		if (Slope == 0.0f)
+		{
+			if (Distance > 0.0f)
+			{
+				return false;
+			}
+			continue;
+		}
+		float Boundary;
+		if (SlopeExponent == DistanceExponent)
+		{
+			Boundary = -Distance / Slope;
+		}
+		else
+		{
+			int E1, E2;
+			const float Numerator = std::frexp(-Distance, &E1);
+			const float Denominator = std::frexp(Slope, &E2);
+			Boundary = std::scalbn(Numerator / Denominator, E1 - E2 + DistanceExponent - SlopeExponent);
+		}
+		if (Slope < 0.0f)
+		{
+			Enter = std::max(Enter, Boundary);
+		}
+		else
+		{
+			Exit = std::min(Exit, Boundary);
+		}
+		if (Enter > Exit)
+		{
+			return false;
+		}
 	}
-	if (Enter > std::numeric_limits<float>::max()) return false;
-	*t = (float)Enter;
+	if (!std::isfinite(Enter))
+	{
+		return false;
+	}
+	*t = Enter;
 	return true;
 }
 

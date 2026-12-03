@@ -1,4 +1,5 @@
 
+#include "../RigidBodyDynamics/WorldState.h"
 #include "GeometryQuery.h"
 
 #include <assert.h>
@@ -84,21 +85,27 @@ namespace Riemann
 		}
 
 		const Transform& transform = proxy && proxy->ShapeToWorld ? *proxy->ShapeToWorld : *geometry->GetTransform();
-		if (!geometry->RayCast(transform, ray.Origin, ray.Dir, option, result))
-		{
+		RayCastResult candidate;
+		const bool found = geometry->RayCast(transform, ray.Origin, ray.Dir, option, &candidate);
+		result->AddTestCount(candidate.hitTestCount);
+		if (!found)
 			return false;
-		}
 
 		result->hit = true;
+		result->hitTime = candidate.hitTime;
 		if (option->Type == RayCastOption::RAYCAST_PENETRATE)
 		{
 			result->hitGeometries.push_back(geometry);
+			result->hits.push_back({geometry, proxy->Handle, candidate.hitFaceIndex, candidate.hitTime,
+				ray.PointAt(candidate.hitTime), candidate.hitNormal});
 		}
-
-		if (result->hitTime < result->hitTimeMin)
+		if (candidate.hitTime < result->hitTimeMin)
 		{
-			result->hitTimeMin = result->hitTime;
+			result->hitTimeMin = candidate.hitTime;
 			result->hitGeom = geometry;
+			result->hitHandle = proxy->Handle;
+			result->hitFaceIndex = candidate.hitFaceIndex;
+			result->hitNormal = candidate.hitNormal;
 		}
 		return true;
 	}
@@ -164,7 +171,8 @@ namespace Riemann
 		float t = 0;
 		Vector3 position = Vector3::Zero();
 		Vector3 normal = Vector3::Zero();
-		if (!queryGeometry->Sweep(queryTransform, queryTransform.WorldToLocalDirection(direction), geometry, geometryTransform, &position, &normal, &t)
+		uint32_t faceIndex;
+		if (!queryGeometry->Sweep(queryTransform, queryTransform.WorldToLocalDirection(direction), geometry, geometryTransform, &position, &normal, &t, &faceIndex)
 			|| t > option->MaxDist)
 		{
 			return false;
@@ -172,19 +180,23 @@ namespace Riemann
 
 		position = queryTransform.LocalToWorld(position);
 		normal = queryTransform.LocalToWorldDirection(normal);
-		if (option->PostFilter && !option->PostFilter(geometry, position, normal, t)) return false;
+		if (option->PostFilter && !option->PostFilter(geometry, position, normal, t))
+		    return false;
 		result->hit = true;
 		result->hitTime = t;
 		if (option->Type == SweepOption::SWEEP_PENETRATE)
 		{
 			result->hitGeometries.push_back(geometry);
+			result->hits.push_back({geometry, proxy->Handle, faceIndex, t, position, normal});
 		}
 		if (t < result->hitTimeMin)
 		{
 			result->hitTimeMin = t;
+			result->hitFaceIndex = faceIndex;
 			result->hitNormal = normal;
 			result->hitPosition = position;
 			result->hitGeom = geometry;
+			result->hitHandle = proxy->Handle;
 		}
 		return true;
 	}
@@ -201,6 +213,49 @@ namespace Riemann
 		m_staticPrimitivesPerNode = 1;
 		m_dynamicGeometry = nullptr;
 		m_NextLocalHandle = 0;
+	}
+
+	void GeometryQuery::CaptureState(PhysicsStateRecorder& state)
+	{
+		std::vector<uint32_t> localBounds, localTransforms;
+		for (const GeometryQueryProxy& proxy : m_Proxies)
+		{
+			if (!proxy.IsActive() || proxy.Handle.Index >= m_LocalStates.size())
+			{
+				continue;
+			}
+			const uint32_t index = proxy.Handle.Index;
+			if (proxy.WorldBounds == &m_LocalStates[index].WorldBounds)
+			{
+				localBounds.push_back(index);
+			}
+			if (proxy.ShapeToWorld == &m_LocalStates[index].ShapeToWorld)
+			{
+				localTransforms.push_back(index);
+			}
+		}
+		state.RequireUnchanged(m_dynamicGeometry);
+		state.Save(m_Objects, m_staticObjects, m_staticProxyIds, m_Proxies, m_LocalStates,
+			m_NextLocalHandle, m_staticPrimitivesPerNode, m_DefaultFilter);
+		if (m_dynamicGeometry)
+		{
+			state.Save(*m_dynamicGeometry);
+		}
+		state.AfterRestore([this, localBounds, localTransforms]()
+		{
+			for (uint32_t index : localBounds)
+			{
+				m_Proxies[index].WorldBounds = &m_LocalStates[index].WorldBounds;
+			}
+			for (uint32_t index : localTransforms)
+			{
+				m_Proxies[index].ShapeToWorld = &m_LocalStates[index].ShapeToWorld;
+			}
+			if (m_staticGeometry)
+			{
+				m_staticGeometry->SetDirty();
+			}
+		});
 	}
 
 	GeometryQuery::~GeometryQuery()
@@ -1034,7 +1089,8 @@ namespace Riemann
 	{
 		CombinedCollisionFilter Combined(m_DefaultFilter, InputOption.Filter);
 		RayCastOption Option = InputOption;
-		if (m_DefaultFilter) Option.Filter = &Combined;
+		if (m_DefaultFilter)
+		    Option.Filter = &Combined;
 		Result->Reset();
 
 		Ray3 ray(Origin, Direction);
@@ -1097,8 +1153,9 @@ namespace Riemann
 
 	bool GeometryQuery::SweepGeometry(const Geometry* Shape, const Vector3& Direction, const SweepOption& Option, SweepResult* Result)
 	{
-		if (!Shape || !Result) return false;
-		return SweepTest_Impl(Shape, Direction, Option, Result);
+	    if (!Shape || !Result)
+		return false;
+	    return SweepTest_Impl(Shape, Direction, Option, Result);
 	}
 
 	void GeometryQuery::CollectAABBs(std::vector<Box3>* aabbs) const
@@ -1144,7 +1201,8 @@ namespace Riemann
 	{
 		CombinedCollisionFilter Combined(m_DefaultFilter, InputOption.Filter);
 		IntersectOption Option = InputOption;
-		if (m_DefaultFilter) Option.Filter = &Combined;
+		if (m_DefaultFilter)
+		    Option.Filter = &Combined;
 		Result->Reset();
 
 		bool hit = false;
@@ -1186,7 +1244,8 @@ namespace Riemann
 	{
 		CombinedCollisionFilter Combined(m_DefaultFilter, InputOption.Filter);
 		SweepOption Option = InputOption;
-		if (m_DefaultFilter) Option.Filter = &Combined;
+		if (m_DefaultFilter)
+		    Option.Filter = &Combined;
 		Result->Reset();
 
 		bool hit = false;
@@ -1241,13 +1300,14 @@ namespace Riemann
 	public:
 		CollisionTableFilter(unsigned int n, unsigned char* pLayerData)
 		{
-			if (n == 0 || (size_t)n > SIZE_MAX / n) throw std::invalid_argument("Invalid collision layer table size");
-			nLayers = n;
-			collisionTable.resize((size_t)n * n, 0);
-			if (pLayerData)
-			{
-				memcpy(collisionTable.data(), pLayerData, collisionTable.size());
-			}
+		    if (n == 0 || (size_t)n > SIZE_MAX / n)
+			throw std::invalid_argument("Invalid collision layer table size");
+		    nLayers = n;
+		    collisionTable.resize((size_t)n * n, 0);
+		    if (pLayerData)
+		    {
+			memcpy(collisionTable.data(), pLayerData, collisionTable.size());
+		    }
 		}
 
 		virtual ~CollisionTableFilter() override {}
@@ -1285,8 +1345,9 @@ namespace Riemann
 	CollisionFilter* CollisionFilter::CreateLayerMask() { return new LayerMaskCollisionFilter(); }
 	CollisionFilter* CollisionFilter::CreateCallback(std::function<bool(const CollisionData&, const CollisionData&)> Callback)
 	{
-		if (!Callback) throw std::invalid_argument("Collision filter callback must not be empty");
-		return new CallbackCollisionFilter(std::move(Callback));
+	    if (!Callback)
+		throw std::invalid_argument("Collision filter callback must not be empty");
+	    return new CallbackCollisionFilter(std::move(Callback));
 	}
 
 	CollisionFilter* CollisionFilter::CreateDefault()
