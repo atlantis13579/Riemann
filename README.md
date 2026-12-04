@@ -68,6 +68,7 @@ This project is named after the 19th-century German mathematician Bernhard Riema
     * Three-dimensional quadratic B-spline MPM with PIC/FLIP, APIC, and MLS-MPM transfers
     * Fixed-corotated snow elasticity, compression hardening, and Drucker-Prager sand plasticity
     * CFL-controlled integration and spatially binned GPU grid gathering without floating-point atomics
+    * Phase-change Material Point Method
  
 * 2D Physics Simulation
     * The 2D Physics Simulation is implemented in a separate project [Riemann2d](https://github.com/atlantis13579/Riemann2d)
@@ -115,6 +116,14 @@ https://github.com/user-attachments/assets/9e89b90d-63aa-42cb-9b36-94b8f594c940
 #### Snow Simulation
 
 https://github.com/user-attachments/assets/54ed8ea1-1052-4af5-8e45-0bdca680a674
+
+#### Snow Simulation
+
+https://github.com/user-attachments/assets/ac15996a-e1d2-4f0b-a67c-fdba0dd5942e
+
+#### Melting Simulation
+
+https://github.com/user-attachments/assets/9808d125-c277-4466-8cc1-99bf0af03a0c
 
 ## 3D Geometry Processing
 
