@@ -123,7 +123,7 @@ https://github.com/user-attachments/assets/ac15996a-e1d2-4f0b-a67c-fdba0dd5942e
 
 #### Melting Simulation
 
-https://github.com/user-attachments/assets/9808d125-c277-4466-8cc1-99bf0af03a0c
+https://github.com/user-attachments/assets/8c5ccaf2-4eaf-4637-b494-351c007a17af
 
 ## 3D Geometry Processing
 
