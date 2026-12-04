@@ -1,4 +1,4 @@
-#include "../Compute/BackendAvailability.h"
+#include "../Core/GPUCompute.h"
 #if defined(RIEMANN_ENABLE_COMPUTE_SHADER)
 
 #include "FluidBackend.h"

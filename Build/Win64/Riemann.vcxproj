@@ -563,12 +563,9 @@
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\Src\Compute\BackendAvailability.cpp" />
     <ClCompile Include="..\..\Src\Continuum\SandBackendDX11.cpp" />
     <ClCompile Include="..\..\Src\Continuum\SnowBackendDX11.cpp" />
-    <ClInclude Include="..\..\Src\Compute\BackendAvailability.h" />
-    <ClInclude Include="..\..\Src\Compute\DX11Compute.h" />
-    <ClInclude Include="..\..\Src\Compute\MetalCompute.h" />
+    <ClInclude Include="..\..\Src\Core\GPUCompute.h" />
     <ClInclude Include="..\..\Src\Continuum\SandDX11Kernels.h" />
     <ClInclude Include="..\..\Src\Continuum\SandMetalKernels.h" />
     <ClInclude Include="..\..\Src\Continuum\SnowDX11Kernels.h" />
@@ -584,5 +581,14 @@
     <None Include="..\..\Src\Fluid\FluidBackendMetal.mm" />
     <None Include="..\..\Src\Solver\LCPSolverMetal.mm" />
     <None Include="..\..\Src\Solver\PBDBackendMetal.mm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\Src\Continuum\PhaseChangeGPUBackend.cpp" />
+    <ClCompile Include="..\..\Src\Continuum\PhaseChangeBackendDX11.cpp" />
+    <ClInclude Include="..\..\Src\Continuum\PhaseChangeGPUBackend.h" />
+    <ClInclude Include="..\..\Src\Continuum\PhaseChangeDX11Kernels.h" />
+    <ClInclude Include="..\..\Src\Continuum\PhaseChangeMetalKernels.h" />
+    <None Include="..\..\Src\Continuum\PhaseChangeBackendCUDA.cu" />
+    <None Include="..\..\Src\Continuum\PhaseChangeBackendMetal.mm" />
   </ItemGroup>
 </Project>

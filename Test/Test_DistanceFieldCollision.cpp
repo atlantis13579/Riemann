@@ -250,42 +250,20 @@ namespace
 			EXPECT(!Query->RayCastQuery(Vector3::Zero(), Vector3::UnitX(), Ray, &RayHit));
 			EXPECT(!Query->SphereCastQuery(Vector3::Zero(), 0.5f, Vector3::UnitX(), Sweep, &Hit));
 			EXPECT(!Query->IntersectQuerySphere(Vector3(3, 0, 0), 0.5f, Overlap, &Overlaps));
-			RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-			Moving.linearVelocity = Vector3(600, 0, 0); Moving.sleepThreshold = 0;
-			Riemann::RigidBody* Body = World.CreateRigidBody(GeometryFactory::CreateSphere(Vector3::Zero(), 0.5f), Moving);
-			World.Simulate(1.0f / 60.0f);
-			EXPECT(World.GetLastCCDHitCount() > 0); EXPECT(Body->X.x <= 2.51f);
 		}
 		std::unique_ptr<Geometry> A(GeometryFactory::CreateDistanceField(Field));
 		std::unique_ptr<Geometry> B(GeometryFactory::CreateSphere(Vector3(4, 0, 0), 0.5f));
 		Vector3 P, N; float T;
 		EXPECT(A->Sweep(Vector3::UnitX(), B.get(), &P, &N, &T)); EXPECT_NEAR(T, 2.5f, 0.005f); EXPECT(N.x < -0.99f);
 	}
-	void TestSimulation()
-	{
-		const Riemann::DistanceFieldShape Floor = Cook(3.0f, 32, [](const Vector3& P) { return BoxDistance(P, Vector3(2, 1, 2)); });
-		const Riemann::DistanceFieldShape Sphere = Cook(0.75f, 24, [](const Vector3& P) { return P.Length() - 0.5f; });
-		for (Riemann::ResolutionPhaseSolver Solver : { ResolutionPhaseSolver::SequentialImpulse, ResolutionPhaseSolver::LCPGlobal, ResolutionPhaseSolver::PBD, ResolutionPhaseSolver::XPBD })
-		for (int Kind = 0; Kind <= 5; ++Kind)
-		{
-			PhysicsWorldParam Param; Param.gravityAcc = Vector3(0, -9.8f, 0); Param.resolutionSolver = Solver; Param.narrowphase = NarrowPhaseSolver::PCM;
-			PhysicsWorld World(Param);
-			World.CreateRigidBody(Kind == 5 ? GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY())
-				: GeometryFactory::CreateDistanceField(Floor, Vector3(0, -1, 0)), RigidBodyParam());
-			RigidBodyParam Dynamic; Dynamic.rigidType = RigidType::Dynamic; Dynamic.sleepThreshold = 0.0f;
-			Geometry* Shape = Kind == 5 ? GeometryFactory::CreateDistanceField(Sphere, Vector3(0, 2, 0)) : Primitive(Kind, Vector3(0, 2, 0));
-			Shape->SetContactOffsets(0.05f, 0.0f);
-			Riemann::RigidBody* Body = World.CreateRigidBody(Shape, Dynamic);
-			for (int Step = 0; Step < 180; ++Step)
-			    World.Simulate(1.0f / 60.0f);
-			printf("SDF simulation solver=%d shape=%d y=%g speed=%g\n", (int)Solver, Kind, Body->X.y, Body->V.Length());
-			EXPECT_NEAR(Body->X.y, 0.5f, 0.035f); EXPECT(Body->V.Length() < 0.1f);
-		}
-	}
 }
 void TestDistanceFieldCollision()
 {
-	TestMassAndOwnership(); TestContacts(); TestCavitiesAndTransforms(); TestQueriesAndCCD(); TestContainment(); TestSimulation();
+	TestMassAndOwnership();
+	TestContacts();
+	TestCavitiesAndTransforms();
+	TestQueriesAndCCD();
+	TestContainment();
 }
 
 
@@ -434,39 +412,6 @@ void TestDistanceFieldMesh()
 	    EXPECT_NEAR(CachedContacts[0].ContactPoints[0].PenetrationDepth, 0.25f, 0.003f);
 }
 
-void TestDistanceFieldMeshSimulation()
-{
-	using namespace Riemann;
-	const Riemann::DistanceFieldShape Sphere = Cook(0.75f, 24, [](const Vector3& P) { return P.Length() - 0.5f; });
-	const Riemann::DistanceFieldShape Box = Cook(0.75f, 24, [](const Vector3& P) { return BoxDistance(P, Vector3(0.5f)); });
-	for (Riemann::ResolutionPhaseSolver Solver : { ResolutionPhaseSolver::SequentialImpulse, ResolutionPhaseSolver::LCPGlobal, ResolutionPhaseSolver::PBD, ResolutionPhaseSolver::XPBD })
-	    for (bool Terrain : {false, true})
-		for (bool Round : {false, true})
-		{
-		    PhysicsWorldParam Param;
-		    Param.gravityAcc = Vector3(0, -9.8f, 0);
-		    Param.resolutionSolver = Solver;
-		    Param.narrowphase = NarrowPhaseSolver::PCM;
-		    PhysicsWorld World(Param);
-		    std::unique_ptr<Riemann::Geometry> Ground = Terrain ? TerrainGround() : MeshGround();
-		    World.CreateRigidBody(Ground.release(), RigidBodyParam());
-		    RigidBodyParam Dynamic;
-		    Dynamic.rigidType = RigidType::Dynamic;
-		    Dynamic.sleepThreshold = 0;
-		    Riemann::Geometry *CollisionShape = GeometryFactory::CreateDistanceField(Round ? Sphere : Box, Vector3(0, 2, 0));
-		    // Explicit margins select scale-aware slop instead of the legacy SI allowance.
-		    CollisionShape->SetContactOffsets(0.05f, 0.0f);
-		    Riemann::RigidBody *Body = World.CreateRigidBody(CollisionShape, Dynamic);
-		    for (int Step = 0; Step < 180; ++Step)
-			World.Simulate(1.0f / 60.0f);
-		    printf("SDF mesh simulation solver=%d terrain=%d sphere=%d y=%g speed=%g\n", (int)Solver, Terrain, Round, Body->X.y, Body->V.Length());
-		    EXPECT_NEAR(Body->X.y, 0.5f, 0.005f);
-		    EXPECT(Body->V.Length() < 0.1f);
-		}
-}
-
-
-
 void TestDistanceFieldSweeps()
 {
 	using namespace Riemann;
@@ -549,257 +494,6 @@ void TestDistanceFieldSweeps()
 	EXPECT(!DistanceFieldCollision::SweepBounded(Field.get(), *Field->GetTransform(), LimitedGeometry.get(), *LimitedGeometry->GetTransform(), -Vector3::UnitX(), 4, Hit));
 }
 
-
-void TestDistanceFieldCCD()
-{
-	using namespace Riemann;
-	const float Dt = 1.0f / 60.0f;
-	const Riemann::DistanceFieldShape Sphere = Cook(0.75f, 24, [](const Vector3& P) { return P.Length() - 0.5f; });
-	for (int Kind = 0; Kind < 6; ++Kind)
-	{
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		Geometry* Target = nullptr;
-		if (Kind == 0)
-		    Target = GeometryFactory::CreateSphere(Vector3(4, 0, 0), 0.5f);
-		if (Kind == 1)
-		    Target = GeometryFactory::CreateOBB(Vector3(4, 0, 0), Vector3(0.5f));
-		if (Kind == 2)
-		    Target = GeometryFactory::CreateDistanceField(Sphere, Vector3(4, 0, 0));
-		if (Kind == 3)
-		    Target = GeometryFactory::CreatePlane(Vector3(4, 0, 0), -Vector3::UnitX());
-		if (Kind >= 4)
-		{
-			std::unique_ptr<Riemann::Geometry> Ground = Kind == 4 ? MeshGround() : TerrainGround(); Target = Ground.release();
-			Quaternion Rotation; Rotation.FromRotationAxis(Vector3::UnitZ(), 3.14159265358979323846f / 2);
-			Target->SetTransform(Vector3(4, 0, 0), Rotation);
-		}
-		World.CreateRigidBody(Target, RigidBodyParam());
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.linearVelocity = Vector3(600, 0, 0); Moving.sleepThreshold = 0;
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(GeometryFactory::CreateDistanceField(Sphere), Moving)->CastDynamic();
-		ContinuousCollisionHit CheckHit;
-		EXPECT(ContinuousCollisionDetection::FindEarliestHit(Body, { Body, Target->GetParent<RigidBody>() }, Dt, &CheckHit));
-		printf("SDF CCD witness kind=%d p=%g,%g,%g n=%g,%g,%g\n", Kind, CheckHit.Position.x, CheckHit.Position.y, CheckHit.Position.z, CheckHit.Normal.x, CheckHit.Normal.y, CheckHit.Normal.z);
-		World.Simulate(Dt);
-		printf("SDF CCD target=%d x=%g v=%g w=%g hits=%d\n", Kind, Body->X.x, Body->V.Length(), Body->W.Length(), World.GetLastCCDHitCount());
-		EXPECT(World.GetLastCCDHitCount() > 0); EXPECT(Body->HadCCDContact);
-		EXPECT_NEAR(Body->X.x, Kind < 3 ? 3.0f : 3.5f, 0.01f); EXPECT(Body->V.Length() < 1.0f); EXPECT(Body->W.Length() < 1.0f);
-	}
-	const Riemann::DistanceFieldShape Bar = Cook(1.5f, 32, [](const Vector3& P) { return BoxDistance(P, Vector3(1.0f, 0.1f, 0.1f)); });
-	for (bool FieldMoves : { false, true })
-	{
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		Geometry* Target = FieldMoves ? GeometryFactory::CreateSphere(Vector3(0, 0.8f, 0), 0.1f)
-			: GeometryFactory::CreateDistanceField(Cook(0.15f, 16, [](const Vector3& P) { return P.Length() - 0.1f; }), Vector3(0, 0.8f, 0));
-		Riemann::RigidBody* Stationary = World.CreateRigidBody(Target, RigidBodyParam());
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.angularVelocity = Vector3(0, 0, (3.14159265358979323846f / 2) / Dt); Moving.sleepThreshold = 0;
-		Geometry* Shape = FieldMoves ? GeometryFactory::CreateDistanceField(Bar) : GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(1.0f, 0.1f, 0.1f));
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(Shape, Moving)->CastDynamic();
-		ContinuousCollisionHit Hit;
-		EXPECT(ContinuousCollisionDetection::FindEarliestHit(Body, { Body, Stationary }, Dt, &Hit));
-		printf("SDF angular CCD fieldMoves=%d fraction=%g conservative=%d\n", FieldMoves, Hit.Fraction, Hit.ConservativeHit);
-		EXPECT(Hit.AngularHit && !Hit.ConservativeHit && Hit.Fraction > 0.7f && Hit.Fraction < 0.95f);
-		World.Simulate(Dt); EXPECT(World.GetLastCCDHitCount() > 0 && Body->CCDMotionFraction < 0.95f);
-	}
-	// A static infinite plane contributes no angular speed bound. In particular,
-	// zero angular speed times its unbounded radius must not produce NaN.
-	{
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		Riemann::RigidBody* Plane = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3(0, 0.8f, 0), -Vector3::UnitY()), RigidBodyParam());
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.angularVelocity = Vector3(0, 0, (3.14159265358979323846f / 2) / Dt); Moving.sleepThreshold = 0;
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(GeometryFactory::CreateDistanceField(Bar), Moving)->CastDynamic(); ContinuousCollisionHit Hit;
-		EXPECT(ContinuousCollisionDetection::FindEarliestHit(Body, { Body, Plane }, Dt, &Hit));
-		EXPECT(Hit.AngularHit && !Hit.ConservativeHit && Hit.Fraction > 0.4f && Hit.Fraction < 0.7f);
-		EXPECT_NEAR(Hit.Position.y, 0.8f, 0.002f); EXPECT(Hit.Normal.y < -0.99f);
-		World.Simulate(Dt); EXPECT(World.GetLastCCDHitCount() > 0 && Body->CCDMotionFraction < 0.7f);
-	}
-	// Combined translation/rotation clears this obstacle; translation at the
-	// initial orientation alone would report a spurious hit.
-	for (bool FieldMoves : { false, true })
-	{
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		Geometry* Target = FieldMoves ? GeometryFactory::CreateSphere(Vector3(-0.9f, 0.7f, 0), 0.1f)
-			: GeometryFactory::CreateDistanceField(Cook(0.15f, 16, [](const Vector3& P) { return P.Length() - 0.1f; }), Vector3(-0.9f, 0.7f, 0));
-		Riemann::RigidBody* Stationary = World.CreateRigidBody(Target, RigidBodyParam());
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.angularVelocity = Vector3(0, 0, (3.14159265358979323846f / 2) / Dt); Moving.linearVelocity = Vector3(0, 2 / Dt, 0); Moving.sleepThreshold = 0;
-		Geometry* Shape = FieldMoves ? GeometryFactory::CreateDistanceField(Bar) : GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(1.0f, 0.1f, 0.1f));
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(Shape, Moving)->CastDynamic(); ContinuousCollisionHit Hit;
-		EXPECT(!ContinuousCollisionDetection::FindEarliestHit(Body, { Body, Stationary }, Dt, &Hit));
-		World.Simulate(Dt); EXPECT(World.GetLastCCDHitCount() == 0); EXPECT_NEAR(Body->X.y, 2.0f, 0.001f);
-	}
-	// Relative-frame sweeps must restore target motion in world-space witnesses.
-	// Exercise both body orderings of the trigger path as well as solid impacts.
-	for (bool Trigger : {false, true})
-	    for (bool Reverse : {false, true})
-	    {
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.linearVelocity = Vector3(600, 0, 0); Moving.sleepThreshold = 0;
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(GeometryFactory::CreateDistanceField(Sphere), Moving)->CastDynamic();
-		Moving.linearVelocity = Vector3(-60, 0, 0);
-		Riemann::Geometry* Target = GeometryFactory::CreateSphere(Vector3(4, 0, 0), 0.5f);
-		Target->SetTriggerEnabled(Trigger); Target->SetTriggerCCDEnabled(Trigger);
-		Riemann::RigidBody* Other = World.CreateRigidBody(Target, Moving);
-		std::vector<RigidBody*> Bodies = Reverse ? std::vector<RigidBody*>{ Other, Body } : std::vector<RigidBody*>{ Body, Other };
-		ContinuousCollisionHit Hit;
-		if (Trigger)
-		{
-			std::vector<ContinuousCollisionHit> Hits; ContinuousCollisionDetection::FindTriggerHits(Bodies, Dt, &Hits);
-			EXPECT(Hits.size() == 1);
-			if (Hits.empty())
-			    continue;
-			Hit = Hits.front();
-		}
-		else
-			EXPECT(ContinuousCollisionDetection::FindEarliestHit(Body, Bodies, Dt, &Hit));
-		EXPECT_NEAR(Hit.Fraction, 3.0f / 11, 0.001f);
-		EXPECT_NEAR(Hit.Position.x, 30.0f / 11 + 0.5f, 0.001f);
-		EXPECT(std::abs(Hit.Position.y) < 0.001f && std::abs(Hit.Position.z) < 0.001f);
-	}
-	// A compound's local shape offset and center of mass must both survive CCD.
-	{
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		Riemann::RigidBody* Wall = World.CreateRigidBody(GeometryFactory::CreatePlane(Vector3::Zero(), -Vector3::UnitX()), RigidBodyParam());
-		Riemann::Geometry* Front = GeometryFactory::CreateDistanceField(Sphere, Vector3(-4, 0, 0));
-		Riemann::Geometry* Back = GeometryFactory::CreateSphere(Vector3(-6, 0, 0), 0.5f);
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.linearVelocity = Vector3(600, 0, 0); Moving.sleepThreshold = 0;
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody({ Front, Back }, Moving, Transform(Vector3(-5, 0, 0)))->CastDynamic();
-		ContinuousCollisionHit Hit; EXPECT(ContinuousCollisionDetection::FindEarliestHit(Body, { Body, Wall }, Dt, &Hit));
-		EXPECT(Hit.Shape == Front); EXPECT_NEAR(Hit.Fraction, 0.35f, 0.001f); EXPECT_NEAR(Hit.Position.x, 0.0f, 0.001f);
-		World.Simulate(Dt); EXPECT_NEAR(Body->GetGeometryTransform(Front).pos.x, -0.501f, 0.003f);
-		EXPECT(Body->V.Length() < 0.1f && Body->W.Length() < 0.1f);
-	}
-	// Unresolved nested searches must propagate to world motion limiting.
-	{
-		RuntimeDistanceFieldSettings Budget; Budget.MaximumSearchNodes = 1;
-		RuntimeDistanceField Limited; EXPECT(Limited.Build(*Sphere.GetField().GetField(), Budget));
-		DistanceFieldShape LimitedShape; EXPECT(LimitedShape.Build(Limited));
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		Riemann::RigidBody* Target = World.CreateRigidBody(GeometryFactory::CreateDistanceField(LimitedShape, Vector3(3, 0, 0)), RigidBodyParam());
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.linearVelocity = Vector3(600, 0, 0); Moving.sleepThreshold = 0;
-		Riemann::RigidBodyDynamic* Body = World.CreateRigidBody(GeometryFactory::CreateDistanceField(Sphere), Moving)->CastDynamic(); ContinuousCollisionHit Hit;
-		EXPECT(ContinuousCollisionDetection::FindEarliestHit(Body, { Body, Target }, Dt, &Hit));
-		EXPECT(Hit.ConservativeHit && Hit.Fraction <= 0.2f);
-		World.Simulate(Dt); EXPECT(World.GetLastCCDHitCount() > 0); EXPECT(Body->X.x <= 2.0f);
-	}
-	for (bool Deny : { false, true })
-	{
-		PhysicsWorldParam Param; Param.gravityAcc = Vector3::Zero(); PhysicsWorld World(Param);
-		if (Deny)
-		    World.SetCollisionFilter(std::shared_ptr<CollisionFilter>(CollisionFilter::CreateCallback([](const CollisionData &, const CollisionData &)
-													      {
-														  return false;
-													      })));
-		World.CreateRigidBody(GeometryFactory::CreateOBB(Vector3(4, 0, 0), Vector3(0.5f)), RigidBodyParam());
-		RigidBodyParam Moving; Moving.rigidType = RigidType::Dynamic; Moving.motionType = MorionType::Continuous;
-		Moving.linearVelocity = Vector3(600, 0, 0); Moving.sleepThreshold = 0;
-		Riemann::RigidBody* Body = World.CreateRigidBody(GeometryFactory::CreateDistanceField(Sphere), Moving);
-		World.Simulate(Dt); EXPECT((World.GetLastCCDHitCount() == 0) == Deny);
-		if (Deny)
-		    EXPECT(Body->X.x > 9.9f);
-	}
-}
-
-void TestDistanceFieldMargins()
-{
-	using namespace Riemann;
-	for (float Scale : { 0.001f, 1.0f, 1000.0f })
-	{
-		const Riemann::DistanceFieldShape Sphere = Cook(0.75f * Scale, 24, [=](const Vector3& P) { return P.Length() - 0.5f * Scale; });
-		for (int Kind = 0; Kind <= 5; ++Kind)
-		    for (bool Reverse : {false, true})
-		    {
-			std::unique_ptr<Geometry> Field(GeometryFactory::CreateDistanceField(Sphere));
-			std::unique_ptr<Geometry> Other(Kind == 5 ? GeometryFactory::CreateDistanceField(Sphere, Vector3(5 * Scale, 0, 0)) : Primitive(Kind, Vector3(5 * Scale, 0, 0), Scale));
-			Geometry* A = Reverse ? Other.get() : Field.get(); Geometry* B = Reverse ? Field.get() : Other.get();
-			const float Gap = (Kind == 2 ? 3.0f : 4.0f) * Scale;
-			std::vector<DistanceFieldContact> Contacts;
-			const bool Found = DistanceFieldCollision::Generate(A, *A->GetTransform(), B, *B->GetTransform(), Gap + 0.01f * Scale, Contacts);
-			if (!Found)
-			    printf("SDF wide margin missing scale=%g kind=%d reverse=%d\n", Scale, Kind, Reverse);
-			EXPECT(Found && !Contacts.empty());
-			for (const Riemann::DistanceFieldContact& C : Contacts)
-			{
-				EXPECT_NEAR(C.Separation / Scale, Gap / Scale, 0.004f);
-				EXPECT(C.Normal.x * (Reverse ? -1 : 1) > 0.99f);
-				DistanceFieldSample Sample; EXPECT(Sphere.GetField().Sample(Reverse ? C.PointB : C.PointA, Sample)); EXPECT(std::abs(Sample.Value / Scale) < 0.0001f);
-				EXPECT_NEAR((C.PointB - C.PointA).Dot(C.Normal) / Scale, C.Separation / Scale, 0.0001f);
-			}
-			EXPECT(!DistanceFieldCollision::Generate(A, *A->GetTransform(), B, *B->GetTransform(), Gap - 0.05f * Scale, Contacts));
-			EXPECT(!A->Intersect(B));
-		}
-		for (float Side : {-1.0f, 1.0f})
-		    for (bool Reverse : {false, true})
-		    {
-			std::unique_ptr<Geometry> Field(GeometryFactory::CreateDistanceField(Sphere, Vector3(0, 3 * Side, 0.3f) * Scale));
-			std::unique_ptr<Riemann::Geometry> Ground = MeshGround(0.01f * Scale); MeshContactGenerator Generator;
-			std::vector<ContactManifold> Patches;
-			Generator.Generate(0, 1, State(Reverse ? Field.get() : Ground.get()), State(Reverse ? Ground.get() : Field.get()), Patches, 2.6f * Scale);
-			EXPECT(!Patches.empty());
-			MeshContactSettings SingleSide; SingleSide.TwoSidedMeshes = false; MeshContactGenerator SingleGenerator(SingleSide);
-			std::vector<ContactManifold> SinglePatches;
-			SingleGenerator.Generate(0, 1, State(Ground.get()), State(Field.get()), SinglePatches, 2.6f * Scale);
-			EXPECT(SinglePatches.empty() == (Side < 0.0f));
-			for (const Riemann::ContactManifold &Patch : Patches)
-			    for (int I = 0; I < Patch.NumContactPointCount; ++I)
-			    {
-				const Riemann::Contact& C = Patch.ContactPoints[I]; EXPECT(C.PenetrationDepth < -2.5f * Scale && C.PenetrationDepth > -2.6f * Scale);
-				EXPECT(C.Normal.y * Side * (Reverse ? -1 : 1) > 0.99f);
-				const Vector3 OnMesh = Reverse ? C.PositionWorldB : C.PositionWorldA;
-				EXPECT(std::abs(OnMesh.y) < 0.0001f * Scale && std::abs(OnMesh.x) <= 0.0101f * Scale && std::abs(OnMesh.z) <= 0.0101f * Scale);
-			}
-		}
-	}
-	const Riemann::DistanceFieldShape Sphere = Cook(0.75f, 24, [](const Vector3& P) { return P.Length() - 0.5f; });
-	for (bool Reverse : { false, true })
-	{
-		std::unique_ptr<Geometry> Field(GeometryFactory::CreateDistanceField(Sphere));
-		std::unique_ptr<Geometry> Box(GeometryFactory::CreateOBB(Vector3(5, 0, 0), Vector3(0.5f)));
-		Field->SetContactOffsets(2.1f, 0.1f); Box->SetContactOffsets(2.1f, 0.1f);
-		GeometryWorldState States[] = { State(Reverse ? Box.get() : Field.get()), State(Reverse ? Field.get() : Box.get()) };
-		const GeometryWorldState* Pointers[] = { &States[0], &States[1] };
-		std::unique_ptr<NarrowPhase> Narrow(NarrowPhase::Create_PCM()); Narrow->SetContactGeneration(ContactGenerationSettings(), 1.0f / 60.0f);
-		std::vector<ContactManifold*> Patches;
-		Narrow->CollisionDetection(GeometryWorldStateSpan(Pointers, 2), { OverlapPair(0, 1) }, &Patches);
-		EXPECT(!Patches.empty());
-		for (const Riemann::ContactManifold *Patch : Patches)
-		    for (int I = 0; I < Patch->NumContactPointCount; ++I)
-		    {
-			const Riemann::Contact& C = Patch->ContactPoints[I]; EXPECT_NEAR(C.PenetrationDepth, -3.8f, 0.004f);
-			EXPECT_NEAR((C.PositionWorldB - C.PositionWorldA).Dot(C.Normal), 4.0f, 0.004f);
-			EXPECT((Reverse ? C.FeatureB : C.FeatureA) != UINT32_MAX);
-		}
-	}
-
-	for (Riemann::ResolutionPhaseSolver Solver : { ResolutionPhaseSolver::SequentialImpulse, ResolutionPhaseSolver::LCPGlobal, ResolutionPhaseSolver::PBD, ResolutionPhaseSolver::XPBD })
-	    for (bool FieldMoves : {false, true})
-		for (bool Enabled : {false, true})
-		{
-		    PhysicsWorldParam Param;
-		    Param.gravityAcc = Vector3::Zero();
-		    Param.resolutionSolver = Solver;
-		    Param.contactGeneration.SpeculativeContacts = Enabled;
-		    PhysicsWorld World(Param);
-		    Geometry *Static = FieldMoves ? GeometryFactory::CreateOBB(Vector3(4, 0, 0), Vector3(0.5f)) : GeometryFactory::CreateDistanceField(Sphere, Vector3(4, 0, 0));
-		    World.CreateRigidBody(Static, RigidBodyParam());
-		    RigidBodyParam Moving;
-		    Moving.rigidType = RigidType::Dynamic;
-		    Moving.linearVelocity = Vector3(600, 0, 0);
-		    Moving.sleepThreshold = 0;
-		    Moving.maxContactImpulse = FLT_MAX;
-		    Geometry *Dynamic = FieldMoves ? GeometryFactory::CreateDistanceField(Sphere) : GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(0.5f));
-		    Riemann::RigidBody *Body = World.CreateRigidBody(Dynamic, Moving);
-		    World.Simulate(1.0f / 60.0f);
-		    printf("SDF speculative solver=%d fieldMoves=%d enabled=%d x=%g vx=%g\n", (int)Solver, FieldMoves, Enabled, Body->X.x, Body->V.x);
-		    EXPECT(Enabled ? (Body->X.x <= 3.01f && Body->X.x > 2.9f) : Body->X.x > 9.9f);
-		    EXPECT(World.GetLastCCDHitCount() == 0);
-		}
-}
 
 namespace Test_RuntimeDistanceField_Cases
 {

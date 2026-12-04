@@ -1,6 +1,6 @@
 #if defined(RIEMANN_ENABLE_METAL)
 #include "SnowGPUBackend.h"
-#include "../Compute/MetalCompute.h"
+#include "../Core/GPUCompute.h"
 
 #include <stdexcept>
 

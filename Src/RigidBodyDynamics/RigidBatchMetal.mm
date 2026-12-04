@@ -1,5 +1,5 @@
 #include "RigidBatchDevice.h"
-#include "../Compute/MetalCompute.h"
+#include "../Core/GPUCompute.h"
 
 namespace Riemann
 {

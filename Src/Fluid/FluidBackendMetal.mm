@@ -1,6 +1,5 @@
-#include "../Compute/BackendAvailability.h"
+#include "../Core/GPUCompute.h"
 #include "FluidBackend.h"
-#include "../Compute/MetalCompute.h"
 #include <mutex>
 #include <stdexcept>
 
@@ -76,11 +75,6 @@ kernel void ApplyVelocityDelta(device uint* b0 [[buffer(0)]], device uint* b1 [[
     } // namespace
 
     bool ApplyFluidVelocityDeltaMetal(const Vector3 *, const Vector3 *, size_t, Vector3 *);
-
-    bool IsMetalComputeAvailable()
-    {
-        return MetalCompute::QueryBackendInfo().Available;
-    }
 
     bool IsFluidMetalBackendAvailable()
     {

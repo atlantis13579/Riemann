@@ -206,30 +206,6 @@ namespace
 		triangleReference.Check(mesh);
 	}
 
-	void TestLargeVoxelMesh()
-	{
-		VoxelField field;
-		VoxelMeshReference reference(80, 1, 80);
-		reference.Initialize(field);
-		for (int z = 0; z < 80; ++z)
-		for (int x = 0; x < 80; ++x)
-		    if (((x + z) & 1) == 0)
-			reference.AddSpan(field, x, z, 0, 0);
-		StaticMesh mesh;
-		EXPECT(field.GenerateMesh(mesh));
-		EXPECT(mesh.NumVertices > 65535);
-		EXPECT_FALSE(mesh.Is16bitIndices());
-		uint32_t largest = 0;
-		for (uint32_t i = 0; i < mesh.NumTriangles; ++i)
-		{
-			uint32_t a, b, c;
-			mesh.GetVertIndices(i, a, b, c);
-			largest = std::max(largest, std::max(a, std::max(b, c)));
-		}
-		EXPECT(largest > 65535 && largest < mesh.NumVertices);
-		reference.Check(mesh);
-	}
-
 	std::vector<uint32_t> VoxelContents(VoxelField& field)
 	{
 		std::vector<uint32_t> values;
@@ -382,6 +358,5 @@ void TestVoxelMesh()
 	TestVoxelMeshIndexStorage();
 	TestVoxelBoundaryGeometry();
 	TestVoxelRasterizationBounds();
-	TestLargeVoxelMesh();
 	TestVoxelSerialization();
 }

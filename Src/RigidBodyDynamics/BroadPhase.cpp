@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <numeric>
 #if defined(_WIN32) && defined(RIEMANN_ENABLE_COMPUTE_SHADER)
-#include "../Compute/DX11Compute.h"
+#include "../Core/GPUCompute.h"
 #endif
 #include <array>
 #include <cmath>

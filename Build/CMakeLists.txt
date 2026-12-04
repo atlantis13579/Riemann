@@ -86,6 +86,7 @@ if(RIEMANN_CUDA_AVAILABLE AND NOT RIEMANN_CUDA_TOOLKIT_ONLY)
         "${CMAKE_SOURCE_DIR}/../Src/Solver/PBDBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SnowBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SandBackendCUDA.cu"
+        "${CMAKE_SOURCE_DIR}/../Src/Continuum/PhaseChangeBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidSweepCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidBatchCUDA.cu"
     )
@@ -93,6 +94,7 @@ if(RIEMANN_CUDA_AVAILABLE AND NOT RIEMANN_CUDA_TOOLKIT_ONLY)
     set_source_files_properties("${CMAKE_SOURCE_DIR}/../Src/Solver/PBDBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SnowBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/Continuum/SandBackendCUDA.cu"
+        "${CMAKE_SOURCE_DIR}/../Src/Continuum/PhaseChangeBackendCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidSweepCUDA.cu"
         "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidBatchCUDA.cu"
         PROPERTIES COMPILE_OPTIONS "--fmad=false")
@@ -127,6 +129,7 @@ if(APPLE AND RIEMANN_ENABLE_METAL)
         "${RIEMANN_ROOT_DIR}/Src/Fluid/AerodynamicsMetal.mm"
         "${RIEMANN_ROOT_DIR}/Src/Continuum/SnowBackendMetal.mm"
         "${RIEMANN_ROOT_DIR}/Src/Continuum/SandBackendMetal.mm"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/PhaseChangeBackendMetal.mm"
         "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidSweepMetal.mm"
         "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidBatchMetal.mm")
     target_sources(Riemann PRIVATE ${RIEMANN_METAL_SOURCES})
@@ -159,7 +162,7 @@ if(RIEMANN_CUDA_AVAILABLE)
         else()
             list(APPEND cuda_host_flags "-Xcompiler=-fPIC")
         endif()
-        foreach(cuda_path Solver/LCPSolverCUDA Fluid/FluidBackendCUDA Fluid/AerodynamicsBackendCUDA Solver/PBDBackendCUDA Continuum/SnowBackendCUDA Continuum/SandBackendCUDA RigidBodyDynamics/RigidSweepCUDA RigidBodyDynamics/RigidBatchCUDA)
+        foreach(cuda_path Solver/LCPSolverCUDA Fluid/FluidBackendCUDA Fluid/AerodynamicsBackendCUDA Solver/PBDBackendCUDA Continuum/SnowBackendCUDA Continuum/SandBackendCUDA Continuum/PhaseChangeBackendCUDA RigidBodyDynamics/RigidSweepCUDA RigidBodyDynamics/RigidBatchCUDA)
             get_filename_component(cuda_name "${cuda_path}" NAME)
             set(cuda_object "${CMAKE_CURRENT_BINARY_DIR}/Cuda/$<CONFIG>/${cuda_name}${CMAKE_CXX_OUTPUT_EXTENSION}")
             add_custom_command(OUTPUT "${cuda_object}"
@@ -280,20 +283,44 @@ target_link_libraries(Test PRIVATE Riemann)
 
 enable_testing()
 set(RIEMANN_TEST_GROUPS
-    AerodynamicsInterface AerodynamicsBarotropic AerodynamicsSurfaceCoupling ConstraintGraph FrictionPatches JointDrives
-    SupportStabilization TemporalSubsteps CCDContinuation JointReactions DistanceFieldMargins DistanceFieldCCD
-    DistanceFieldSweeps DistanceFieldMesh DistanceFieldMeshSimulation DistanceFieldCollision RuntimeDistanceField ContactOffsets
-    CollisionFiltering MeshContacts ContactPersistence RigidPrimitiveContacts FluidOptimization AerodynamicsIncompressible AerodynamicsBackends
-    AerodynamicsMovingObstacles AerodynamicsBoundaryCoupling BackendAvailability PBDBackends VehicleDeformation XPBD PBDScene
-    PBD VoxelMesh TerrainEditing GEMM StressIntegration Stress
-    Deformation RopeRegression Constraints ConstraintRegression Rope Cloth
-    ClothRigidCoupling UnifiedBroadPhase WorldAerodynamics AerodynamicsPressureAccuracy Ragdoll Terrain
-    Matrix GeometryBoolean Destruction CCD IslandSleeping SparseJointSpaceDynamics
-    VehicleDynamics Featherstone ReducedRagdoll ReducedRagdollQueries RagdollMechanism PhysicalAnimation
-    ClothModel SurfaceCollision SurfaceContact ClothCollision ClothContinuous ClothInteraction
-    DeformableAttachment RigidAttachment TetrahedralAsset ProjectiveDynamics DestructionAsset DestructionEvents
-    DestructionCache DestructionPlayback PhysicsField Strands StrandGroom StrandCollision
-    DeformableCollision DeformableRigidContact TetrahedralMaterial
+    Core
+    ConstraintGraph
+    ConstraintRegression
+    FrictionPatches
+    JointDrives
+    Featherstone
+    ReducedRagdollQueries
+    ClothModel
+    SurfaceCollision
+    SurfaceContact
+    TetrahedralMaterial
+    TetrahedralAsset
+    ProjectiveDynamics
+    Stress
+    Strands
+    RigidAttachment
+    SparseJointSpaceDynamics
+    ContactPersistence
+    ContactOffsets
+    MeshContacts
+    CollisionFiltering
+    RuntimeDistanceField
+    DistanceFieldCollision
+    DistanceFieldMesh
+    DistanceFieldSweeps
+    FluidOptimization
+    AerodynamicsIncompressible
+    XPBD
+    VoxelMesh
+    GEMM
+    Maths
+    Collision
+    CollisionPrimitive
+    Geometry
+    Destruction
+    SIMD
+    Matrix
+    Optimization
 )
 foreach(TEST_GROUP IN LISTS RIEMANN_TEST_GROUPS)
     add_test(NAME ${TEST_GROUP} COMMAND Test ${TEST_GROUP})

@@ -1,5 +1,6 @@
 #include "../RigidBodyDynamics/WorldState.h"
 #include "PhaseChangeMPM.h"
+#include "PhaseChangeGPUBackend.h"
 #include "../CollisionPrimitive/StaticMesh.h"
 #include "../Geometry/SignedDistanceField.h"
 #include "../Fluid/MarchingCubes.h"
@@ -10,9 +11,6 @@ namespace Riemann
 {
 	namespace
 	{
-		constexpr float Dx = 0.08f;
-		constexpr float InvDx = 1.0f / Dx;
-		constexpr float Spacing = Dx * 0.625f;
 		template<typename Visit>
 		void Stencil(const MPM::Vector& p, const Vector3& origin, const Vector3i& size, float inverseSpacing, const Visit& visit)
 		{
@@ -36,13 +34,14 @@ namespace Riemann
 		}
 	}
 
-	bool PhaseChangeMPM::Initialize(const StaticMesh& mesh, float dropHeight, float ground)
+	bool PhaseChangeMPM::Initialize(const StaticMesh& mesh, float dropHeight, float ground, float cellSize)
 	{
 		if (!mesh.NumVertices || !mesh.NumTriangles || !std::isfinite(dropHeight) || dropHeight < 0 ||
-			dropHeight > 5 || !std::isfinite(ground))
+			dropHeight > 5 || !std::isfinite(ground) || !std::isfinite(cellSize) || cellSize < 0.02f || cellSize > 0.16f)
 		{
 			return false;
 		}
+		const float Dx = cellSize, InvDx = 1.0f / Dx, Spacing = Dx * 0.625f;
 		const Box3 bounds(mesh.Vertices, mesh.NumVertices);
 		const float diameter = bounds.MaxDim();
 		if (!(diameter > 0) || !std::isfinite(diameter))
@@ -93,6 +92,7 @@ namespace Riemann
 		}
 
 		m_Ground = ground;
+		m_CellSize = cellSize;
 		m_Origin = Vector3(-2.2f, ground - 2 * Dx, -2.2f);
 		const Vector3 high(2.2f, field.GetBounds().Max.y + 4 * Dx, 2.2f);
 		for (int a = 0; a < 3; ++a)
@@ -105,12 +105,14 @@ namespace Riemann
 		m_Phase = Phase::Falling;
 		m_LiquidFraction = 0;
 		m_RestTime = 0;
+		m_BackendError.clear();
 		return true;
 	}
 
 	void PhaseChangeMPM::CaptureState(PhysicsStateRecorder& state)
 	{
-		state.Save(m_Particles, m_Phase, m_LiquidFraction, m_RestTime, m_Origin, m_Size, m_Ground, m_Material);
+		state.Save(m_Particles, m_Phase, m_LiquidFraction, m_RestTime, m_Origin, m_Size, m_Ground, m_Material,
+			m_Backend, m_GPU, m_BackendError, m_CellSize);
 		state.AfterRestore([this]()
 		{
 			// Particle-to-grid transfer starts each substep on an empty lattice.
@@ -125,7 +127,7 @@ namespace Riemann
 		{
 			return;
 		}
-		const int steps = static_cast<int>(std::ceil(dt / 0.0025f));
+		const int steps = static_cast<int>(std::ceil(dt / (0.0025f * std::min(1.0f, m_CellSize / 0.08f))));
 		for (int i = 0; i < steps && !IsSettled(); ++i)
 		{
 			Substep(dt / steps);
@@ -137,6 +139,7 @@ namespace Riemann
 	float PhaseChangeMPM::AdvanceFall(float dt)
 	{
 		constexpr float gravity = 9.81f;
+		const float Spacing = m_CellSize * 0.625f;
 		const float floor = m_Ground + 0.4f * Spacing;
 		float bottom = m_Particles.front().Position.y;
 		for (const Particle& p : m_Particles)
@@ -172,6 +175,7 @@ namespace Riemann
 
 	void PhaseChangeMPM::Substep(float dt)
 	{
+		const float Dx = m_CellSize, InvDx = 1.0f / Dx, Spacing = Dx * 0.625f;
 		if (m_Phase == Phase::Falling)
 		{
 			dt = AdvanceFall(dt);
@@ -179,6 +183,33 @@ namespace Riemann
 			{
 				return;
 			}
+		}
+		if (m_GPU)
+		{
+			PhaseChangeGPUSettings settings;
+			settings.Origin = {m_Origin.x, m_Origin.y, m_Origin.z};
+			settings.Width = m_Size.x;
+			settings.Height = m_Size.y;
+			settings.Depth = m_Size.z;
+			settings.Ground = m_Ground;
+			settings.Dt = dt;
+			settings.CellSize = m_CellSize;
+			settings.Phase = m_Phase;
+			settings.Material = m_Material;
+			if (m_GPU->Step(settings, m_Particles, m_BackendError))
+			{
+				float totalLiquid = 0, maxSpeedSquared = 0;
+				for (const Particle& p : m_Particles)
+				{
+					totalLiquid += m_Material.LiquidFraction(p.Enthalpy);
+					maxSpeedSquared = std::max(maxSpeedSquared, p.Velocity.Dot(p.Velocity));
+				}
+				UpdatePhase(dt, totalLiquid, maxSpeedSquared);
+				return;
+			}
+			// Failed GPU work never commits particles, so retry this substep on the CPU.
+			m_GPU.reset();
+			m_Backend = PhaseChangeBackend::CPU;
 		}
 		using namespace MPM;
 		const Matrix identity = Matrix::Identity();
@@ -233,7 +264,7 @@ namespace Riemann
 				Node& other = m_Grid[next];
 				if (other.Mass > 0)
 				{
-					const float flow = dt * 1.8f * std::min(n.Mass, other.Mass) * (m_Material.Temperature(other.Enthalpy) - t);
+					const float flow = dt * 1.8f * (0.08f * InvDx) * (0.08f * InvDx) * std::min(n.Mass, other.Mass) * (m_Material.Temperature(other.Enthalpy) - t);
 					n.Heat += flow;
 					other.Heat -= flow;
 				}
@@ -319,6 +350,11 @@ namespace Riemann
 			}
 			maxSpeedSquared = std::max(maxSpeedSquared, p.Velocity.Dot(p.Velocity));
 		}
+		UpdatePhase(dt, totalLiquid, maxSpeedSquared);
+	}
+
+	void PhaseChangeMPM::UpdatePhase(float dt, float totalLiquid, float maxSpeedSquared)
+	{
 		m_LiquidFraction = totalLiquid / static_cast<float>(m_Particles.size());
 		if (m_Phase == Phase::Heating && m_LiquidFraction >= 0.70f)
 		{
@@ -336,6 +372,7 @@ namespace Riemann
 
 	bool PhaseChangeMPM::BuildSurface(FluidSurfaceMesh& mesh) const
 	{
+		const float Spacing = m_CellSize * 0.625f;
 		if (m_Particles.empty())
 		{
 			return false;

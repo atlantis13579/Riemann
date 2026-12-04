@@ -1,6 +1,6 @@
 #if defined(RIEMANN_ENABLE_METAL)
 #include "SandGPUBackend.h"
-#include "../Compute/MetalCompute.h"
+#include "../Core/GPUCompute.h"
 
 #include <cmath>
 #include <stdexcept>

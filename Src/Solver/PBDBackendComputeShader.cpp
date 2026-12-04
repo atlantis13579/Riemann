@@ -1,4 +1,4 @@
-#include "../Compute/BackendAvailability.h"
+#include "../Core/GPUCompute.h"
 #include "PBDBackend.h"
 
 #include <algorithm>

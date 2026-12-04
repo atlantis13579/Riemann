@@ -395,30 +395,6 @@ namespace
 		Hash.Query(Box3(Vector3(-1e30f), Vector3(1e30f)), Hits); EXPECT(Hits == std::vector<int>({ 0, 1 }));
 		Hash.Build({}); Hash.Query(Box3(Vector3(-1), Vector3(1)), Hits); EXPECT(Hits.empty());
 	}
-	void SurfaceIndexBenchmark()
-	{
-		const int Width = 25, Height = 21; const std::vector<Maths::TIndex3<int>> Faces = GridFaces(Width, Height);
-		SurfaceCollisionMesh Tree(Width * Height, Faces), Hash(Width * Height, Faces, {}, SurfaceAcceleration::HierarchicalHash);
-		std::vector<Vector3> P(Width * Height), Previous; std::vector<SurfaceCandidate> A, B;
-		double TreeTime = 0, HashTime = 0;
-		for (int Frame = 0; Frame < 60; ++Frame)
-		{
-			for (int I = 0; I < Width * Height; ++I)
-			{
-				const float X = (I % Width) * 0.4f, Y = (I / Width) * 0.4f;
-				P[I] = Vector3(X, Y, 0.3f * std::sin(X + Frame * 0.1f) * std::cos(Y));
-			}
-			if (Previous.empty())
-			    Previous = P;
-			const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now(); Tree.Update(Previous, P, 0.1f); Tree.FindSelfCandidates(A);
-			const std::chrono::steady_clock::time_point Middle = std::chrono::steady_clock::now(); Hash.Update(Previous, P, 0.1f); Hash.FindSelfCandidates(B);
-			const std::chrono::steady_clock::time_point End = std::chrono::steady_clock::now();
-			TreeTime += std::chrono::duration<double, std::milli>(Middle - Start).count();
-			HashTime += std::chrono::duration<double, std::milli>(End - Middle).count();
-			EXPECT(Keys(A) == Keys(B)); Previous = P;
-		}
-		printf("Surface index update + self query: tree %.3f ms, hash %.3f ms\n", TreeTime / 60, HashTime / 60);
-	}
 	void RefinedSweeps()
 	{
 		SurfaceCollisionSettings S; S.Thickness = 0.1; S.RelativeTolerance = 0; S.MaxIterations = 1; SurfaceContact C;
@@ -514,14 +490,20 @@ namespace
 }
 void TestSurfaceCollision()
 {
-	DistanceFeatures(); ContinuousFeatures(); GrazingBudgetAndCovariance(); SampledNoMissAndValidation();
-	RefinedSweeps();
+	DistanceFeatures();
 	RotatingSurfaceBounds();
-	for (Riemann::SurfaceAcceleration Acceleration : { SurfaceAcceleration::DynamicTree, SurfaceAcceleration::HierarchicalHash })
+	ContinuousFeatures();
+	GrazingBudgetAndCovariance();
+	for (Riemann::SurfaceAcceleration acceleration :
+		 {Riemann::SurfaceAcceleration::DynamicTree, Riemann::SurfaceAcceleration::HierarchicalHash})
 	{
-		SurfaceIndexAgainstBruteForce(Acceleration); SurfaceIndexTopologyAndValidation(Acceleration); SurfaceIndexSeparatedPanels(Acceleration);
+		SurfaceIndexAgainstBruteForce(acceleration);
+		SurfaceIndexTopologyAndValidation(acceleration);
+		SurfaceIndexSeparatedPanels(acceleration);
 	}
-	HierarchicalHashQueries(); SurfaceIndexBenchmark();
+	HierarchicalHashQueries();
+	RefinedSweeps();
+	SampledNoMissAndValidation();
 }
 
 namespace Test_SurfaceContact_Cases

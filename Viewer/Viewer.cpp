@@ -1,6 +1,5 @@
 #include "../Src/Modules/Robotics/ArticulatedRobotController.h"
 #include "Viewer.h"
-#include "../Src/Compute/BackendAvailability.h"
 #ifdef RIEMANN_ROBOTICS_TRAINING
 #include "../Src/Modules/Robotics/RoboticsTrainingController.h"
 #endif
@@ -50,6 +49,9 @@
 #include "../Src/Fluid/MarchingCubes.h"
 #include "../Src/Fluid/FluidRigidCoupling.h"
 #include "../Src/Fluid/FluidSimulation.h"
+#include "../Src/Fluid/FluidBackend.h"
+#include "../Src/Solver/LCPSolver.h"
+#include "../Src/Solver/PBDBackend.h"
 #include "../Src/Modules/Tools/PhysxBinaryParser.h"
 #include "../Src/RigidBodyDynamics/KinematicsTree.h"
 #include "../Src/RigidBodyDynamics/PhysicsWorld.h"
@@ -780,8 +782,20 @@ namespace Riemann
 		{
 			key = false;
 		}
-		m_BackendCapabilities = GetBackendCapabilities();
-
+		m_BackendAvailability.Solvers[0][0] = true;
+		for (int Backend = 0; Backend < 5; ++Backend)
+		{
+			const SolverBackend SelectedSolverBackend = static_cast<SolverBackend>(Backend);
+			const FluidBackend SelectedFluidBackend = static_cast<FluidBackend>(Backend);
+			const SnowBackend SelectedSnowBackend = static_cast<SnowBackend>(Backend);
+			m_BackendAvailability.Solvers[1][Backend] = LCPSolver::IsBackendAvailable(SelectedSolverBackend);
+			m_BackendAvailability.Solvers[2][Backend] = IsPBDBackendAvailable(SelectedSolverBackend);
+			m_BackendAvailability.Solvers[3][Backend] = m_BackendAvailability.Solvers[2][Backend];
+			m_BackendAvailability.Incompressible[Backend] = SelectedFluidBackend != FluidBackend::SIMD
+				&& IsFluidBackendAvailable(SelectedFluidBackend);
+			m_BackendAvailability.Snow[Backend] = SnowSimulation::IsBackendAvailable(SelectedSnowBackend);
+			m_BackendAvailability.Sand[Backend] = SandSimulation::IsBackendAvailable(SelectedSnowBackend);
+		}
 		RefreshSceneList();
 		RefreshObjList();
 		RefreshMeshFileList();
@@ -859,7 +873,39 @@ namespace Riemann
 				return false;
 			}
 			std::unique_ptr<PhaseChangeMPM> wax(new PhaseChangeMPM());
-			if (!wax->Initialize(shape, desc.DropHeight, desc.BoundsMin.y))
+			if (!wax->Initialize(shape, desc.DropHeight, desc.BoundsMin.y, desc.PhaseChangeCellSize))
+			{
+				return false;
+			}
+			PhaseChangeBackend backend = PhaseChangeBackend::CPU;
+			if (desc.Backend == "cuda")
+			{
+				backend = PhaseChangeBackend::CUDA;
+			}
+			else if (desc.Backend == "metal")
+			{
+				backend = PhaseChangeBackend::Metal;
+			}
+			else if (desc.Backend == "compute" || desc.Backend == "computeshader" || desc.Backend == "compute_shader")
+			{
+				backend = PhaseChangeBackend::ComputeShader;
+			}
+			else if (desc.Backend == "auto")
+			{
+				for (PhaseChangeBackend candidate : {PhaseChangeBackend::CUDA, PhaseChangeBackend::Metal, PhaseChangeBackend::ComputeShader})
+				{
+					if (PhaseChangeMPM::IsBackendAvailable(candidate))
+					{
+						backend = candidate;
+						break;
+					}
+				}
+			}
+			else if (desc.Backend != "cpu")
+			{
+				return false;
+			}
+			if (!wax->SetBackend(backend) && !desc.AllowBackendFallback)
 			{
 				return false;
 			}
@@ -4312,13 +4358,18 @@ namespace Riemann
 		std::vector<std::string> terrainObjectIds = m_World
 			? m_World->GetTerrainObjectIds() : std::vector<std::string>();
 		std::lock_guard<std::mutex> lock(m_ImguiMutex);
-		const Riemann::BackendCapabilities& Capabilities = m_BackendCapabilities;
 		for (int Solver = 0; Solver < 4; ++Solver)
+		{
 			for (int Backend = 0; Backend < 5; ++Backend)
-				m_ImguiSolverPanel.Available[Solver][Backend] = Capabilities.Solvers[Solver][Backend];
+			{
+				m_ImguiSolverPanel.Available[Solver][Backend] = m_BackendAvailability.Solvers[Solver][Backend];
+			}
+		}
 		const FluidBackend AirBackends[] = { FluidBackend::CPU, FluidBackend::CUDA, FluidBackend::ComputeShader, FluidBackend::Metal };
 		for (int I = 0; I < 4; ++I)
-			m_ImguiAerodynamicsPanel.Available[I] = Capabilities.Incompressible[static_cast<int>(AirBackends[I])];
+		{
+			m_ImguiAerodynamicsPanel.Available[I] = m_BackendAvailability.Incompressible[static_cast<int>(AirBackends[I])];
+		}
 		m_ImguiRobotPanel.Active = m_World && m_World->GetRobotDemoController();
 		m_ImguiRobotPanel.SceneGeneration = m_SceneGeneration;
 		if (m_ImguiRobotPanel.Active)

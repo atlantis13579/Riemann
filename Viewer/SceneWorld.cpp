@@ -2343,6 +2343,15 @@ namespace Riemann
 			const JsonValue* field = root.Find("fieldSimulation");
 			const std::string meshFile = ReadString(field->Find("mesh"), std::string());
 			m_FieldSimulation.DropHeight = ReadFloat(field->Find("dropHeight"), 1.1f);
+			if (!ReadFiniteNumber(*field, "cellSize", m_FieldSimulation.PhaseChangeCellSize) ||
+				m_FieldSimulation.PhaseChangeCellSize < 0.02f || m_FieldSimulation.PhaseChangeCellSize > 0.16f)
+			{
+				if (errorMessage)
+				{
+					*errorMessage = sourceName + ": phaseChange cellSize must be in [0.02, 0.16]";
+				}
+				return false;
+			}
 			if (meshFile.empty() || !(m_FieldSimulation.DropHeight >= 0 && m_FieldSimulation.DropHeight <= 5))
 			{
 				if (errorMessage)

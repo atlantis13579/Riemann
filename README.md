@@ -121,7 +121,7 @@ https://github.com/user-attachments/assets/54ed8ea1-1052-4af5-8e45-0bdca680a674
 
 https://github.com/user-attachments/assets/ac15996a-e1d2-4f0b-a67c-fdba0dd5942e
 
-#### Melting Simulation
+#### Phase Change Simulation
 
 https://github.com/user-attachments/assets/8c5ccaf2-4eaf-4637-b494-351c007a17af
 

@@ -13,7 +13,6 @@
 #include "../Src/CollisionPrimitive/Ray3.h"
 #include "SceneWorld.h"
 #include "SolverPanel.h"
-#include "../Src/Compute/BackendAvailability.h"
 #include "../Src/Continuum/SnowSimulation.h"
 #include "../Src/Continuum/SandSimulation.h"
 
@@ -65,6 +64,14 @@ namespace Riemann
 		void AddToRender();
 
 private:
+		struct BackendAvailability
+		{
+			bool Solvers[4][5]{};
+			bool Incompressible[5]{};
+			bool Snow[5]{};
+			bool Sand[5]{};
+		};
+
 		struct RenderBinding
 		{
 			Geometry* GeometryPtr = nullptr;
@@ -149,7 +156,7 @@ private:
 		static void DrawImguiCallback(int width, int height, void* userData);
 
 	private:
-		BackendCapabilities m_BackendCapabilities;
+		BackendAvailability m_BackendAvailability;
 		std::unique_ptr<SceneWorld> m_World;
 		std::unique_ptr<FluidSimulation> m_FluidSimulation;
 		std::unique_ptr<PhaseChangeMPM> m_Wax;

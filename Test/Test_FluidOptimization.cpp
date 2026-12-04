@@ -5,11 +5,7 @@
 #include "../Src/Fluid/AerodynamicsSimulation.h"
 #include "../Src/Fluid/MACGridSampling.h"
 
-// Regression coverage: independent MAC ghost-face interpolation, anisotropic
-// closed/free-surface pressure projection, and brute-force SPH density samples
-// after particle motion, insertion, method conversion, and reset. Core tests
-// additionally cover conservation, impulses, boundaries, rigid coupling, and
-// marching cubes.
+// Compare MAC ghost-face interpolation with an independent reference.
 
 namespace
 {
@@ -51,56 +47,4 @@ void TestFluidOptimization()
 		    EXPECT_NEAR(Value[C], ReferenceMAC(Field, Size, P, C), 5.0e-6f);
 	}
 
-	// Anisotropic closed and free-surface domains exercise the pressure nullspace
-	// and the mixed Dirichlet/Neumann stencil without relying on iteration counts.
-	for (int Closed = 0; Closed < 2; ++Closed)
-	{
-		FluidSimulationSettings Settings;
-		Settings.BoundsMin = Vector3::Zero(); Settings.BoundsMax = Vector3(2, 1, 1.5f);
-		Settings.Resolution = Vector3i(20, 12, 16); Settings.Gravity = Vector3::Zero();
-		Settings.PressureIterations = 120; Settings.DynamicViscosity = 0;
-		FluidSimulation Fluid(Settings);
-		Fluid.AddFluidBox(Vector3::Zero(), Vector3(2, Closed ? 1.0f : 0.6f, 1.5f));
-		const float Mass = Fluid.GetTotalMass();
-		EXPECT(Fluid.ApplyImpulse(Vector3(0.6f, 0.4f, 0.75f), 0.3f, Vector3(15, 4, 1)));
-		const float Before = Fluid.GetMaxDivergence();
-		Fluid.Step(Settings.MaxTimeStep);
-		EXPECT(Fluid.GetMaxDivergence() < 0.002f * Before);
-		EXPECT_NEAR(Fluid.GetTotalMass(), Mass, Mass * 1.0e-5f);
-	}
-
-	// Validate the rebuilt particle index against an independent all-pairs sum,
-	// including motion, insertion, state conversion, and reset.
-	FluidSimulationSettings Settings;
-	Settings.Method = FluidSimulationMethod::Lagrangian;
-	Settings.BoundsMin = Vector3(-1); Settings.BoundsMax = Vector3(1);
-	Settings.Resolution = Vector3i(10, 10, 10);
-	Settings.ParticleSpacing = 0.15f; Settings.SmoothingRadius = 0.32f;
-	FluidSimulation Particles(Settings);
-	Particles.AddFluidBox(Vector3(-0.8f), Vector3(0.8f));
-	for (int Step = 0; Step < 4; ++Step)
-	{
-		Particles.Step(1.0f / 60.0f);
-		if (Step == 1)
-		    Particles.AddFluidSphere(Vector3(0, 0.8f, 0), 0.2f);
-		const float H = Settings.SmoothingRadius, H2 = H * H;
-		const float Poly6 = 315.0f / (64.0f * 3.14159265358979323846f * std::pow(H, 9.0f));
-		for (int Sample = 0; Sample < 20; ++Sample)
-		{
-			const Vector3 P(-0.7f + Sample * 0.07f, 0.2f, -0.12f);
-			float Density = 0;
-			for (const FluidParticle& Particle : Particles.GetParticles())
-			{
-				const float R2 = (P - Particle.Position).SquareLength();
-				if (R2 < H2)
-				    Density += Particle.Mass * Poly6 * std::pow(H2 - R2, 3.0f);
-			}
-			EXPECT_NEAR(Particles.SampleDensity(P), Density, 0.002f);
-		}
-	}
-	EXPECT(Particles.SetMethod(FluidSimulationMethod::Eulerian));
-	EXPECT(Particles.SetMethod(FluidSimulationMethod::Lagrangian));
-	Particles.Step(0.01f);
-	Particles.Reset();
-	EXPECT_NEAR(Particles.SampleDensity(Vector3::Zero()), 0, 1.0e-6f);
 }

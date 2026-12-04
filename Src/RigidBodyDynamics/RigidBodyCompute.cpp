@@ -5,7 +5,7 @@
 #include <stdexcept>
 
 #if defined(_WIN32) && defined(RIEMANN_ENABLE_COMPUTE_SHADER)
-#include "../Compute/DX11Compute.h"
+#include "../Core/GPUCompute.h"
 #include "RigidContactShader.h"
 #endif
 

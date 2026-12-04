@@ -1,6 +1,5 @@
-#include "../Compute/BackendAvailability.h"
+#include "../Core/GPUCompute.h"
 #include "PBDBackend.h"
-#include "../Compute/MetalCompute.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

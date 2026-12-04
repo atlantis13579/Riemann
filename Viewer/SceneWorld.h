@@ -106,6 +106,7 @@ namespace Riemann
 		bool RigidCoupling = false;
 		std::string MaterialMesh;
 		float DropHeight = 1.1f;
+		float PhaseChangeCellSize = 0.08f;
 		Vector3 BoundsMin = Vector3(-5.0f, 0.0f, -3.0f);
 		Vector3 BoundsMax = Vector3(5.0f, 6.0f, 3.0f);
 		Vector3i Resolution = Vector3i(32, 24, 20);

@@ -1,5 +1,4 @@
 #include "Viewer.h"
-#include "../Src/Compute/BackendAvailability.h"
 #include "RenderThread.h"
 #include "SnowSurfaceBuilder.h"
 #include "../Renderer/imgui.h"
@@ -22,8 +21,12 @@ namespace Riemann
 			m_SandSimulation.reset();m_SnowSimulation.reset(new SnowSimulation());
 			m_SnowSimulation->GetSettings().Material.Viscosity=2;m_SnowSimulation->Reset(m_SnowQuality);
 			for(Riemann::SnowBackend Backend:{SnowBackend::CUDA,SnowBackend::Metal,SnowBackend::ComputeShader,SnowBackend::SIMD,SnowBackend::CPU})
-			    if (m_BackendCapabilities.Snow[static_cast<int>(Backend)] && m_SnowSimulation->SetBackend(Backend))
-				break;
+			{
+				if (m_BackendAvailability.Snow[static_cast<int>(Backend)] && m_SnowSimulation->SetBackend(Backend))
+				{
+					break;
+				}
+			}
 		}
 		return true;
 	}
@@ -222,7 +225,9 @@ namespace Riemann
 			if (!m_SandSimulation->GetBackendError().empty())
 			    P.Status = m_SandSimulation->GetBackendError();
 			for (int I = 0; I < 5; ++I)
-			    P.Available[I] = m_BackendCapabilities.Sand[I];
+			{
+				P.Available[I] = m_BackendAvailability.Sand[I];
+			}
 			return;
 		}
 		if (!m_SnowSimulation)
@@ -235,6 +240,8 @@ namespace Riemann
 		if (!m_SnowSimulation->GetBackendError().empty())
 		    P.Status = m_SnowSimulation->GetBackendError();
 		for (int I = 0; I < 5; ++I)
-		    P.Available[I] = m_BackendCapabilities.Snow[I];
+		{
+			P.Available[I] = m_BackendAvailability.Snow[I];
+		}
 	}
 }

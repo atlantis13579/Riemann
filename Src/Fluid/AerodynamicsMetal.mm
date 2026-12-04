@@ -1,7 +1,7 @@
 #include "../RigidBodyDynamics/WorldState.h"
 #include "AerodynamicsGPUBackend.h"
 #include "AerodynamicsTypes.h"
-#include "../Compute/MetalCompute.h"
+#include "../Core/GPUCompute.h"
 #include "../Maths/Vector4.h"
 #include <algorithm>
 #include <cmath>

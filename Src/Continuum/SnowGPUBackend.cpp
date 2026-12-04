@@ -1,6 +1,6 @@
 #include "SnowGPUBackend.h"
 #include "SandGPUBackend.h"
-#include "../Compute/BackendAvailability.h"
+#include "../Core/GPUCompute.h"
 #include "../Fluid/FluidBackend.h"
 
 namespace Riemann

@@ -41,6 +41,8 @@
     <ClInclude Include="..\..\Test\Test.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\Test\Test_BackendAvailability.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\Test\Test_PhaseChange.cpp" />
   </ItemGroup>
 </Project>

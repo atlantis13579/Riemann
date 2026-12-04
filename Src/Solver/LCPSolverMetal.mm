@@ -1,5 +1,4 @@
-#include "../Compute/BackendAvailability.h"
-#include "../Compute/MetalCompute.h"
+#include "../Core/GPUCompute.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>

@@ -1,5 +1,5 @@
 #include "RigidSweepDevice.h"
-#include "../Compute/RigidCUDAWorkspace.cuh"
+#include "../Core/GPUCompute.h"
 
 namespace Riemann
 {

@@ -1,6 +1,6 @@
 #include "RigidBatchDevice.h"
 #include "RigidConstraintBatch.h"
-#include "../Compute/RigidCUDAWorkspace.cuh"
+#include "../Core/GPUCompute.h"
 #include "../Continuum/MPMMath.h"
 
 namespace Riemann

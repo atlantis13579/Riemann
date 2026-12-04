@@ -3,6 +3,7 @@
   "physics": { "gravity": [0, -9.81, 0] },
   "fieldSimulation": {
     "type": "phaseChange",
+    "backend": "auto",
     "mesh": "../TestData/bunny.obj",
     "dropHeight": 1.1
   },

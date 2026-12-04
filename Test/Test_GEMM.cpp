@@ -1,8 +1,6 @@
 #include "Test.h"
-#include <functional>
 
 #include <algorithm>
-#include <chrono>
 #include <limits>
 #include <vector>
 
@@ -325,48 +323,10 @@ namespace
 		TestGemmCachePolicy<T>();
 	}
 
-	volatile double GemmBenchmarkChecksum = 0.0;
-
-	template<typename T>
-	void BenchmarkGemm(const char* typeName, int rows, int depth, int columns)
-	{
-		std::vector<T> left((size_t)rows * depth), right((size_t)depth * columns);
-		std::vector<T> expected((size_t)rows * columns), result(expected.size());
-		FillGemmInput(left, 3);
-		FillGemmInput(right, 7);
-		std::function<void()> reference = [&]() { gemm_block_ref(left.data(), right.data(), rows, depth, columns,
-			0, rows - 1, 0, depth - 1, 0, columns - 1, expected.data()); };
-		std::function<void()> packed = [&]() { gemm(left.data(), right.data(), rows, depth, columns, result.data()); };
-		reference();
-		packed();
-		EXPECT(GemmResultsAgree(result.data(), expected.data(), result.size(), depth));
-		double referenceTime[5];
-		double packedTime[5];
-		for (int sample = 0; sample < 5; ++sample)
-		{
-			std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
-			reference();
-			referenceTime[sample] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-			GemmBenchmarkChecksum += (double)expected[(size_t)sample % expected.size()];
-			begin = std::chrono::steady_clock::now();
-			packed();
-			packedTime[sample] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-			GemmBenchmarkChecksum += (double)result[(size_t)sample % result.size()];
-		}
-		std::sort(referenceTime, referenceTime + 5);
-		std::sort(packedTime, packedTime + 5);
-		printf("GEMM %s %dx%dx%d: reference %.3f ms, packed %.3f ms, speedup %.2fx (median, packing included)\n",
-			typeName, rows, depth, columns, referenceTime[2], packedTime[2], referenceTime[2] / packedTime[2]);
-	}
 }
 
 void TestPackedGEMM()
 {
-	printf("Running TestPackedGEMM\n");
 	TestGemmCorrectness<float>();
 	TestGemmCorrectness<double>();
-	BenchmarkGemm<float>("float", 128, 128, 128);
-	BenchmarkGemm<float>("float", 256, 256, 256);
-	BenchmarkGemm<float>("float", 67, 257, 131);
-	BenchmarkGemm<double>("double", 128, 128, 128);
 }

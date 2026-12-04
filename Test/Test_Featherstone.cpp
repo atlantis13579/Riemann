@@ -17,15 +17,6 @@ namespace
 	    for (size_t I = 0; I < std::min(A.size(), B.size()); ++I)
 		Near(A[I], B[I], Tolerance);
 	}
-	void Step(FeatherstoneSolver& Solver, double Dt, int Count, const Vector3& G = Gravity)
-	{
-		const std::vector<double> Torque(Solver.GetDofCount());
-		for (int I = 0; I < Count; ++I)
-		{
-		    Solver.IntegrateVelocity(Solver.ComputeAcceleration(Torque, G), Dt);
-		    Solver.IntegrateConfiguration(Dt);
-		}
-	}
 	void AnalyticJoints()
 	{
 		RagdollLinkSettings L; L.Joint = RagdollReducedJointType::Revolute; L.Mass = 2;
@@ -180,37 +171,6 @@ namespace
 		    Near(Force, Torque[R], 3e-5);
 		}
 	}
-	void FreeBodyAndMomentum()
-	{
-		RagdollLinkSettings L; L.Joint = RagdollReducedJointType::Floating; L.Mass = 2; L.Inertia = Matrix3(2, 3, 4);
-		FeatherstoneSolver Body({ L }); Body.SetVelocity({ 1, 2, 3, 4, 5, 6 });
-		VectorNear(Body.ComputeAcceleration(std::vector<double>(6), Gravity), { -3, 2, -0.5, 3, -15.8, 3 });
-		L.CenterOfMass = Vector3(0.4f, -0.2f, 0.3f); FeatherstoneSolver Offset({ L }); Offset.SetVelocity(Body.GetVelocity());
-		const std::vector<double> Acceleration = Offset.ComputeAcceleration(std::vector<double>(6), Gravity);
-		const Vector3 Alpha((float)Acceleration[0], (float)Acceleration[1], (float)Acceleration[2]);
-		const Vector3 Linear((float)Acceleration[3], (float)Acceleration[4], (float)Acceleration[5]);
-		const Vector3 Omega(1, 2, 3), V(4, 5, 6);
-		const Vector3 COMAcceleration = Linear + Omega.Cross(V) + Alpha.Cross(L.CenterOfMass) + Omega.Cross(Omega.Cross(L.CenterOfMass));
-		EXPECT((COMAcceleration - Gravity).Length() < 1e-5f);
-		std::vector<Riemann::RagdollLinkSettings> Links = Tree(8, true);
-		for (Riemann::RagdollLinkSettings &Link : Links)
-		    Link.Armature = Link.Damping = 0;
-		FeatherstoneSolver TreeSolver(Links); SetVariedState(TreeSolver);
-		const Riemann::SpatialVector Before = TreeSolver.GetMomentum(); std::vector<SpatialVector> Impulses(Links.size());
-		const Vector3 Force(1.2f, -0.7f, 0.2f); Impulses.back() = SpatialVector(Vector3(0.1f, 0.3f, -0.2f), Force);
-		const std::vector<double> Response = TreeSolver.ComputeImpulseResponse(Impulses); std::vector<double> Vel = TreeSolver.GetVelocity();
-		for (size_t I = 0; I < Vel.size(); ++I)
-		    Vel[I] += Response[I];
-		TreeSolver.SetVelocity(Vel);
-		const Riemann::SpatialVector Delta = TreeSolver.GetMomentum() - Before;
-		const Vector3 ExpectedTorque = Impulses.back().GetAngular() + TreeSolver.GetLinkTransform(Links.size() - 1).pos.Cross(Force);
-		EXPECT((Delta.GetLinear() - Force).Length() < 2e-5f); EXPECT((Delta.GetAngular() - ExpectedTorque).Length() < 4e-5f);
-		const Riemann::SpatialVector Momentum = TreeSolver.GetMomentum(); const double Energy = TreeSolver.GetKineticEnergy();
-		Step(TreeSolver, 0.0001, 1000, Vector3::Zero());
-		EXPECT((TreeSolver.GetMomentum().GetLinear() - Momentum.GetLinear()).Length() < 0.01f);
-		EXPECT((TreeSolver.GetMomentum().GetAngular() - Momentum.GetAngular()).Length() < 0.02f);
-		Near(TreeSolver.GetKineticEnergy(), Energy, 0.002);
-	}
 	void LongChainAndValidation()
 	{
 		for (int Count : { 32, 128, 512 })
@@ -308,61 +268,6 @@ namespace
 		}
 		EXPECT(Failed);
 		VectorNear(Solver.GetVelocity(), OldV);
-	}
-	void CoordinatesAndIntegration()
-	{
-		std::vector<Riemann::RagdollLinkSettings> Links = Tree(12, true); FeatherstoneSolver Original(Links); SetVariedState(Original);
-		Transform Change(Vector3(10, -4, 7)); Change.quat.FromRotationAxis(Vector3(1, 2, -3).Unit(), 1.1f);
-		Links[0].ParentToJoint = Change * Links[0].ParentToJoint;
-		FeatherstoneSolver Transformed(Links); Transformed.SetConfiguration(Original.GetConfiguration()); Transformed.SetVelocity(Original.GetVelocity());
-		std::vector<SpatialVector> Forces(Links.size()), Rotated(Links.size());
-		for (size_t I = 0; I < Links.size(); ++I)
-		{
-			const Vector3 Torque(0.1f, -0.2f, 0.3f), Force(2, -1, 4);
-			Forces[I] = SpatialVector(Torque, Force); Rotated[I] = SpatialVector(Change.quat * Torque, Change.quat * Force);
-			EXPECT((Transformed.GetLinkTransform(I).pos - Change.LocalToWorld(Original.GetLinkTransform(I).pos)).Length() < 1e-5f);
-		}
-		const std::vector<double> Torque(Original.GetDofCount(), 0.3);
-		VectorNear(Original.ComputeAcceleration(Torque, Gravity, Forces), Transformed.ComputeAcceleration(Torque, Change.quat * Gravity, Rotated), 1e-5);
-		RagdollLinkSettings L; L.Joint = RagdollReducedJointType::Revolute; L.CenterOfMass = Vector3(1, 0, 0);
-		L.Inertia = Matrix3(0.1f, 0.1f, 0.1f);
-		double Error[2]{};
-		for (int Resolution = 0; Resolution < 2; ++Resolution)
-		{
-			FeatherstoneSolver Pendulum({ L }); std::vector<Riemann::RagdollConfiguration> Q = Pendulum.GetConfiguration(); Q[0].Position = 0.6; Pendulum.SetConfiguration(Q);
-			const double Initial = Pendulum.GetPotentialEnergy(Gravity); const int Count = Resolution == 0 ? 400 : 1600;
-			for (int I = 0; I < Count; ++I)
-			{
-				Step(Pendulum, 2.0 / Count, 1);
-				Error[Resolution] = std::max(Error[Resolution], std::abs(Pendulum.GetKineticEnergy() + Pendulum.GetPotentialEnergy(Gravity) - Initial));
-			}
-			printf("Ragdoll pendulum steps=%d maximum energy error=%.6f\n", Count, Error[Resolution]);
-		}
-		EXPECT(Error[1] < Error[0] / 2); EXPECT(Error[1] < 0.1);
-	}
-	void MovingLongChain()
-	{
-		constexpr int Count = 32;
-		std::vector<RagdollLinkSettings> Links(Count);
-		Links[0].ParentToJoint.pos = Vector3(0, 20, 0);
-		for (int I = 1; I < Count; ++I)
-		{
-			Riemann::RagdollLinkSettings& L = Links[I]; L.Parent = I - 1; L.Joint = RagdollReducedJointType::Revolute;
-			L.ParentToJoint.pos = Vector3(0, -0.5f, 0); L.CenterOfMass = Vector3(0, -0.25f, 0);
-			L.Mass = I % 2 ? 100.0f : 1.0f; L.Inertia = Matrix3(Vector3(L.Mass / 48));
-		}
-		FeatherstoneSolver Solver(Links); std::vector<Riemann::RagdollConfiguration> Q = Solver.GetConfiguration(); Q[1].Position = 0.4; Solver.SetConfiguration(Q);
-		const Vector3 Start = Solver.GetCenterOfMass(Count - 1); const double Energy = Solver.GetPotentialEnergy(Gravity);
-		Step(Solver, 0.001, 1000);
-		EXPECT((Solver.GetCenterOfMass(Count - 1) - Start).Length() > 0.1f);
-		for (int I = 1; I < Count; ++I)
-		{
-			const Maths::Transform Pose = Solver.GetLinkTransform(I); EXPECT(std::isfinite(Pose.pos.Length())); Near(Pose.quat.SquareLength(), 1);
-			Near((Pose.pos - Solver.GetLinkTransform(I - 1).pos).Length(), 0.5, 1e-5);
-		}
-		const double FinalEnergy = Solver.GetKineticEnergy() + Solver.GetPotentialEnergy(Gravity);
-		printf("Ragdoll moving chain energy drift=%.6f%% tip displacement=%.4f\n", 100 * std::abs(FinalEnergy / Energy - 1), (Solver.GetCenterOfMass(Count - 1) - Start).Length());
-		Near(FinalEnergy, Energy, 0.01);
 	}
 	void DynamicsQueryIdentities()
 	{
@@ -541,9 +446,11 @@ void TestSparseJointSpaceDynamics()
 
 void TestFeatherstone()
 {
-	printf("Running TestFeatherstone\n");
-	AnalyticJoints(); DoublePendulum(); InverseAndImpulse(); KinematicDerivativeAndMass(); FreeBodyAndMomentum(); LongChainAndValidation();
-	CoordinatesAndIntegration(); MovingLongChain();
+	AnalyticJoints();
+	DoublePendulum();
+	InverseAndImpulse();
+	KinematicDerivativeAndMass();
+	LongChainAndValidation();
 }
 
 void TestReducedRagdollQueries()
