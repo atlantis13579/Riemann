@@ -84,13 +84,8 @@ public:
 			}
 		}
 
-		const float h = enter > 0 ? enter : exit;
-		if (h >= 0)
-		{
-			*t = h;
-			return true;
-		}
-		return false;
+		*t = enter;
+		return true;
 	}
 
 	static bool		RayIntersectAABB2(const Vector3& Origin, const Vector3& Direction, const Vector3& Bmin, const Vector3& Bmax, float thickness, float maxDist, float* t0, float* t1)

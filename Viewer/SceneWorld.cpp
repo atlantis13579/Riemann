@@ -188,26 +188,6 @@ namespace Riemann
 			return true;
 		}
 
-		void AddFlatShadedBox(StaticMesh* mesh, const Vector3& minimum, const Vector3& maximum)
-		{
-			Vector3 vertices[8];
-			Box3::GetVertices(minimum, maximum, vertices);
-			const int triangles[12][3] =
-			{
-				{ 0, 1, 2 }, { 1, 3, 2 }, { 4, 5, 6 }, { 5, 7, 6 },
-				{ 0, 1, 4 }, { 5, 4, 1 }, { 1, 3, 5 }, { 7, 5, 3 },
-				{ 2, 4, 0 }, { 6, 4, 2 }, { 3, 2, 6 }, { 6, 7, 3 }
-			};
-			for (const int* triangle : triangles)
-			{
-				const uint32_t baseVertex = mesh->GetVertexCount();
-				mesh->AddVertex(vertices[triangle[0]]);
-				mesh->AddVertex(vertices[triangle[1]]);
-				mesh->AddVertex(vertices[triangle[2]]);
-				mesh->AddTriangle(baseVertex, baseVertex + 1, baseVertex + 2);
-			}
-		}
-
 		Vector3 SafeUnitVector(const Vector3& value, const Vector3& fallback)
 		{
 			const float lenSq = value.SquareLength();
@@ -5191,7 +5171,7 @@ namespace Riemann
 			{
 				const float minX = desc.Position.x - totalWidth * 0.5f + step * desc.StepWidth;
 				const float maxX = minX + desc.StepWidth;
-				AddFlatShadedBox(mesh,
+				mesh->AddAABB(
 					Vector3(minX, desc.Position.y, desc.Position.z - desc.StepDepth * 0.5f),
 					Vector3(maxX, desc.Position.y + (step + 1) * desc.StepHeight, desc.Position.z + desc.StepDepth * 0.5f));
 			}

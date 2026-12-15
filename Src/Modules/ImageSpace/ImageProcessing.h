@@ -134,7 +134,7 @@ inline int neighbour8x_safe(int idx, int nx, int ny, int dir) {
 	case 0:
 		return y < ny - 1 ? idx + nx : -1;
 	case 1:
-		return x < nx - 1 && x < nx - 1 ? idx + nx + 1 : -1;
+		return x < nx - 1 && y < ny - 1 ? idx + nx + 1 : -1;
 	case 2:
 		return x < nx - 1 ? idx + 1 : -1;
 	case 3:
@@ -194,7 +194,8 @@ void FillObject4x(T* cell, int nx, int ny, int seed, T value)
 			int nei = neighbour4x_safe(curr, nx, ny, d);
 			if (nei < 0)
 				continue;
-			if (cell[nei] == 0) {
+			if (cell[nei] == 0 || cell[nei] == value)
+			{
 				continue;
 			}
 			qu.push(nei);
@@ -216,8 +217,10 @@ void EdgeDetection(T* cell, int nx, int ny, int seed, std::vector<Vector2i>* pol
 		{
 			int d = (dir + i + 4) % 4;
 			int n = neighbour4x_safe(curr, nx, ny, d);
-			if (cell[n] == 0)
+			if (n < 0 || cell[n] == 0)
+			{
 				continue;
+			}
 			curr = n;
 			polygon->push_back(Vector2i(curr / nx, curr - (curr / nx) * nx));
 			dir = d;
@@ -246,7 +249,7 @@ void ExtractObjects(T* cell, int nx, int ny, std::vector<std::vector<Vector2i>>*
 		if (polygon.size() > MinPolygonPoints) {
 			polygons->push_back(polygon);
 		}
-		FillObject4x<std::uint8_t>(cell, nx, ny, k, 0);
+		FillObject4x<T>(cell, nx, ny, k, 0);
 	}
 }
 

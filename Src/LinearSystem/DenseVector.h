@@ -382,14 +382,7 @@ public:
 
 	bool	operator!=(const TDenseVector<T>& rhs) const
 	{
-		if (GetSize() != rhs.GetSize())
-			return false;
-		for (int i = 0; i < GetSize(); ++i)
-		{
-			if (!(pData[i] != rhs.pData[i]))
-				return false;
-		}
-		return true;
+		return !(*this == rhs);
 	}
 	
 	TDenseVector<T> Inverse() const
@@ -462,7 +455,7 @@ public:
 	T			L1Norm() const
 	{
 		T sum = (T)0;
-		for (int i = 1; i < mSize; ++i)
+		for (int i = 0; i < mSize; ++i)
 		{
 			sum += std::abs(pData[i]);
 		}
@@ -472,7 +465,7 @@ public:
 	T			L2Norm() const
 	{
 		T sum = (T)0;
-		for (int i = 1; i < mSize; ++i)
+		for (int i = 0; i < mSize; ++i)
 		{
 			sum += pData[i] * pData[i];
 		}
@@ -482,9 +475,9 @@ public:
 	T			LpNorm(int p) const
 	{
 		T sum = (T)0;
-		for (int i = 1; i < mSize; ++i)
+		for (int i = 0; i < mSize; ++i)
 		{
-			sum += std::pow(pData[i], p);
+			sum += std::pow(std::abs(pData[i]), p);
 		}
 		return std::pow(sum, (T)1 / p);
 	}

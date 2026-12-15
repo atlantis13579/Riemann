@@ -1187,8 +1187,11 @@ Sphere3 Sphere3::ComputeBoundingSphere_RitterIteration(const Vector3* _points, i
 
 		for (int i = 0; i < n; i++)
 		{
-			int j = Maths::RandomInt(i + 1, n - 1);
-			std::swap(points[i], points[j]);
+			if (i + 1 < n)
+			{
+				int j = Maths::RandomInt(i + 1, n - 1);
+				std::swap(points[i], points[j]);
+			}
 			s2.Encapsulate(points[i]);
 		}
 

@@ -3179,7 +3179,7 @@ namespace Riemann
 		std::vector<Geometry*> geoms;
 		if (shared_mem)
 		{
-			m_SceneResource = Riemann::LoadPhysxBinaryMmap(name, nullptr, &geoms);
+			m_SceneResource = Riemann::LoadPhysxBinaryMmap(name, &collection, &geoms);
 			if (!m_SceneResource)
 			{
 				return false;
@@ -3187,7 +3187,7 @@ namespace Riemann
 		}
 		else
 		{
-			bool load_succ = Riemann::LoadPhysxBinary(name, nullptr, &geoms);
+			bool load_succ = Riemann::LoadPhysxBinary(name, &collection, &geoms);
 			if (!load_succ)
 			{
 				return false;

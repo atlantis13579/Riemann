@@ -71,7 +71,7 @@ namespace Riemann
 			    BackendLabels[Index] += " (N/A)";
 			BackendItems[Index] = BackendLabels[Index].c_str();
 		}
-		imguiLabel("Backend");
+		imguiLabel("Rigid Backend");
 		imguiCombo("", &State.BackendIndex, BackendItems, 5, SolverEditable && !SequentialImpulse, State.Available[State.ResolutionIndex]);
 		bool Available = State.Available[State.ResolutionIndex][State.BackendIndex];
 		State.SolverChanged = SolverEditable && (State.ResolutionIndex != PreviousResolution || State.BackendIndex != PreviousBackend);

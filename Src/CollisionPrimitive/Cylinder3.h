@@ -121,7 +121,7 @@ namespace Riemann
 			float RR = Radius * Radius;
 			float Diag12 = Mass / 12.0f * (3.0f * RR + Height * Height);
 			float Diag3 = Mass / 2.0f * RR;
-			return Matrix3(Diag12, Diag12, Diag3);
+			return Matrix3(Diag12, Diag3, Diag12);
 		}
 
 		bool IntersectRay(const Vector3& Origin, const Vector3& Direction, float* t) const;
@@ -166,13 +166,13 @@ namespace Riemann
 			static const std::array<Vector3, 8> CylinderFaces =
 			{
 				Vector3(0.0f,		1.0f,	1.0f),
-				Vector3(PI_OVER_4,	1.0f,	PI_OVER_4),
+				Vector3(0.70710678f,	1.0f,	0.70710678f),
 				Vector3(1.0f,		1.0f,	0.0f),
-				Vector3(PI_OVER_4,	1.0f,	-PI_OVER_4),
+				Vector3(0.70710678f,	1.0f,	-0.70710678f),
 				Vector3(-0.0f,		1.0f,	-1.0f),
-				Vector3(-PI_OVER_4,	1.0f,	-PI_OVER_4),
+				Vector3(-0.70710678f,	1.0f,	-0.70710678f),
 				Vector3(-1.0f,		1.0f,	0.0f),
-				Vector3(-PI_OVER_4,	1.0f,	PI_OVER_4)
+				Vector3(-0.70710678f,	1.0f,	0.70710678f)
 			};
 			return CylinderFaces;
 		}

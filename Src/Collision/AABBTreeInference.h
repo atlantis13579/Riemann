@@ -22,17 +22,17 @@ namespace Riemann
 
 		inline const int* GetGeometryIndices(const int* Base) const
 		{
-			return Base + (Data >> 5);
+			return Base + (Data >> 6);
 		}
 
 		inline int* GetGeometryIndices(int* Base) const
 		{
-			return Base + (Data >> 5);
+			return Base + (Data >> 6);
 		}
 
 		inline int			GetNumGeometries() const
 		{
-			return (Data >> 1) & 15;
+			return (Data >> 1) & 31;
 		}
 
 		inline int			GetLeftNode() const

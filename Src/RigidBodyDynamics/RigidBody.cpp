@@ -254,7 +254,8 @@ namespace Riemann
 
 	float RigidBody::GetAngularKinematicsEnergy() const
 	{
-		return InvInertia.Invertible() ? 0.5f * W.Dot(InvInertia.Inverse() * W) : 0.0f;
+		const Matrix3 worldInvI = GetInverseInertia_WorldSpace();
+		return worldInvI.Invertible() ? 0.5f * W.Dot(worldInvI.Inverse() * W) : 0.0f;
 	}
 
 	void		RigidBody::SetDefaultPhysicsMaterial(uint16_t idx)
@@ -403,8 +404,11 @@ namespace Riemann
 
 	void RigidBodyDynamic::ApplyAngularAcceleration(const Vector3& AngAcc)
 	{
-		if (InvInertia.Invertible())
-			ApplyTorgue(InvInertia.Inverse() * AngAcc);
+		const Matrix3 worldInvI = GetInverseInertia_WorldSpace();
+		if (worldInvI.Invertible())
+		{
+			ApplyTorgue(worldInvI.Inverse() * AngAcc);
+		}
 	}
 
 	bool		RigidBodyDynamic::AutoSleep()

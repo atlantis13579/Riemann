@@ -180,17 +180,21 @@ namespace Riemann
 		Matrix3			GetInverseInertia_WorldSpace() const;
 		float GetInverseMass() const;
 		const Vector3& GetLinearVelocity() const { return V; }
-		Vector3			GetLinearMomentum() const { return InvMass > kMinimumInvMass ? Vector3::Zero() : V / InvMass; }
+		Vector3			GetLinearMomentum() const { return GetInverseMass() > kMinimumInvMass ? V / GetInverseMass() : Vector3::Zero(); }
 		const Vector3& GetAngularVelocity() const { return W; }
-		Vector3			GetAngularMomentum() const { return InvInertia.Invertible() ? InvInertia.Inverse() * W : Vector3::Zero(); }
+		Vector3			GetAngularMomentum() const
+		{
+			const Matrix3 worldInvI = GetInverseInertia_WorldSpace();
+			return worldInvI.Invertible() ? worldInvI.Inverse() * W : Vector3::Zero();
+		}
 		void			SetLinearVelocity(const Vector3& v) { V = v; }
 		void			SetAngularVelocity(const Vector3& w) { W = w; }
 		void			SetLinearMomentum(const Vector3& p) { V = InvMass * p; }
-		void			SetAngularMomentum(const Vector3& l) { W = InvInertia * l; }
+		void			SetAngularMomentum(const Vector3& l) { W = GetInverseInertia_WorldSpace() * l; }
 		void			AddLinearVelocity(const Vector3& dv) { V += dv; }
 		void			AddAngularVelocity(const Vector3& dw) { W += dw; }
 		void			AddLinearMomentum(const Vector3& dp) { V += InvMass * dp; }
-		void			AddAngularMomentum(const Vector3& dl) { W += InvInertia * dl; }
+		void			AddAngularMomentum(const Vector3& dl) { W += GetInverseInertia_WorldSpace() * dl; }
 
 		Vector3			BodyLocalToWorld(const Vector3& Position) const;
 		Vector3			BodyLocalToWorldDirection(const Vector3& Direction) const;

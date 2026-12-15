@@ -666,21 +666,23 @@ namespace Riemann
 		float minH = Bmin.y;
 		float maxH = Bmax.y;
 
-		const int i0 = X_INDEX(Intersect.Min.x);
-		const int j0 = Z_INDEX(Intersect.Min.z);
-		const int i1 = X_INDEX(Intersect.Max.x);
-		const int j1 = Z_INDEX(Intersect.Max.z);
+		const int i0 = std::max(0, std::min((int)nX - 1, X_INDEX(Intersect.Min.x)));
+		const int j0 = std::max(0, std::min((int)nZ - 1, Z_INDEX(Intersect.Min.z)));
+		const int i1 = std::max(0, std::min((int)nX - 1, X_INDEX(Intersect.Max.x)));
+		const int j1 = std::max(0, std::min((int)nZ - 1, Z_INDEX(Intersect.Max.z)));
 		for (int i = i0; i <= i1; ++i)
-		for (int j = j0; j <= j1; ++j)
 		{
-			float H = GetHeight(i * nZ + j);
-			if (minH <= H && H <= maxH)
+			for (int j = j0; j <= j1; ++j)
 			{
-				return true;
+				float H = GetHeight(j * nX + i);
+				if (minH <= H && H <= maxH)
+				{
+					return true;
+				}
 			}
 		}
 
-		return true;
+		return false;
 	}
 
 	template<class Shape>

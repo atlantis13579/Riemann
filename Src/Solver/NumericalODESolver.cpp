@@ -48,7 +48,7 @@ void MidpointEuler::Integrate(float dt, int nDof, float* v)
 	{
 		dh[i] = v[i] + dv[i] * dt * 0.5f;
 	}
-	m_dvdt(dh, nDof, m_t, dv);
+	m_dvdt(dh, nDof, m_t + dt * 0.5f, dv);
 	for (int i = 0; i < nDof; ++i)
 	{
 		v[i] = v[i] + dv[i] * dt;
@@ -85,26 +85,34 @@ ImplicitEuler_FixedPointIteration::ImplicitEuler_FixedPointIteration(const ode_v
 
 void ImplicitEuler_FixedPointIteration::Integrate(float dt, int nDof, float* v)
 {
-	if (m_buf.size() < nDof)
-		m_buf.resize(nDof);
+	if (m_buf.size() < static_cast<size_t>(2 * nDof))
+	{
+		m_buf.resize(static_cast<size_t>(2 * nDof));
+	}
 
 	float* dv = &m_buf[0];
+	float* v0 = dv + nDof;
+	memcpy(v0, v, sizeof(v[0]) * nDof);
 
 	int nIter = 0;
 	while (nIter++ < m_MaxIter)
 	{
-		m_dvdt(v, nDof, m_t, dv);
+		m_dvdt(v, nDof, m_t + dt, dv);
 		bool converge = true;
 		for (int i = 0; i < nDof; ++i)
 		{
-			float dev = fabsf(dv[i] * dt);
-			if (dev < m_Eps)
-				continue;
-			v[i] = v[i] + dv[i] * dt;
-			converge = false;
+			const float nextV = v0[i] + dv[i] * dt;
+			const float dev = fabsf(nextV - v[i]);
+			v[i] = nextV;
+			if (dev >= m_Eps)
+			{
+				converge = false;
+			}
 		}
 		if (converge)
+		{
 			break;
+		}
 	}
 	m_t += dt;
 }
@@ -135,8 +143,8 @@ void ImplicitEuler_NewtonIteration::Integrate(float dt, int nDof, float* v)
 	int nIter = 0;
 	while (nIter++ < m_MaxIter)
 	{
-		m_dvdt(v, nDof, m_t, dv);
-		m_d2vt2(v, nDof, m_t, d2v);
+		m_dvdt(v, nDof, m_t + dt, dv);
+		m_d2vt2(v, nDof, m_t + dt, d2v);
 		bool converge = true;
 		for (int i = 0; i < nDof; ++i)
 		{

@@ -142,7 +142,12 @@ namespace Riemann
         Vector3 P0 = trans.Local1ToLocal2(capsule->X0);
         Vector3 P1 = trans.Local1ToLocal2(capsule->X1);
         const T* p = static_cast<const T*>(Obj2);
-        return p->PenetrateCapsule(P0, P1, Radius, n, d);
+        if (p->PenetrateCapsule(P0, P1, Radius, n, d))
+        {
+            *n = t2->LocalToWorldDirection(*n);
+            return true;
+        }
+        return false;
     }
 
 	bool	PenetrateEPASolver(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
@@ -192,7 +197,12 @@ namespace Riemann
 		const AxisAlignedBox3* box1 = static_cast<const AxisAlignedBox3*>(Obj1);
 		const T* p = static_cast<const T*>(Obj2);
 		OrientedBox3 obb1(trans.Local1ToLocal2(box1->GetCenter()), box1->GetExtent(), trans.Local1ToLocal2RotationMatrix());
-		return p->PenetrateOBB(obb1.Center, obb1.Extent, obb1.Rotation, n, d);
+		if (p->PenetrateOBB(obb1.Center, obb1.Extent, obb1.Rotation, n, d))
+		{
+			*n = t2->LocalToWorldDirection(*n);
+			return true;
+		}
+		return false;
 	}
 
 	template <class T>
@@ -203,7 +213,12 @@ namespace Riemann
 		float Radius = sphere->Radius;
 		Vector3 Center = trans.Local1ToLocal2(sphere->Center);
 		const T* p = static_cast<const T*>(Obj2);
-		return p->PenetrateSphere(Center, Radius, n, d);
+		if (p->PenetrateSphere(Center, Radius, n, d))
+		{
+			*n = t2->LocalToWorldDirection(*n);
+			return true;
+		}
+		return false;
 	}
 
 	template <class T>
@@ -755,7 +770,7 @@ namespace Riemann
 	{
 		GeometryDifference shape(Geom1, Geom2);
 		GJKClosestDistance gjk;
-		bool distance = gjk.Solve(&shape);
+		float distance = gjk.Solve(&shape);
 		return distance;
 	}
 

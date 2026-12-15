@@ -131,7 +131,7 @@ namespace Riemann
 				return false;
 			}
 
-			Binormal = Tangent.Cross(Normal);
+			Binormal = Normal.Cross(Tangent);
 			return Binormal.SafeNormalize() > 0.0f;
 		}
 

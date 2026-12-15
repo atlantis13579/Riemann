@@ -232,9 +232,12 @@ private:
 					}
 					break;
 				}
-				if (its >= max_iterations)
+				if (its + 1 >= max_iterations)
 				{
-					delete []rv1;
+					if (n > 16)
+					{
+						delete[] rv1;
+					}
 					return false;
 				}
 		

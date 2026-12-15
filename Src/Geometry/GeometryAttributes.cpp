@@ -165,7 +165,10 @@ namespace Riemann
 	void TDynamicMeshOverlay<RealType, ElementSize>::InitializeNewTriangle(int tid)
 	{
 		int i = 3 * tid;
-		ElementTriangles.resize(i + 3, -1);
+		if (static_cast<size_t>(i + 3) > ElementTriangles.size())
+		{
+			ElementTriangles.resize(static_cast<size_t>(i + 3), -1);
+		}
 		ElementTriangles[i + 2] = -1;
 		ElementTriangles[i + 1] = -1;
 		ElementTriangles[i] = -1;

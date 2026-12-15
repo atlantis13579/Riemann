@@ -171,7 +171,7 @@ namespace Riemann
         {
             const float cos_theta = DiskNormal.Dot(Normal);
             const float dist = DistanceToPoint(P0);
-            const float proj_radius = sqrtf(1.0f - cos_theta * cos_theta) * Radius;
+            const float proj_radius = sqrtf(std::max(0.0f, 1.0f - cos_theta * cos_theta)) * Radius;
             return dist <= proj_radius;
         }
 
@@ -192,7 +192,9 @@ namespace Riemann
             }
             else
             {
-                return IntersectDisk(P0, DiskNormal, Radius) || IntersectDisk(P1, DiskNormal, Radius);
+                const float sign0 = SignedDistanceToPoint(P0);
+                const float sign1 = SignedDistanceToPoint(P1);
+                return sign0 * sign1 <= 0.0f || IntersectDisk(P0, DiskNormal, Radius) || IntersectDisk(P1, DiskNormal, Radius);
             }
 			return false;
 		}
@@ -210,7 +212,7 @@ namespace Riemann
 		bool IntersectTriangle(const Vector3& A, const Vector3& B, const Vector3& C) const
 		{
 			float Dist = DistanceToTriangle(A, B, C);
-			return Dist > 0.0f;
+			return Dist == 0.0f;
 		}
 
 		bool PenetrateSphere(const Vector3& Center, float Radius, Vector3* normal, float* depth) const
@@ -345,7 +347,7 @@ namespace Riemann
 			{
 				return 1;
 			}
-			else if (dist < kEpsilonPlane)
+			else if (dist < -kEpsilonPlane)
 			{
 				return -1;
 			}

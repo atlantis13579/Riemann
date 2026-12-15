@@ -41,7 +41,7 @@ public:
 		T delta0 = deltaNew;
 		T alpha = 0, beta = 0;
 
-		while (it < maxIterations)
+		while (it < maxIterations && deltaNew > (T)1e-12)
 		{
 			it++;
 			for (int i = 0; i < n; i++)

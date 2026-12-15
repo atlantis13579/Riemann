@@ -461,7 +461,7 @@ static void computeSphereTriangleSweepResult(const Vector3& center, const Vector
         const float dp0 = A.Dot(Direction);
         const float dp1 = B.Dot(Direction);
         const float dp2 = C.Dot(Direction);
-        const float dp = std::min(std::min(dp0, dp1), dp1);
+        const float dp = std::min(std::min(dp0, dp1), dp2);
 
         const float kEps = 1e-3f;
         radius += 0.001f + kEps;

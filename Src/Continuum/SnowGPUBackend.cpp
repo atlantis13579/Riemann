@@ -50,7 +50,7 @@ namespace Riemann
 		switch (Backend)
 		{
 #if defined(RIEMANN_SNOW_CUDA)
-		case SnowBackend::CUDA: return IsFluidBackendAvailable(FluidBackend::CUDA);
+		case SnowBackend::CUDA: return IsSnowCUDAAvailable();
 #endif
 		case SnowBackend::ComputeShader: return IsDirectComputeAvailable();
 		case SnowBackend::Metal: return IsMetalComputeAvailable();

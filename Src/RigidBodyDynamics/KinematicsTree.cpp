@@ -153,7 +153,8 @@ namespace Riemann
 				timeline.Idx = 0;
 				if (!is_loop)
 				{
-					timeline.TimeMS = true;
+					timeline.IsFinish = true;
+					timeline.TimeMS = (float)frames.back().time;
 					*result = frames.back().key;
 					return true;
 				}

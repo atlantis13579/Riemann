@@ -61,18 +61,18 @@ else()
 endif()
 
 file(GLOB_RECURSE RIEMANN_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/../Src/*.cpp"
-    "${CMAKE_SOURCE_DIR}/../Src/*.cc"
-    "${CMAKE_SOURCE_DIR}/../Src/*.c"
+    "${RIEMANN_ROOT_DIR}/Src/*.cpp"
+    "${RIEMANN_ROOT_DIR}/Src/*.cc"
+    "${RIEMANN_ROOT_DIR}/Src/*.c"
 )
 if(MSVC)
     # Debug instantiations of the world checkpoint records exceed the standard COFF section limit.
-    set_property(SOURCE "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/PhysicsWorld.cpp" APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+    set_property(SOURCE "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/PhysicsWorld.cpp" APPEND PROPERTY COMPILE_OPTIONS /bigobj)
 endif()
 # These methods are implemented in PhysicsWorld.cpp, as in the native projects.
 list(REMOVE_ITEM RIEMANN_SOURCES
-    "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/AerodynamicsWorld.cpp")
-set(RIEMANN_ROBOTICS_DIR "${CMAKE_SOURCE_DIR}/../Src/Modules/Robotics")
+    "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/AerodynamicsWorld.cpp")
+set(RIEMANN_ROBOTICS_DIR "${RIEMANN_ROOT_DIR}/Src/Modules/Robotics")
 list(REMOVE_ITEM RIEMANN_SOURCES
     "${RIEMANN_ROBOTICS_DIR}/RobotDemo.cpp"
     "${RIEMANN_ROBOTICS_DIR}/RoboticsTraining.cpp"
@@ -80,40 +80,40 @@ list(REMOVE_ITEM RIEMANN_SOURCES
 
 if(RIEMANN_CUDA_AVAILABLE AND NOT RIEMANN_CUDA_TOOLKIT_ONLY)
     list(APPEND RIEMANN_SOURCES
-        "${CMAKE_SOURCE_DIR}/../Src/Solver/LCPSolverCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Fluid/FluidBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Fluid/AerodynamicsBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Solver/PBDBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Continuum/SnowBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Continuum/SandBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Continuum/PhaseChangeBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidSweepCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidBatchCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Solver/LCPSolverCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Fluid/FluidBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Fluid/AerodynamicsBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Solver/PBDBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/SnowBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/SandBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/PhaseChangeBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidSweepCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidBatchCUDA.cu"
     )
     # Keep contact projection arithmetic consistent with the scalar/SIMD paths.
-    set_source_files_properties("${CMAKE_SOURCE_DIR}/../Src/Solver/PBDBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Continuum/SnowBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Continuum/SandBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/Continuum/PhaseChangeBackendCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidSweepCUDA.cu"
-        "${CMAKE_SOURCE_DIR}/../Src/RigidBodyDynamics/RigidBatchCUDA.cu"
+    set_source_files_properties("${RIEMANN_ROOT_DIR}/Src/Solver/PBDBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/SnowBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/SandBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/Continuum/PhaseChangeBackendCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidSweepCUDA.cu"
+        "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/RigidBatchCUDA.cu"
         PROPERTIES COMPILE_OPTIONS "--fmad=false")
 endif()
 
 file(GLOB_RECURSE RIEMANN_HEADERS CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/../Src/*.h"
-    "${CMAKE_SOURCE_DIR}/../Src/*.hpp"
-    "${CMAKE_SOURCE_DIR}/../Src/*.cuh"
-    "${CMAKE_SOURCE_DIR}/../Src/*.inl"
+    "${RIEMANN_ROOT_DIR}/Src/*.h"
+    "${RIEMANN_ROOT_DIR}/Src/*.hpp"
+    "${RIEMANN_ROOT_DIR}/Src/*.cuh"
+    "${RIEMANN_ROOT_DIR}/Src/*.inl"
 )
 list(REMOVE_ITEM RIEMANN_HEADERS
     "${RIEMANN_ROBOTICS_DIR}/RoboticsTraining.h"
     "${RIEMANN_ROBOTICS_DIR}/RoboticsTrainingController.h")
 
 file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/../Test/*.cpp"
-    "${CMAKE_SOURCE_DIR}/../Test/*.cc"
-    "${CMAKE_SOURCE_DIR}/../Test/*.c"
+    "${RIEMANN_ROOT_DIR}/Test/*.cpp"
+    "${RIEMANN_ROOT_DIR}/Test/*.cc"
+    "${RIEMANN_ROOT_DIR}/Test/*.c"
 )
 add_library(Riemann STATIC ${RIEMANN_SOURCES} ${RIEMANN_HEADERS})
 if(WIN32 AND RIEMANN_ENABLE_COMPUTE_SHADER)
@@ -184,41 +184,41 @@ if(MSVC)
 endif()
 
 target_include_directories(Riemann PUBLIC 
-    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/../Src>
+    $<BUILD_INTERFACE:${RIEMANN_ROOT_DIR}/Src>
     $<INSTALL_INTERFACE:include>
 )
 
 set(RIEMANN_RENDERER_SOURCES
-    "${CMAKE_SOURCE_DIR}/../Renderer/RiemannRenderer.cpp"
-    "${CMAKE_SOURCE_DIR}/../Renderer/imgui.cpp"
+    "${RIEMANN_ROOT_DIR}/Renderer/RiemannRenderer.cpp"
+    "${RIEMANN_ROOT_DIR}/Renderer/imgui.cpp"
 )
 
 set(RIEMANN_RENDERER_HEADERS
-    "${CMAKE_SOURCE_DIR}/../Renderer/ImguiInputQueue.h"
-    "${CMAKE_SOURCE_DIR}/../Renderer/RiemannRenderer.h"
-    "${CMAKE_SOURCE_DIR}/../Renderer/DensityVolume.h"
-    "${CMAKE_SOURCE_DIR}/../Renderer/DX11VolumeRenderer.h"
-    "${CMAKE_SOURCE_DIR}/../Renderer/DX11Renderer.h"
-    "${CMAKE_SOURCE_DIR}/../Renderer/MetalRenderer.h"
-    "${CMAKE_SOURCE_DIR}/../Renderer/imgui.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/ImguiInputQueue.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/RiemannRenderer.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/DensityVolume.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/DX11VolumeRenderer.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/DX11Renderer.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/MetalRenderer.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/imgui.h"
 )
 
 set(RIEMANN_RENDERER_SHADERS
-    "${CMAKE_SOURCE_DIR}/../Renderer/dx11_shader.hlsl"
-    "${CMAKE_SOURCE_DIR}/../Renderer/metal_shader.metal"
+    "${RIEMANN_ROOT_DIR}/Renderer/dx11_shader.hlsl"
+    "${RIEMANN_ROOT_DIR}/Renderer/metal_shader.metal"
 )
 set_source_files_properties(${RIEMANN_RENDERER_SHADERS} PROPERTIES HEADER_FILE_ONLY TRUE)
 
 if(WIN32)
     list(APPEND RIEMANN_RENDERER_SOURCES
-        "${CMAKE_SOURCE_DIR}/../Renderer/DX11Renderer.cpp"
-        "${CMAKE_SOURCE_DIR}/../Renderer/ImguiRenderDX11.cpp"
+        "${RIEMANN_ROOT_DIR}/Renderer/DX11Renderer.cpp"
+        "${RIEMANN_ROOT_DIR}/Renderer/ImguiRenderDX11.cpp"
     )
-    list(APPEND RIEMANN_RENDERER_HEADERS "${CMAKE_SOURCE_DIR}/../Renderer/ImguiRenderDX11.h")
+    list(APPEND RIEMANN_RENDERER_HEADERS "${RIEMANN_ROOT_DIR}/Renderer/ImguiRenderDX11.h")
 elseif(APPLE)
     enable_language(OBJCXX)
-    list(APPEND RIEMANN_RENDERER_SOURCES "${CMAKE_SOURCE_DIR}/../Renderer/MetalRenderer.cpp")
-    set_source_files_properties("${CMAKE_SOURCE_DIR}/../Renderer/MetalRenderer.cpp" PROPERTIES LANGUAGE OBJCXX)
+    list(APPEND RIEMANN_RENDERER_SOURCES "${RIEMANN_ROOT_DIR}/Renderer/MetalRenderer.cpp")
+    set_source_files_properties("${RIEMANN_ROOT_DIR}/Renderer/MetalRenderer.cpp" PROPERTIES LANGUAGE OBJCXX)
 endif()
 
 if(WIN32)
@@ -234,8 +234,8 @@ else()
     target_compile_definitions(Renderer PUBLIC RIEMANN_RENDERER_STATIC IMGUI_STATIC)
 endif()
 target_include_directories(Renderer PUBLIC
-    ${CMAKE_SOURCE_DIR}/..
-    ${CMAKE_SOURCE_DIR}/../Src
+    ${RIEMANN_ROOT_DIR}
+    ${RIEMANN_ROOT_DIR}/Src
 )
 
 if(WIN32)
@@ -250,27 +250,27 @@ endif()
 
 set(RIEMANN_VIEWER_CORE_SOURCES
     "${RIEMANN_ROBOTICS_DIR}/RobotDemo.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/SnowDemo.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/SnowSurfaceBuilder.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/SolverPanel.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/MeshRenderer.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/MeshCuttingPanel.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/MeshSimplificationPanel.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/RenderThread.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/SceneWorld.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/BunnyPressDemo.cpp"
-    "${CMAKE_SOURCE_DIR}/../Viewer/Viewer.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/SnowDemo.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/SnowSurfaceBuilder.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/SolverPanel.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/MeshRenderer.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/MeshCuttingPanel.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/MeshSimplificationPanel.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/RenderThread.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/SceneWorld.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/BunnyPressDemo.cpp"
+    "${RIEMANN_ROOT_DIR}/Viewer/Viewer.cpp"
 )
 
 set(RIEMANN_VIEWER_CORE_HEADERS
-    "${CMAKE_SOURCE_DIR}/../Viewer/SnowSurfaceBuilder.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/SolverPanel.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/MeshRenderer.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/MeshCuttingPanel.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/MeshSimplificationPanel.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/RenderThread.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/SceneWorld.h"
-    "${CMAKE_SOURCE_DIR}/../Viewer/Viewer.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/SnowSurfaceBuilder.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/SolverPanel.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/MeshRenderer.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/MeshCuttingPanel.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/MeshSimplificationPanel.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/RenderThread.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/SceneWorld.h"
+    "${RIEMANN_ROOT_DIR}/Viewer/Viewer.h"
 )
 
 add_executable(Test ${TEST_SOURCES})
@@ -328,8 +328,8 @@ foreach(TEST_GROUP IN LISTS RIEMANN_TEST_GROUPS)
 endforeach()
 
 target_include_directories(Test PRIVATE
-    ${CMAKE_SOURCE_DIR}/../Src
-    ${CMAKE_SOURCE_DIR}/../Test
+    ${RIEMANN_ROOT_DIR}/Src
+    ${RIEMANN_ROOT_DIR}/Test
 )
 
 if(WIN32)
@@ -339,13 +339,13 @@ if(WIN32)
     add_executable(Viewer WIN32
         ${RIEMANN_VIEWER_CORE_SOURCES}
         ${RIEMANN_VIEWER_CORE_HEADERS}
-        "${CMAKE_SOURCE_DIR}/../Viewer/WinApplication.cpp"
+        "${RIEMANN_ROOT_DIR}/Viewer/WinApplication.cpp"
     )
     set_target_properties(Viewer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     target_compile_definitions(Viewer PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(Viewer PRIVATE
-        ${CMAKE_SOURCE_DIR}/..
-        ${CMAKE_SOURCE_DIR}/../Src
+        ${RIEMANN_ROOT_DIR}
+        ${RIEMANN_ROOT_DIR}/Src
     )
     target_link_libraries(Viewer PRIVATE
         d3d11
@@ -377,7 +377,7 @@ elseif(APPLE)
     add_executable(Viewer MACOSX_BUNDLE
         ${RIEMANN_VIEWER_CORE_SOURCES}
         ${RIEMANN_VIEWER_CORE_HEADERS}
-        "${CMAKE_SOURCE_DIR}/../Viewer/MacApplication.mm"
+        "${RIEMANN_ROOT_DIR}/Viewer/MacApplication.mm"
     )
     set_target_properties(Viewer PROPERTIES
         CXX_STANDARD 17
@@ -391,8 +391,8 @@ elseif(APPLE)
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Mac/MacBundleInfo.plist.in"
     )
     target_include_directories(Viewer PRIVATE
-        ${CMAKE_SOURCE_DIR}/..
-        ${CMAKE_SOURCE_DIR}/../Src
+        ${RIEMANN_ROOT_DIR}
+        ${RIEMANN_ROOT_DIR}/Src
     )
     target_link_libraries(Viewer PRIVATE
         Renderer
@@ -408,7 +408,7 @@ elseif(UNIX)
     target_compile_options(Riemann PRIVATE -fPIC)
 endif()
 
-source_group(TREE "${CMAKE_SOURCE_DIR}/../Src" PREFIX "Source Files" FILES ${RIEMANN_SOURCES} ${RIEMANN_HEADERS})
-source_group(TREE "${CMAKE_SOURCE_DIR}/../Test" PREFIX "Test Files" FILES ${TEST_SOURCES})
-source_group(TREE "${CMAKE_SOURCE_DIR}/../Renderer" PREFIX "Renderer" FILES ${RIEMANN_RENDERER_SOURCES} ${RIEMANN_RENDERER_HEADERS} ${RIEMANN_RENDERER_SHADERS})
-source_group(TREE "${CMAKE_SOURCE_DIR}/.." PREFIX "Viewer" FILES ${RIEMANN_VIEWER_CORE_SOURCES} ${RIEMANN_VIEWER_CORE_HEADERS})
+source_group(TREE "${RIEMANN_ROOT_DIR}/Src" PREFIX "Source Files" FILES ${RIEMANN_SOURCES} ${RIEMANN_HEADERS})
+source_group(TREE "${RIEMANN_ROOT_DIR}/Test" PREFIX "Test Files" FILES ${TEST_SOURCES})
+source_group(TREE "${RIEMANN_ROOT_DIR}/Renderer" PREFIX "Renderer" FILES ${RIEMANN_RENDERER_SOURCES} ${RIEMANN_RENDERER_HEADERS} ${RIEMANN_RENDERER_SHADERS})
+source_group(TREE "${RIEMANN_ROOT_DIR}" PREFIX "Viewer" FILES ${RIEMANN_VIEWER_CORE_SOURCES} ${RIEMANN_VIEWER_CORE_HEADERS})

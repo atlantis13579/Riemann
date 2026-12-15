@@ -15,6 +15,7 @@
 #include "../CollisionPrimitive/DistanceFieldShape.h"
 #include "../CollisionPrimitive/GJK.h"
 #include "../CollisionPrimitive/MinkowskiSum.h"
+#include "../CollisionPrimitive/Plane3.h"
 
 namespace Riemann
 {
@@ -182,7 +183,8 @@ namespace Riemann
 		{
 			if (otherShape->GetShapeType() == PrimitiveType::PLANE)
 			{
-				return otherTransform.LocalToWorldDirection(Vector3::UnitY()).SafeUnit();
+				const Plane3* plane = otherShape->GetShapeObj<Plane3>();
+				return otherTransform.LocalToWorldDirection(plane->Normal).SafeUnit();
 			}
 
 			Vector3 directions[8] = {
@@ -1133,7 +1135,10 @@ namespace Riemann
 			    const float Time = Remaining * Hit.Fraction;
 			    Hit.TimeFromSweepStart = Time;
 			    if (ShapeB->GetShapeType() == PrimitiveType::PLANE)
-				Hit.Normal = PredictGeometryTransform(B, ShapeB, Time).LocalToWorldDirection(Vector3::UnitY());
+			    {
+				const Plane3* plane = ShapeB->GetShapeObj<Plane3>();
+				Hit.Normal = PredictGeometryTransform(B, ShapeB, Time).LocalToWorldDirection(plane->Normal);
+			    }
 			    Hit.Normal = Hit.Normal.SafeUnit();
 			    if (!DistanceFieldCollision::HasField(ShapeA, ShapeB))
 				Hit.Position = GetSupportPoint(ShapeA, A, Time, -Hit.Normal);

@@ -25,6 +25,7 @@ namespace Riemann
 		{
 			m_vb = vB;
 			m_size = vpNum;
+			m_offset = 0;
 			std::vector<int> indices(vpNum);
 			for (int i = 0; i < vpNum; ++i)
 			{
@@ -65,9 +66,8 @@ namespace Riemann
 	private:
 		void _Query(int node, const Vector3& center, float sqr_radius, std::vector<int>& v_hit) const
 		{
-			if (center.x > m_nodes[node].maxBound.x || center.x < m_nodes[node].minBound.x ||
-				center.y > m_nodes[node].maxBound.y || center.y < m_nodes[node].minBound.y ||
-				center.z > m_nodes[node].maxBound.z || center.z < m_nodes[node].minBound.z)
+			const Vector3 closest = center.Max(m_nodes[node].minBound).Min(m_nodes[node].maxBound);
+			if ((closest - center).SquareLength() > sqr_radius)
 			{
 				return;
 			}

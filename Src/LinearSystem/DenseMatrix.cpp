@@ -46,7 +46,7 @@ template<>
 bool TDenseMatrix<float>::SingularValueDecompose(TDenseMatrix<float> &U, TDenseVector<float> &S, TDenseMatrix<float> &V) const
 {
 	S.SetSize(std::min(mRows, mCols));
-	U.SetSize(mRows, mRows);
+	U.SetSize(mRows, mCols);
 	V.SetSize(mCols, mCols);
 	if (!SingularValueDecomposition<float>()(pData, mRows, mCols, U.pData, S.GetData(), V.pData))
 	{

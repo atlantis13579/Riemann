@@ -595,7 +595,7 @@ namespace PhysxFormat_41
 			char* tmp = reinterpret_cast<char*>(mPolygons);
 			tmp += sizeof(GuHullPolygonData) * mNbPolygons;
 			tmp += sizeof(PxVec3) * mNbHullVertices;
-			tmp += sizeof(PxU8) * mNbEdges * 2;
+			tmp += sizeof(PxU8) * (mNbEdges & ~0x8000) * 2;
 			return reinterpret_cast<PxU8*>(tmp);
 		}
 
@@ -615,13 +615,16 @@ namespace PhysxFormat_41
 
 		PxU8* getVertexData8()
 		{
+			const uint16_t nbEdges = mNbEdges & ~0x8000;
 			char* tmp = reinterpret_cast<char*>(mPolygons);
 			tmp += sizeof(GuHullPolygonData) * mNbPolygons;
 			tmp += sizeof(PxVec3) * mNbHullVertices;
-			tmp += sizeof(PxU8) * mNbEdges * 2;
+			tmp += sizeof(PxU8) * nbEdges * 2;
 			tmp += sizeof(PxU8) * mNbHullVertices * 3;
 			if (mNbEdges & 0x8000)
-				tmp += sizeof(PxU16) * mNbEdges * 2;
+			{
+				tmp += sizeof(PxU16) * nbEdges * 2;
+			}
 			return reinterpret_cast<PxU8*>(tmp);
 		}
 

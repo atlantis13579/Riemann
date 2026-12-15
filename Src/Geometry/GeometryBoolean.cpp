@@ -2501,7 +2501,7 @@ namespace Riemann
 							if (DSq < OldDSq)
 							{
 								int OldVID = Match;
-								FoundMatches.emplace(NearestVID, BoundaryVID);
+								it->second = BoundaryVID;
 								BoundaryVID = OldVID;
 								Pos = CutMesh[MeshIdx]->GetVertex(BoundaryVID);
 								DSq = OldDSq;

@@ -124,7 +124,7 @@ namespace Riemann
 		{
 			if ((Flags & USER_ALLOCATED) != 0)
 			{
-				delete Memory;
+				delete[] Memory;
 			}
 			Memory = nullptr;
 			BatchPtr = nullptr;

@@ -28,7 +28,7 @@ namespace Riemann
 	bool SparseOctree::HasObject(int Id) const
 	{
 		int cellId = GetCellForObject(Id);
-		return cellId >= 0;
+		return cellId != INVALID_CELL_ID;
 	}
 
 	bool SparseOctree::InsertObject(int Id, const Box3& Bounds)
@@ -78,6 +78,7 @@ namespace Riemann
 		{
 			int RemovedCount = (int)m_SpillObjects.count(Id);
 			m_SpillObjects.erase(Id);
+			m_CellsLookup.erase(Id);
 			assert(RemovedCount > 0);
 			return (RemovedCount > 0);
 		}
@@ -253,9 +254,9 @@ namespace Riemann
 	Vector3i SparseOctree::PointToIndex(int Level, const Vector3& Position) const
 	{
 		float width = GetCellWidth(Level);
-		int i = (int)floorf(Position.x / width);
-		int j = (int)floorf(Position.y / width);
-		int k = (int)floorf(Position.z / width);
+		int i = (int)floorf((Position.x - Min.x) / width);
+		int j = (int)floorf((Position.y - Min.y) / width);
+		int k = (int)floorf((Position.z - Min.z) / width);
 		return Vector3i(i, j, k);
 	}
 

@@ -331,7 +331,11 @@ namespace Maths
 			Vector3 S;
 			Matrix3 U, V;
 			SingularValueDecompose(U, S, V);
-			return V * Matrix3(S) * U.Transpose();
+			Vector3 InvS(
+				fabsf(S.x) > 1e-6f ? 1.0f / S.x : 0.0f,
+				fabsf(S.y) > 1e-6f ? 1.0f / S.y : 0.0f,
+				fabsf(S.z) > 1e-6f ? 1.0f / S.z : 0.0f);
+			return V * Matrix3(InvS) * U.Transpose();
 		}
 
 		// Solve AX = B
@@ -893,8 +897,10 @@ namespace Maths
 
 						for (j = 0; j < 3; ++j)
 						{
-							U[j][1] = c0 * U[j][1] - s0 * U[j][2];
-							U[j][2] = s0 * U[j][1] + c0 * U[j][2];
+							const float u1 = U[j][1];
+							const float u2 = U[j][2];
+							U[j][1] = c0 * u1 - s0 * u2;
+							U[j][2] = s0 * u1 + c0 * u2;
 						}
 
 						float tan1 = (A[1][2] - A[2][2] * tan0) / A[1][1];
@@ -903,8 +909,10 @@ namespace Maths
 
 						for (i = 0; i < 3; ++i)
 						{
-							V[1][i] = c1 * V[1][i] - s1 * V[2][i];
-							V[2][i] = s1 * V[1][i] + c1 * V[2][i];
+							const float v1 = V[1][i];
+							const float v2 = V[2][i];
+							V[1][i] = c1 * v1 - s1 * v2;
+							V[2][i] = s1 * v1 + c1 * v2;
 						}
 
 						S[0] = A[0][0];
@@ -928,8 +936,10 @@ namespace Maths
 
 						for (j = 0; j < 3; ++j)
 						{
-							U[j][0] = c0 * U[j][0] - s0 * U[j][1];
-							U[j][1] = s0 * U[j][0] + c0 * U[j][1];
+							const float u0 = U[j][0];
+							const float u1 = U[j][1];
+							U[j][0] = c0 * u0 - s0 * u1;
+							U[j][1] = s0 * u0 + c0 * u1;
 						}
 
 						float tan1 = (A[0][1] - A[1][1] * tan0) / A[0][0];
@@ -938,8 +948,10 @@ namespace Maths
 
 						for (i = 0; i < 3; ++i)
 						{
-							V[0][i] = c1 * V[0][i] - s1 * V[1][i];
-							V[1][i] = s1 * V[0][i] + c1 * V[1][i];
+							const float v0 = V[0][i];
+							const float v1 = V[1][i];
+							V[0][i] = c1 * v0 - s1 * v1;
+							V[1][i] = s1 * v0 + c1 * v1;
 						}
 
 						S[0] = c0 * c1 * A[0][0] -
@@ -1003,9 +1015,9 @@ namespace Maths
 			mat[1][2] -= dp0 * mat[0][2];
 
 			inv = InvSqrt(mat[1][0] * mat[1][0] + mat[1][1] * mat[1][1] + mat[1][2] * mat[1][2]);
-			mat[0][1] *= inv;
+			mat[1][0] *= inv;
 			mat[1][1] *= inv;
-			mat[2][1] *= inv;
+			mat[1][2] *= inv;
 
 			// q2 = (m2-(q0*m2)q0-(q1*m2)q1)/|m2-(q0*m2)q0-(q1*m2)q1|
 			float dp1 = mat[1][0] * mat[2][0] + mat[1][1] * mat[2][1] + mat[1][2] * mat[2][2];
@@ -1196,7 +1208,7 @@ namespace Maths
 			{
 				const int max_iterations = 32;
 				int it = 0;
-				while (it++ < max_iterations)
+				for (; it < max_iterations; ++it)
 				{
 					int j;
 					for (j = i; j <= 1; ++j)

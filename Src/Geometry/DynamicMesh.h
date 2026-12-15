@@ -665,7 +665,7 @@ namespace Riemann
 		std::vector<Vector3>	VertexNormals;
 		std::vector<Vector3>	VertexColors;
 		std::vector<Vector2>	VertexUVs;
-		std::vector<uint8_t>	VertexRefCounts;
+		std::vector<uint32_t>	VertexRefCounts;
 		ListSet<int>			VertexEdgeLists;
 		
 		// face

@@ -153,7 +153,7 @@ namespace Riemann
 			// (R^2 * (15H + 16R) / (30H +40R))
 			const float Diag3 = Mass * (RR * (15.0f * H + 16.0f * R)) / (30.0f * H + 40.0f * R);
 
-			return Matrix3(Diag12, Diag12, Diag3);
+			return Matrix3(Diag12, Diag3, Diag12);
 		}
 
 		Vector3	GetSupport(const Vector3& Direction) const

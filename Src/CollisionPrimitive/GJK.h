@@ -168,6 +168,7 @@ namespace Riemann
 			float ht = 0.0f;
 			Vector3 x = Origin;
 			Vector3 v = x - shape->Center();
+			Vector3 lastNormal = v;
 			bool allow_restart = false;
 
 			const int maxIterations = GJK_MAX_ITERATIONS;
@@ -179,6 +180,7 @@ namespace Riemann
 
 				float vw = v.Dot(w);
 
+				bool advanced = false;
 				if (vw > 0.0f)
 				{
 					float vr = v.Dot(Direction);
@@ -195,6 +197,8 @@ namespace Riemann
 						break;
 					}
 					ht -= delta;
+					lastNormal = v;
+					advanced = true;
 
 					if (ht >= max_t)
 					{
@@ -212,23 +216,34 @@ namespace Riemann
 				mP[dimension++] = p;
 
 				for (int i = 0; i < dimension; ++i)
+				{
 					mY[i] = x - mP[i];
+				}
 
 				result.SetPoints(dimension, mY);
 
-				const float prev_sq_length = v.SquareLength();
+				const float prev_sq_length = advanced ? FLT_MAX : v.SquareLength();
 				unsigned int mask = 0;
 				if (!result.GetClosestToOrigin(v, mask))
 				{
 					// Only allow 1 restart, if we still can't get a closest point
 					// we're so close that we return this as a hit
 					if (!allow_restart)
+					{
 						break;
+					}
 
 					allow_restart = false;
 					mP[0] = p;
 					dimension = 1;
 					v = x - p;
+					if (v.SquareLength() <= GJK_MIN_DISTANCE * GJK_MIN_DISTANCE)
+					{
+						time = ht;
+						position = x;
+						normal = lastNormal.SafeUnit();
+						return GJK_status::Intersect;
+					}
 					continue;
 				}
 
@@ -244,17 +259,26 @@ namespace Riemann
 					assert(sq_length < GJK_MIN_DISTANCE);
 					time = ht;
 					position = x;
-					normal = v.SafeUnit();
+					normal = lastNormal.SafeUnit();
 					return GJK_status::Intersect;
 				}
 
 				result.Update(mask);
+				int newDimension = 0;
+				for (int i = 0; i < dimension; ++i)
+				{
+					if (mask & (1u << i))
+					{
+						mP[newDimension++] = mP[i];
+					}
+				}
+				dimension = newDimension;
 
 				if (sq_length <= GJK_MIN_DISTANCE * GJK_MIN_DISTANCE)
 				{
 					time = ht;
 					position = x;
-					normal = v.SafeUnit();
+					normal = lastNormal.SafeUnit();
 					return GJK_status::Intersect;
 				}
 			}

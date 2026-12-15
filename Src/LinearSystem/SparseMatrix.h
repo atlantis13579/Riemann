@@ -68,7 +68,7 @@ public:
 	
 	void MulXCompressed3x3(const T *pIn, T *pOut)
 	{
-		memset(pOut, 0, sizeof(T) * m_Cols * 3);
+		memset(pOut, 0, sizeof(T) * m_Rows * 3);
 		for (int i = 0; i < m_NumEntries; i++)
 		{
 			int ind = m_Indices[i];
@@ -83,7 +83,7 @@ public:
 
 	void MulXCompressedN(const T* pIn, int nDof, T* pOut)
 	{
-		memset(pOut, 0, sizeof(T) * m_Cols * nDof);
+		memset(pOut, 0, sizeof(T) * m_Rows * nDof);
 
 		for (int i = 0; i < m_NumEntries; i++)
 		{

@@ -809,6 +809,7 @@ namespace Riemann
 			DepthTexture = [Device newTextureWithDescriptor:textureDesc];
 			DepthWidth = Width;
 			DepthHeight = Height;
+			SetCamera(Camera);
 			return DepthTexture != nil;
 		}
 
@@ -1158,15 +1159,26 @@ namespace Riemann
 		void DrawMeshPass(id<MTLRenderCommandEncoder> encoder, MetalMesh& mesh,
 			bool shadowPass, bool outlinePass, bool wireframePass, bool solidWireframeOverlay)
 		{
-			id<MTLBuffer> uniformBuffer = wireframePass
-				? mesh.WireframeUniformBuffer : mesh.UniformBuffer;
-			UpdateUniforms(mesh, uniformBuffer, shadowPass, outlinePass, wireframePass,
-				solidWireframeOverlay);
+			MetalUniforms uniforms;
+			uniforms.World = GetTransformMatrix(mesh.WorldTransform);
+			uniforms.View = View;
+			uniforms.Projection = Projection;
+			uniforms.LightView = LightView;
+			uniforms.LightProjection = LightProjection;
+			uniforms.EyePos = Vector4(Eye.x, Eye.y, Eye.z, 1.0f);
+			uniforms.LightDir = Vector4(Light.Direction.x, Light.Direction.y, Light.Direction.z, Light.Ambient);
+			uniforms.LightColor = Vector4(Light.Color.x, Light.Color.y, Light.Color.z, 1.0f);
+			uniforms.MaterialColor = solidWireframeOverlay
+				? GetWireframeOverlayColor(mesh.Color) : mesh.Color;
+			uniforms.OutlineColor = mesh.OutlineColor;
+			uniforms.RenderParams = Vector4(outlinePass ? mesh.OutlineThickness : 0.0f,
+				ShouldRenderUnlit(mesh, shadowPass, outlinePass, wireframePass) ? 1.0f : 0.0f,
+				mesh.SnowFraction >= 0 ? 1.0f : 0.0f, mesh.SnowFraction);
 			[encoder setVertexBuffer:mesh.VertexBuffer offset:0 atIndex:0];
-			[encoder setVertexBuffer:uniformBuffer offset:0 atIndex:1];
+			[encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:1];
 			if (!shadowPass)
 			{
-				[encoder setFragmentBuffer:uniformBuffer offset:0 atIndex:1];
+				[encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:1];
 			}
 			if (!outlinePass)
 			{

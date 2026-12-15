@@ -791,6 +791,7 @@ namespace Riemann
 			m_BackendAvailability.Solvers[1][Backend] = LCPSolver::IsBackendAvailable(SelectedSolverBackend);
 			m_BackendAvailability.Solvers[2][Backend] = IsPBDBackendAvailable(SelectedSolverBackend);
 			m_BackendAvailability.Solvers[3][Backend] = m_BackendAvailability.Solvers[2][Backend];
+			m_BackendAvailability.Fluid[Backend] = IsFluidBackendAvailable(SelectedFluidBackend);
 			m_BackendAvailability.Incompressible[Backend] = SelectedFluidBackend != FluidBackend::SIMD
 				&& IsFluidBackendAvailable(SelectedFluidBackend);
 			m_BackendAvailability.Snow[Backend] = SnowSimulation::IsBackendAvailable(SelectedSnowBackend);
@@ -2076,6 +2077,7 @@ namespace Riemann
 		std::string terrainStatus;
 		SolverPanelState solverPanel;
 		AerodynamicsPanelState aerodynamicsPanel;
+		FluidPanelState fluidPanel;
 		BunnyPressPanelState bunnyPressPanel;
 		SnowPanelState snowPanel;
 		VehiclePanelState vehiclePanel;
@@ -2130,6 +2132,7 @@ namespace Riemann
 			terrainStatus = m_ImguiTerrainStatus;
 			solverPanel = m_ImguiSolverPanel;
 			aerodynamicsPanel = m_ImguiAerodynamicsPanel;
+			fluidPanel = m_ImguiFluidPanel;
 			bunnyPressPanel = m_ImguiBunnyPressPanel;
 			snowPanel = m_ImguiSnowPanel;
 			vehiclePanel = m_ImguiVehiclePanel;
@@ -2348,6 +2351,32 @@ namespace Riemann
 				{
 				    m_ImguiPendingAerodynamicsPanel = aerodynamicsPanel;
 				    m_ImguiPendingAerodynamicsApply = true;
+				}
+			}
+			hasDemoSolverSettings = true;
+		}
+		if (fluidPanel.Active)
+		{
+			imguiLabel("3D Fluid");
+			const char* backends[] = { "CPU", "SIMD", "CUDA", "DirectCompute", "Metal" };
+			imguiLabel("Fluid backend");
+			const int previousBackend = fluidPanel.Backend;
+			imguiCombo("", &fluidPanel.Backend, backends, 5, true, fluidPanel.Available);
+			const bool changed = fluidPanel.Backend != previousBackend && fluidPanel.Available[fluidPanel.Backend];
+			snprintf(text, sizeof(text), "Running: %s", backends[fluidPanel.ActualBackend]);
+			imguiValue(text);
+			if (!fluidPanel.Status.empty())
+			{
+				imguiValue(fluidPanel.Status.c_str());
+			}
+			std::lock_guard<std::mutex> lock(m_ImguiMutex);
+			if (fluidPanel.SceneGeneration == m_ImguiFluidPanel.SceneGeneration)
+			{
+				if (changed)
+				{
+					m_ImguiFluidPanel.Backend = fluidPanel.Backend;
+					m_ImguiPendingFluidPanel = fluidPanel;
+					m_ImguiPendingFluidApply = true;
 				}
 			}
 			hasDemoSolverSettings = true;
@@ -3761,6 +3790,8 @@ namespace Riemann
 	{
 		AerodynamicsPanelState pendingAerodynamics;
 		bool pendingAerodynamicsApply = false;
+		FluidPanelState pendingFluid;
+		bool pendingFluidApply = false;
 		bool pendingBunnyPressChange = false;
 		BunnyPressPanelState pendingBunnyPress;
 		bool pendingRestartScene = false;
@@ -3816,6 +3847,9 @@ namespace Riemann
 			pendingAerodynamics = m_ImguiPendingAerodynamicsPanel;
 			pendingAerodynamicsApply = m_ImguiPendingAerodynamicsApply;
 			m_ImguiPendingAerodynamicsApply = false;
+			pendingFluid = m_ImguiPendingFluidPanel;
+			pendingFluidApply = m_ImguiPendingFluidApply;
+			m_ImguiPendingFluidApply = false;
 			pendingBunnyPressChange = m_ImguiPendingBunnyPressChange;
 			pendingBunnyPress = m_ImguiPendingBunnyPressPanel;
 			m_ImguiPendingBunnyPressChange = false;
@@ -4008,6 +4042,65 @@ namespace Riemann
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
 			m_ImguiAerodynamicsPanel.Status = ready
 				? (Next->GetBackend() == settings.Backend ? "Smoke settings applied" : "Smoke settings applied on another backend")
+				: "Backend unavailable";
+		}
+		if (pendingFluidApply && m_FluidSimulation && pendingFluid.SceneGeneration == m_SceneGeneration && m_World)
+		{
+			FluidSimulationSettings settings = m_FluidSimulation->GetSettings();
+			const SceneFieldSimulationDesc& desc = m_World->GetFieldSimulation();
+			settings.Backend = static_cast<FluidBackend>(std::max(0, std::min(pendingFluid.Backend, 4)));
+			settings.AllowBackendFallback = desc.AllowBackendFallback;
+			std::unique_ptr<FluidSimulation> next(new FluidSimulation(settings));
+			bool ready = next->IsInitialized();
+			if (ready)
+			{
+				for (const SceneFieldRegion& region : desc.Regions)
+				{
+					next->AddFluidBox(region.Min, region.Max,
+						region.SetVelocity ? region.Velocity : Vector3::Zero());
+				}
+				FluidRigidCoupling* nextCoupling = nullptr;
+				if (desc.RigidCoupling)
+				{
+					nextCoupling = new FluidRigidCoupling(next.get());
+					if (!nextCoupling->IsValid())
+					{
+						delete nextCoupling;
+						nextCoupling = nullptr;
+						ready = false;
+					}
+				}
+				if (ready)
+				{
+					if (m_FluidCoupling != nullptr && m_World->GetSimulation() != nullptr)
+					{
+						m_World->GetSimulation()->RemoveForceField(m_FluidCoupling);
+						m_FluidCoupling = nullptr;
+					}
+					if (nextCoupling != nullptr)
+					{
+						if (m_World->GetSimulation() == nullptr || !m_World->GetSimulation()->AddForceField(nextCoupling))
+						{
+							delete nextCoupling;
+							nextCoupling = nullptr;
+							ready = false;
+						}
+						else
+						{
+							m_FluidCoupling = nextCoupling;
+						}
+					}
+				}
+				if (ready)
+				{
+					m_FluidSimulation = std::move(next);
+					m_FluidRenderFrame = 0;
+					SubmitFluidSurface();
+				}
+			}
+			std::lock_guard<std::mutex> lock(m_ImguiMutex);
+			m_ImguiFluidPanel.Status = ready
+				? (m_FluidSimulation->GetBackend() == settings.Backend ? "Fluid backend applied" : "Fluid backend applied on another backend")
 				: "Backend unavailable";
 		}
 		if (pendingBunnyPressChange && pendingBunnyPress.SceneGeneration == m_SceneGeneration && m_World)
@@ -4365,6 +4458,10 @@ namespace Riemann
 				m_ImguiSolverPanel.Available[Solver][Backend] = m_BackendAvailability.Solvers[Solver][Backend];
 			}
 		}
+		for (int I = 0; I < 5; ++I)
+		{
+			m_ImguiFluidPanel.Available[I] = m_BackendAvailability.Fluid[I];
+		}
 		const FluidBackend AirBackends[] = { FluidBackend::CPU, FluidBackend::CUDA, FluidBackend::ComputeShader, FluidBackend::Metal };
 		for (int I = 0; I < 4; ++I)
 		{
@@ -4388,6 +4485,18 @@ namespace Riemann
 			;
 		m_CharacterInputActive = m_World && m_World->GetDemoCharacter();
 		m_ImguiAerodynamicsPanel.Active = m_AerodynamicsSimulation && m_AerodynamicsSimulation->HasTracerField();
+		m_ImguiFluidPanel.Active = m_FluidDemoActive && m_FluidSimulation != nullptr;
+		if (m_ImguiFluidPanel.Active)
+		{
+			if (m_ImguiFluidPanel.SceneGeneration != m_SceneGeneration)
+			{
+				m_ImguiFluidPanel.SceneGeneration = m_SceneGeneration;
+				m_ImguiFluidPanel.Backend = static_cast<int>(m_FluidSimulation->GetBackend());
+				m_ImguiFluidPanel.Status.clear();
+				m_ImguiPendingFluidApply = false;
+			}
+			m_ImguiFluidPanel.ActualBackend = static_cast<int>(m_FluidSimulation->GetBackend());
+		}
 		m_ImguiBunnyPressPanel.Active = m_World && m_World->HasBunnyPress();
 		if (m_ImguiBunnyPressPanel.Active && !m_ImguiPendingBunnyPressChange)
 		{

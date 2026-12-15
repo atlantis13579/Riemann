@@ -23,6 +23,7 @@ StructuredBuffer<float> Response : register(t10);
 StructuredBuffer<Face> Faces : register(t11);
 StructuredBuffer<uint> Lookup : register(t12);
 StructuredBuffer<int3> ActiveCells : register(t13);
+Texture3D<float> DivergenceIn : register(t14);
 RWTexture3D<float4> StateOut : register(u0);
 RWTexture3D<float> ScalarOut : register(u1);
 RWStructuredBuffer<float> ResponseOut : register(u2);
@@ -88,13 +89,7 @@ float SurfaceProduct(uint I)
         return;
     int3 P = Id;
     uint I = Id.x + Size.x * (Id.y + Size.y * Id.z);
-    float Base = Diagonal(P), D = Base, Divergence = 0;
-    [unroll] for (int A = 0; A < 3; ++A)
-    {
-        int3 N = P;
-        N[A] -= 1;
-        Divergence += (Velocity[P][A] - (Inside(N) ? Velocity[N][A] : 0)) * sqrt(Weight[A]);
-    }
+    float Base = Diagonal(P), D = Base;
     for (int J = CellRanges[I].x; J < CellRanges[I].y; ++J)
     {
         Entry E = CellEntries[J];
@@ -103,7 +98,7 @@ float SurfaceProduct(uint I)
             Sum += abs(RowEntries[K].Weight);
         D += abs(E.Weight) * Sum;
     }
-    float R = Solid[P] != 0 || D <= 0 ? 0 : -Divergence;
+    float R = Solid[P] != 0 || D <= 0 ? 0 : -DivergenceIn[P];
     float Inv = Solid[P] != 0 || D <= 0 ? 0 : 1 / D;
     StateOut[P] = float4(R, Inv, Base, 0);
 }

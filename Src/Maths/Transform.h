@@ -199,13 +199,13 @@ namespace Maths
 
 		Vector3		Local1ToLocal2Direction(const Vector3& Direction) const
 		{
-			Quaternion quat = transform1.quat * transform2.quat.Conjugate();
+			Quaternion quat = transform2.quat.Conjugate() * transform1.quat;
 			return quat * Direction;
 		}
 
 		Matrix3		Local1ToLocal2RotationMatrix() const
 		{
-			Quaternion quat = transform1.quat * transform2.quat.Conjugate();
+			Quaternion quat = transform2.quat.Conjugate() * transform1.quat;
 			return quat.ToRotationMatrix3();
 		}
 
@@ -216,13 +216,13 @@ namespace Maths
 
 		Vector3		Local2ToLocal1Direction(const Vector3& Direction) const
 		{
-			Quaternion quat = transform2.quat * transform1.quat.Conjugate();
+			Quaternion quat = transform1.quat.Conjugate() * transform2.quat;
 			return quat * Direction;
 		}
 
 		Matrix3		Local2ToLocal1RotationMatrix() const
 		{
-			Quaternion quat = transform2.quat * transform1.quat.Conjugate();
+			Quaternion quat = transform1.quat.Conjugate() * transform2.quat;
 			return quat.ToRotationMatrix3();
 		}
 

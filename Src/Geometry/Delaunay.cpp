@@ -293,9 +293,9 @@ namespace Riemann
 				std::swap(i1y, i2y);
 			}
 
-			Maths::TVector2<Scalar> center = circumcenter(i0x, i0y, i1x, i1y, i2x, i2y);
+			m_center = circumcenter(i0x, i0y, i1x, i1y, i2x, i2y);
 
-			std::sort(ids.begin(), ids.end(), compare<Scalar>{ coords, center });
+			std::sort(ids.begin(), ids.end(), compare<Scalar>{ coords, m_center });
 
 			m_hash_size = static_cast<int>(std::llround(std::ceil(std::sqrt(n))));
 			m_hash.resize(m_hash_size);

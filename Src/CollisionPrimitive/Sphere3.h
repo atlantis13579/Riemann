@@ -57,7 +57,7 @@ namespace Riemann
 			{
 				const Vector3 p[3] = { A, B, C };
 				int max_i = -1;
-				float max_dist = FLT_MAX;
+				float max_dist = -1.0f;
 				for (int i = 0; i < 3; ++i)
 				{
 					const float dd = (p[i] - p[(i + 1) % 3]).SquareLength();

@@ -324,17 +324,18 @@ namespace Riemann
 	{
 		Transform p;
 		p.pos = Vector3::Zero();
-		float vol = 0.0f;
+		float totalMass = 0.0f;
 
 		for (size_t i = 0; i < geoms.size(); ++i)
 		{
 			Geometry* g = geoms[i];
-			p.pos += g->GetPosition() * g->GetMassParameters()->Mass;
-			vol += g->GetMassParameters()->Volume;
+			const float mass = g->GetMassParameters()->Mass;
+			p.pos += g->GetPosition() * mass;
+			totalMass += mass;
 		}
-		if (vol > 1e-6f)
+		if (totalMass > 1e-6f)
 		{
-			p.pos = p.pos / vol;
+			p.pos = p.pos / totalMass;
 		}
 
 		p.quat = (geoms.size() == 1) ? geoms[0]->GetRotation() : Quaternion::One();

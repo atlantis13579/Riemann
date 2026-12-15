@@ -58,15 +58,16 @@ namespace Riemann
 			m_Buckets[idx].emplace_back(pos, val);
 		}
 
-		bool Reomve(const Vector3& pos, const T& val)
+		bool Reomve(const Vector2& pos, const T& val)
 		{
 			uint32_t idx = ComputeHashBucketIndex2D(pos);
 			std::vector<Element>& bucket = m_Buckets[idx];
 			for (size_t i = 0; i < bucket.size(); ++i)
 			{
-				if (bucket[i] == val)
+				if (bucket[i].value == val)
 				{
 					bucket[i] = bucket[bucket.size() - 1];
+					bucket.pop_back();
 					return true;
 				}
 			}
@@ -77,7 +78,7 @@ namespace Riemann
 		{
 			for (size_t j = 0; j < m_Buckets.size(); ++j)
 			{
-				std::vector<Element>& bucket = m_Buckets[j];
+				const std::vector<Element>& bucket = m_Buckets[j];
 				for (size_t i = 0; i < bucket.size(); ++i)
 				{
 					const Element& e = bucket[i];
@@ -209,9 +210,10 @@ namespace Riemann
 			std::vector<Element> &bucket = m_Buckets[idx];
 			for (size_t i = 0; i < bucket.size(); ++i)
 			{
-				if (bucket[i] == val)
+				if (bucket[i].value == val)
 				{
 					bucket[i] = bucket[bucket.size() - 1];
+					bucket.pop_back();
 					return true;
 				}
 			}
@@ -222,7 +224,7 @@ namespace Riemann
 		{
 			for (size_t j = 0; j < m_Buckets.size(); ++j)
 			{
-				std::vector<Element>& bucket = m_Buckets[j];
+				const std::vector<Element>& bucket = m_Buckets[j];
 				for (size_t i = 0; i < bucket.size(); ++i)
 				{
 					const Element& e = bucket[i];

@@ -111,7 +111,7 @@ namespace Riemann
 
 			if (*ndst < 3)
 			{
-				nc = 0;
+				*nc = 0;
 				break;
 			}
 		}
@@ -134,6 +134,8 @@ namespace Riemann
 		bool prev_inside = prev_proj < 0.0f;
 
 		*nc = 0;
+		float min_proj = FLT_MAX;
+		float max_proj = -FLT_MAX;
 
 		for (int j = 0; j < n; ++j)
 		{
@@ -146,17 +148,30 @@ namespace Riemann
 				float d = e12.Dot(edge_normal);
 				Vector3 clipped_point = e1 + (prev_proj / d) * e12;
 				float projection = (clipped_point - v1).Dot(v12);
+				min_proj = std::min(min_proj, projection);
+				max_proj = std::max(max_proj, projection);
 				if (projection < 0.0f)
+				{
 					clipped[(*nc)++] = v1;
+				}
 				else if (projection > v12_sqr_dist)
+				{
 					clipped[(*nc)++] = v2;
+				}
 				else
+				{
 					clipped[(*nc)++] = clipped_point;
+				}
 			}
 
 			prev_proj = curr_proj;
 			prev_inside = cur_inside;
 			e1 = e2;
+		}
+
+		if (max_proj < 0.0f || min_proj > v12_sqr_dist)
+		{
+			*nc = 0;
 		}
 	}
 

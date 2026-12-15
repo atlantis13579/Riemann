@@ -65,6 +65,7 @@ bool Cylinder3::IntersectRayInfinityLength(const Vector3& Origin, const Vector3&
 			*t = h;
 			return true;
 		}
+		return false;
 	}
 	*t = 0.0f;
 	return true;
@@ -72,10 +73,9 @@ bool Cylinder3::IntersectRayInfinityLength(const Vector3& Origin, const Vector3&
 
 bool Cylinder3::IntersectSegment(const Vector3& P0, const Vector3& P1) const
 {
-	Vector3 sa, sb;
-	Vector3 d = P0 - P1, m = sa - P1, n = sb - sa;
-	float md = d.Dot(d);
-	float nd = d.Dot(d);
+	Vector3 d = X1 - X0, m = P0 - X0, n = P1 - P0;
+	float md = m.Dot(d);
+	float nd = n.Dot(d);
 	float dd = d.Dot(d);
 	if (md < 0.0f && md + nd < 0.0f)
 		return false;
@@ -453,13 +453,6 @@ bool Cylinder3::SweepTriangle(const Vector3& Direction, const Vector3 &A, const 
 	if (gjkIntersect.Solve(this, &tri) == GJK_status::Intersect)
 	{
 		ComputeCylinderTriangleSweepResult(*this, Direction, 0.0f, A, B, C, p, n, t);
-		return true;
-	}
-
-	const Box3 bounds = CalculateBoundingVolume();
-	AxisAlignedBox3 boundBox(bounds.Min, bounds.Max);
-	if (boundBox.SweepTriangle(Direction, A, B, C, p, n, t))
-	{
 		return true;
 	}
 

@@ -69,7 +69,7 @@ namespace Riemann
 			m_curr_idx = -1;
 			for (size_t i = 0; i < m_Frames.size(); ++i)
 			{
-				if (m_curr < m_Frames.size())
+				if (m_curr < m_Frames[i])
 				{
 					m_curr_idx = (int)i;
 					break;
@@ -86,7 +86,7 @@ namespace Riemann
 			{
 				Vector3 Force1 = m_Fields[m_curr_idx].GetTensorByPosition(Rigid->X);
 				Vector3 Force2 = m_Fields[m_curr_idx + 1].GetTensorByPosition(Rigid->X);
-				float dt = m_curr_idx > 1 ? (m_curr - m_Frames[m_curr_idx - 1] / m_Frames[m_curr_idx] - m_Frames[m_curr_idx - 1]) : (m_curr / m_Frames[m_curr_idx]);
+				float dt = m_curr_idx > 0 ? ((m_curr - m_Frames[m_curr_idx - 1]) / (m_Frames[m_curr_idx] - m_Frames[m_curr_idx - 1])) : (m_curr / m_Frames[m_curr_idx]);
 				Vector3 Force = LinearInterp(Force1, Force2, dt);
 				Rigid->ApplyForce(Force);
 				return true;

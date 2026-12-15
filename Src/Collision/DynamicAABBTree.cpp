@@ -618,6 +618,11 @@ bool DynamicAABBTree::Widen(int nodeId, const Box3& aabb)
 
 void DynamicAABBTree::Rebuild()
 {
+	if (m_nodeCount == 0 || m_root == -1)
+	{
+		m_root = -1;
+		return;
+	}
 	int* nodes = new int[m_nodeCount];
 	int count = 0;
 

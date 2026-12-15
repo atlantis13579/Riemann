@@ -642,7 +642,32 @@ namespace Riemann
 		    Row->BeginStep(Dt);
 		if (IsSleeping() || IsFrozen())
 		    return;
-		m_Dynamics->IntegrateVelocity(m_Dynamics->ComputeAcceleration(m_Forces, Vector3::Zero(), Wrenches), Dt);
+		const std::vector<double> BaseVelocity = m_Dynamics->GetVelocity();
+		const std::vector<double> K1 = m_Dynamics->ComputeAcceleration(m_Forces, Vector3::Zero(), Wrenches);
+		std::vector<double> StageVelocity(BaseVelocity.size());
+		for (size_t I = 0; I < BaseVelocity.size(); ++I)
+		{
+			StageVelocity[I] = BaseVelocity[I] + 0.5 * Dt * K1[I];
+		}
+		m_Dynamics->SetVelocity(StageVelocity);
+		const std::vector<double> K2 = m_Dynamics->ComputeAcceleration(m_Forces, Vector3::Zero(), Wrenches);
+		for (size_t I = 0; I < BaseVelocity.size(); ++I)
+		{
+			StageVelocity[I] = BaseVelocity[I] + 0.5 * Dt * K2[I];
+		}
+		m_Dynamics->SetVelocity(StageVelocity);
+		const std::vector<double> K3 = m_Dynamics->ComputeAcceleration(m_Forces, Vector3::Zero(), Wrenches);
+		for (size_t I = 0; I < BaseVelocity.size(); ++I)
+		{
+			StageVelocity[I] = BaseVelocity[I] + Dt * K3[I];
+		}
+		m_Dynamics->SetVelocity(StageVelocity);
+		const std::vector<double> K4 = m_Dynamics->ComputeAcceleration(m_Forces, Vector3::Zero(), Wrenches);
+		for (size_t I = 0; I < BaseVelocity.size(); ++I)
+		{
+			StageVelocity[I] = BaseVelocity[I] + (Dt / 6.0) * (K1[I] + 2.0 * K2[I] + 2.0 * K3[I] + K4[I]);
+		}
+		m_Dynamics->SetVelocity(StageVelocity);
 		Synchronize(false);
 		UpdateControlResponses();
 		RagdollVelocityContext Context;

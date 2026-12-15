@@ -33,7 +33,12 @@ case "${BUILD_TYPE}" in
 		;;
 esac
 
-mapfile -d '' SOURCES < <(find "${SRC_DIR}" -type f -name '*.cpp' -print0 | sort -z)
+mapfile -d '' SOURCES < <(find "${SRC_DIR}" -type f -name '*.cpp' \
+	! -path "${SRC_DIR}/RigidBodyDynamics/AerodynamicsWorld.cpp" \
+	! -path "${SRC_DIR}/Modules/Robotics/RobotDemo.cpp" \
+	! -path "${SRC_DIR}/Modules/Robotics/RoboticsTraining.cpp" \
+	! -path "${SRC_DIR}/Modules/Robotics/RoboticsTrainingController.cpp" \
+	-print0 | sort -z)
 
 if ((${#SOURCES[@]} == 0)); then
 	echo "No source files found under ${SRC_DIR}" >&2

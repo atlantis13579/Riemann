@@ -133,6 +133,10 @@ namespace Riemann
 			    U1 = U0.Cross(fabsf(U0.x) < 0.8f ? Vector(1, 0, 0) : Vector(0, 1, 0));
 			U1 = U1 / fmaxf(U1.Length(), 1.e-6f);
 			const Vector U2 = U0.Cross(U1) * (Result.V.Determinant() < 0 ? -1.0f : 1.0f);
+			if (F.Column(2).Dot(U2) < 0.0f)
+			{
+				Result.Stretch.z = -Result.Stretch.z;
+			}
 			Result.U.SetColumn(0, U0); Result.U.SetColumn(1, U1); Result.U.SetColumn(2, U2);
 			return Result;
 		}
@@ -155,7 +159,7 @@ namespace Riemann
 			const Matrix Rotation = S.U * S.V.Transpose();
 			const float J = fmaxf(F.Determinant(), 1.e-6f);
 			const Matrix Snow = (F - Rotation) * F.Transpose() * (2 * Mu) + Matrix::Identity() * (Lambda * J * (J - 1));
-			const Vector Strain(logf(S.Stretch.x), logf(S.Stretch.y), logf(S.Stretch.z));
+			const Vector Strain(logf(fmaxf(S.Stretch.x, 1.e-6f)), logf(fmaxf(S.Stretch.y, 1.e-6f)), logf(fmaxf(S.Stretch.z, 1.e-6f)));
 			const float Trace = Strain.x + Strain.y + Strain.z;
 			const Vector Principal = Strain * (2 * Mu) + Vector(1,1,1) * (Lambda * Trace);
 			const Matrix Sand = S.U * Diagonal(Principal) * S.U.Transpose();
@@ -165,7 +169,7 @@ namespace Riemann
 		{
 			const SVD S = Decompose(Trial);
 			float Mu, Lambda; Lame(M, Jp, Mu, Lambda);
-			Vector Strain(logf(S.Stretch.x), logf(S.Stretch.y), logf(S.Stretch.z));
+			Vector Strain(logf(fmaxf(S.Stretch.x, 1.e-6f)), logf(fmaxf(S.Stretch.y, 1.e-6f)), logf(fmaxf(S.Stretch.z, 1.e-6f)));
 			// Stress-free dilation must close before the grains resist compression.
 			if (LogVolumeCorrection)
 			    Strain = Strain + Vector(1, 1, 1) * (*LogVolumeCorrection / 3);

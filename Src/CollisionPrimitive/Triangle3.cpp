@@ -278,7 +278,7 @@ bool Triangle3::IntersectSegmentEx(const Vector3& P0, const Vector3& P1, Segment
 	}
 
 	Result.Type = IntersectionType::Empty;
-	return true;
+	return false;
 }
 
 // static

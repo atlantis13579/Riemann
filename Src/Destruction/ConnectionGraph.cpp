@@ -486,25 +486,50 @@ namespace Riemann
 		}
 
 		std::vector<float> ShockStrength(mBondLists.size(), -1.0f);
-		std::vector<int> ExpandQueue(1, Seed);
+		std::vector<std::pair<float, int>> Heap;
+		Heap.emplace_back(Strength, Seed);
 		ShockStrength[(size_t)Seed] = Strength;
 
-		while (!ExpandQueue.empty())
+		while (!Heap.empty())
 		{
-			const int Node = ExpandQueue.back();
-			ExpandQueue.pop_back();
+			std::pop_heap(Heap.begin(), Heap.end());
+			const std::pair<float, int> Top = Heap.back();
+			Heap.pop_back();
+			const int Node = Top.second;
+			if (Top.first < ShockStrength[(size_t)Node])
+			{
+				continue;
+			}
+
+			const float NextValue = Top.first * PropagationFactor;
 			for (const Bond& ExistingBond : mBondLists[(size_t)Node].Bonds)
 			{
 				const int Other = ExistingBond.GetOther(Node);
-				if (!IsValidNode(Other) || ShockStrength[(size_t)Other] >= 0.0f)
+				if (IsValidNode(Other) && NextValue > ShockStrength[(size_t)Other])
+				{
+					ShockStrength[(size_t)Other] = NextValue;
+					Heap.emplace_back(NextValue, Other);
+					std::push_heap(Heap.begin(), Heap.end());
+				}
+			}
+		}
+
+		for (size_t NodeIdx = 0; NodeIdx < mBondLists.size(); ++NodeIdx)
+		{
+			const int Node = (int)NodeIdx;
+			if (ShockStrength[NodeIdx] < 0.0f)
+			{
+				continue;
+			}
+			for (const Bond& ExistingBond : mBondLists[NodeIdx].Bonds)
+			{
+				const int Other = ExistingBond.GetOther(Node);
+				if (!IsValidNode(Other) || Node > Other)
 				{
 					continue;
 				}
-
-				const float Value = ShockStrength[(size_t)Node] * PropagationFactor;
-				ShockStrength[(size_t)Other] = Value;
-				ExpandQueue.push_back(Other);
-				if (Value >= 1.0f && Value > ExistingBond.strength)
+				const float Peak = std::max(ShockStrength[NodeIdx], ShockStrength[(size_t)Other]) * PropagationFactor;
+				if (Peak >= 1.0f && Peak > ExistingBond.strength)
 				{
 					Breaks.emplace_back(Node, Other);
 				}

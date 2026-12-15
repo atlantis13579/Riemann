@@ -30,11 +30,7 @@ public:
 				T s = (T)0;
 				for (int k = 0; k < i; ++k)
 				{
-					s += L[i * N + k] * U[k * N + i];
-				}
-				for (int k = i + 1; k < N; ++k)
-				{
-					s += L[i * N + k] * U[k * N + i];
+					s += L[i * N + k] * U[k * N + j];
 				}
 
 				U[i * N+j] = A[i * N + j] - s;
@@ -52,11 +48,7 @@ public:
 					T s = (T)0;
 					for (int k = 0; k < i; ++k)
 					{
-						s += L[i * N + k] * U[k * N + i];
-					}
-					for (int k = i+1; k < N; ++k)
-					{
-						s += L[i * N + k] * U[k * N + i];
+						s += L[j * N + k] * U[k * N + i];
 					}
 
 					L[j * N + i] = (A[j * N + i] - s) / U[i * N + i];

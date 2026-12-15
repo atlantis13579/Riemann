@@ -45,7 +45,8 @@ private:
 
 		memcpy(r, a, sizeof(T) * m * n);
 
-		for (int i = 0; i < n; ++i)
+		const int k_max = m < n ? m : n;
+		for (int i = 0; i < k_max; ++i)
 		{
 			for (int j = 0; j < m - i; ++j)
 			{
@@ -55,6 +56,10 @@ private:
 
 			v[0] += v[0] > 0 ? norm : -norm;
 			norm = compute_norm(v, m - i);
+			if (norm <= (T)1e-12)
+			{
+				continue;
+			}
 
 			for (int j = 0; j < m - i; ++j)
 			{
@@ -74,22 +79,23 @@ private:
 
 			// Q += Q * H;
 			gemm_block(q, h, m, m, m, 0, m - 1, i, m - 1, i, m - 1, buffer);
-			gema_block(q, buffer, m, n, 0, m - 1, i, m - 1, q);
+			gema_block(q, buffer, m, m, 0, m - 1, i, m - 1, q);
 		}
 
-		for (int i = 0; i < n; ++i)
+		for (int i = 0; i < k_max; ++i)
 		{
 			if (r[i*n+i] >= 0)
+			{
 				continue;
+			}
 
 			for (int j = 0; j < n; ++j)
 			{
 				r[i*n+j] = -r[i*n+j];
-				q[j*m+i] = -q[j*m+i];
 			}
-			for (int r = n; r < m; ++r)
+			for (int j = 0; j < m; ++j)
 			{
-				q[r*m+i] = -q[r*m+i];
+				q[j*m+i] = -q[j*m+i];
 			}
 		}
 

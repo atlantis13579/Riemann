@@ -67,6 +67,7 @@ private:
 		struct BackendAvailability
 		{
 			bool Solvers[4][5]{};
+			bool Fluid[5]{};
 			bool Incompressible[5]{};
 			bool Snow[5]{};
 			bool Sand[5]{};
@@ -306,6 +307,17 @@ private:
 		};
 		AerodynamicsPanelState m_ImguiAerodynamicsPanel, m_ImguiPendingAerodynamicsPanel;
 		bool m_ImguiPendingAerodynamicsApply = false;
+		struct FluidPanelState
+		{
+			bool Available[5]{};
+			bool Active = false;
+			int Backend = 0;
+			int ActualBackend = 0;
+			unsigned int SceneGeneration = 0;
+			std::string Status;
+		};
+		FluidPanelState m_ImguiFluidPanel, m_ImguiPendingFluidPanel;
+		bool m_ImguiPendingFluidApply = false;
 		struct BunnyPressPanelState
 		{
 			bool Active = false;

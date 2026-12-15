@@ -81,7 +81,7 @@ public:
 				}
 			}
 
-			if (fabs(maxVal) < zero)
+			if (fabs(maxVal) <= (T)1e-12)
 			{
 				if (needInverse)
 				{

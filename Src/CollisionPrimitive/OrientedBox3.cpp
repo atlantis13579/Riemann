@@ -44,7 +44,7 @@ OrientedBox3 OrientedBox3::ComputeBoundingOBB_PCA(const Vector3* points, int n)
 
 	for (int i = 0; i < n; ++i)
 	{
-		Vector3 p = (box.Rotation * (points[i] - CenterOfMass)).Abs();
+		Vector3 p = ((points[i] - CenterOfMass) * box.Rotation).Abs();
 		box.Extent.x = std::max(box.Extent.x, p.x);
 		box.Extent.y = std::max(box.Extent.y, p.y);
 		box.Extent.z = std::max(box.Extent.z, p.z);
@@ -88,7 +88,7 @@ static bool OBBIntersectOBB(const Vector3& ca, const Vector3& ea, const Matrix3&
 	Vector3 t = cb - ca;
 
 	// Bring translation into a's coordinate frame
-	t = Vector3(t.Dot(ua[0]), t.Dot(ua[1]), t.Dot(ua[2]));
+	t = Vector3(t.Dot(ua.Column(0)), t.Dot(ua.Column(1)), t.Dot(ua.Column(2)));
 
 	Matrix3 R, AbsR;
 	float ra, rb;
@@ -100,7 +100,7 @@ static bool OBBIntersectOBB(const Vector3& ca, const Vector3& ea, const Matrix3&
 	for (int i = 0; i < 3; i++)
 		for (int j = 0; j < 3; j++)
 		{
-			R[i][j] = ua[i].Dot(ub[j]);
+			R[i][j] = ua.Column(i).Dot(ub.Column(j));
 			AbsR[i][j] = fabsf(R[i][j]) + EPLISON;
 		}
 
@@ -136,6 +136,7 @@ static bool OBBIntersectOBB(const Vector3& ca, const Vector3& ea, const Matrix3&
 
 	// Test Axis L = A0 x B2
 	ra = ea[1] * AbsR[2][2] + ea[2] * AbsR[1][2];
+	rb = eb[0] * AbsR[0][1] + eb[1] * AbsR[0][0];
 	if (fabsf(t[2] * R[1][2] - t[1] * R[2][2]) > ra + rb)
 	    return false;
 

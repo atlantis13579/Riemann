@@ -309,7 +309,7 @@ namespace Riemann
 
 	static bool VoxelIntersects(const Voxel* v1, const Voxel* v2, uint16_t Thr)
 	{
-		return v2->ymin <= v1->ymax - Thr && v2->ymax >= v1->ymin + Thr;
+		return (int)v2->ymin <= (int)v1->ymax + 1 - (int)Thr && (int)v2->ymax + 1 >= (int)v1->ymin + (int)Thr;
 	}
 
 	static Voxel* FindVoxel(Voxel* v, uint32_t data)
@@ -602,6 +602,11 @@ namespace Riemann
 
 	void		VoxelField::FilterTopNByVolume(const std::unordered_map<int, uint64_t>& volumes, int TopN)
 	{
+		if (TopN <= 0)
+		{
+			Filter([](Voxel*) { return true; });
+			return;
+		}
 		if ((int)volumes.size() > TopN)
 		{
 			std::vector<uint64_t> volume_list;
@@ -615,7 +620,7 @@ namespace Riemann
 			std::function<bool(Voxel*)> filter_func = [&volumes, area_thr](Voxel *v)
 			{
 				auto it = volumes.find(v->data);
-				if (it != volumes.end() && it->second <= area_thr)
+				if (it != volumes.end() && it->second < area_thr)
 				{
 					return true;
 				}

@@ -240,7 +240,7 @@ namespace Maths
 
 	inline bool	IsFloatInf(float x)
 	{
-		return x >= std::numeric_limits<float>::max() || x == std::numeric_limits<float>::infinity();
+		return std::isinf(x);
 	}
 
 	inline bool IsFloatNan(float f)
@@ -250,7 +250,7 @@ namespace Maths
 
 	inline bool IsFloatValid(float f)
 	{
-		return (f == f) && (f != NAN) && (f != INFINITY) && (f != INFINITY);
+		return std::isfinite(f);
 	}
 
 	template <typename T>

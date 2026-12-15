@@ -832,7 +832,7 @@ namespace Riemann
 							CellIndex(X, Y, Z - 1),
 							CellIndex(X, Y, Z),
 							CellIndex(X - 1, Y, Z),
-							bAInside);
+							!bAInside);
 					}
 				}
 			}

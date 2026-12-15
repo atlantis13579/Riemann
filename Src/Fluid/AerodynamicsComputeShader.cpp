@@ -130,7 +130,7 @@ namespace Riemann
 				}
 				ID3D11Buffer* CB = m_CouplingConstants.Get(); m_Context->CSSetConstantBuffers(0, 1, &CB);
 				ID3D11ShaderResourceView* SRVs[] = { m_PressureState.SRV.Get(), m_SurfacePressure.SRV.Get(), m_PreviousPressure.SRV.Get(), m_V[0].SRV.Get(), m_Wall.SRV.Get(), m_Solid.SRV.Get(),
-					m_Rows.SRV.Get(), m_RowEntries.SRV.Get(), m_Cells.SRV.Get(), m_CellEntries.SRV.Get(), m_Response.SRV.Get(), m_Faces.SRV.Get(), m_Lookup.SRV.Get(), m_ActiveCells.SRV.Get() };
+					m_Rows.SRV.Get(), m_RowEntries.SRV.Get(), m_Cells.SRV.Get(), m_CellEntries.SRV.Get(), m_Response.SRV.Get(), m_Faces.SRV.Get(), m_Lookup.SRV.Get(), m_ActiveCells.SRV.Get(), m_Divergence.SRV.Get() };
 				ID3D11UnorderedAccessView* UAVs[8] = {};
 				if (Kernel == CInitialize)
 				{
@@ -158,14 +158,14 @@ namespace Riemann
 				    UAVs[6] = m_V[1].UAV.Get();
 				    UAVs[7] = m_SurfaceWall.UAV.Get();
 				}
-				m_Context->CSSetShaderResources(0, 14, SRVs); m_Context->CSSetUnorderedAccessViews(0, 8, UAVs, nullptr);
+				m_Context->CSSetShaderResources(0, 15, SRVs); m_Context->CSSetUnorderedAccessViews(0, 8, UAVs, nullptr);
 				m_Context->CSSetShader(m_CouplingKernels[Kernel].Get(), nullptr, 0);
 				if (Kernel == CInitialize || Kernel == CRelax || Kernel == CApply)
 				    m_Context->Dispatch((m_P.Size[0] + 7) / 8, (m_P.Size[1] + 3) / 4, (m_P.Size[2] + 3) / 4);
 				else
 				    m_Context->Dispatch(std::max(1u, Groups), 1, 1);
-				std::fill(SRVs, SRVs + 14, nullptr); std::fill(UAVs, UAVs + 8, nullptr);
-				m_Context->CSSetShaderResources(0, 14, SRVs); m_Context->CSSetUnorderedAccessViews(0, 8, UAVs, nullptr);
+				std::fill(SRVs, SRVs + 15, nullptr); std::fill(UAVs, UAVs + 8, nullptr);
+				m_Context->CSSetShaderResources(0, 15, SRVs); m_Context->CSSetUnorderedAccessViews(0, 8, UAVs, nullptr);
 				if (Kernel == CRelax)
 				{
 				    std::swap(m_PreviousPressure, m_SurfacePressure);

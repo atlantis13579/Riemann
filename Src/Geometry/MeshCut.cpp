@@ -901,7 +901,7 @@ namespace Riemann
 			{
 				if (CountValidTriangles(*Boolean.Result) > 0)
 				{
-					Boolean.Result->FixTriangleOrientation(false);
+					Boolean.Result->FixTriangleOrientation(true);
 					Boolean.Result->CalculateWeightAverageNormals();
 					Boolean.Result->BuildBounds();
 					*ResultOut = *Boolean.Result;
@@ -1423,7 +1423,7 @@ namespace Riemann
 				{
 					PlanarCutPiece Piece;
 					Piece.Mesh = *Boolean.Result;
-					Piece.Mesh.FixTriangleOrientation(false);
+					Piece.Mesh.FixTriangleOrientation(true);
 					Piece.Mesh.CalculateWeightAverageNormals();
 					Piece.Mesh.BuildBounds();
 					Piece.Center = Piece.Mesh.GetBounds().GetCenter();

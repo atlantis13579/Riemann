@@ -131,16 +131,22 @@ namespace Riemann
 		BitSet(const std::initializer_list<uint32_t>& list)
 		{
 			m_size = 0;
+			if (list.size() == 0)
+			{
+				return;
+			}
 			for (uint32_t i : list)
 			{
 				if (i > m_size)
+				{
 					m_size = i;
-			};
+				}
+			}
 			m_size = m_size + 1;
 			m_data.resize((m_size + 63) / 64, 0);
 			for (uint32_t i : list)
 			{
-				m_data[i >> 6] |= (1LL << (i & 63));
+				m_data[i >> 6] |= (1ULL << (i & 63));
 			}
 		}
 
@@ -150,7 +156,7 @@ namespace Riemann
 			m_data.resize((m_size + 63) / 64, 0);
 			for (uint32_t i : list)
 			{
-				m_data[i >> 6] |= (1LL << (i & 63));
+				m_data[i >> 6] |= (1ULL << (i & 63));
 			}
 		}
 
@@ -226,12 +232,12 @@ namespace Riemann
 				{
 					m_data[i] = 0;
 				}
-				if (m_size > 0)
+				if (m_size > 0 && (m_size & 63) != 0)
 				{
 					size_t k = (m_size + 63) / 64 - 1;
 					for (int i = m_size & 63; i < 64; ++i)
 					{
-						m_data[k] &= ~(1LL << i);
+						m_data[k] &= ~(1ULL << i);
 					}
 				}
 				m_size = new_size;

@@ -158,7 +158,7 @@ namespace Riemann
 				continue;
 			}
 
-			return GET_INDEX(p);
+			return -1;
 		}
 
 		return -1;

@@ -115,7 +115,7 @@ namespace Riemann
 		void modify(int i, T* node)
 		{
 			int parent = (i - 1) / 2;
-			if (node < m_heap[parent])
+			if (i > 0 && *node < *m_heap[parent])
 			{
 				bubbleUp(i, node);
 			}

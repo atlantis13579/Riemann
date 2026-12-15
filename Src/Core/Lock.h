@@ -39,10 +39,7 @@ namespace Riemann
 				return;
 			std::unique_lock<std::mutex> ulock(lock);
 			value += v;
-			if (v > 1)
-				cv.notify_all();
-			else
-				cv.notify_one();
+			cv.notify_all();
 		}
 
 		inline void		Wait(int v)
