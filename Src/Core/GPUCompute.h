@@ -557,7 +557,7 @@ namespace Riemann
             {
                 @autoreleasepool
                 {
-                    id<MTLLibrary> &library = Libraries[source];
+                    __strong id<MTLLibrary> &library = Libraries[source];
                     if (!library)
                     {
                         MTLCompileOptions *options = [[MTLCompileOptions alloc] init];

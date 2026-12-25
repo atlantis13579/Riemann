@@ -972,8 +972,11 @@ namespace Riemann
 		if (desc.Type == "aerodynamics3d")
 		{
 			const Riemann::AerodynamicsSimulationSettings& Settings = desc.Aerodynamics;
+			// Renderers without native density-volume support can still draw the
+			// simulation through the marching-cubes mesh fallback, so only the
+			// missing render thread and region overrides disqualify the demo.
 			if (Settings.Algorithm == AerodynamicsAlgorithm::Incompressible
-				&& (!m_RenderThread || (!m_RenderThread->SupportsDensityVolume() && Settings.Combustion.Rate == 0.0f) || !desc.Regions.empty()))
+				&& (!m_RenderThread || !desc.Regions.empty()))
 				return false;
 			AerodynamicsRigidCouplingSettings Coupling;
 			Coupling.SurfaceSamplesPerAxis = desc.SurfaceSamplesPerAxis; Coupling.DragCoefficient = desc.DragCoefficient;

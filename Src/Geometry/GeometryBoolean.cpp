@@ -829,12 +829,12 @@ namespace Riemann
 				}
 				PtIndices.clear();
 
-				int nums = (int)FaceVertices.count(TID);
-				auto it = FaceVertices.find(TID);
-				while (nums--)
+				// multimap::find may return any element with an equivalent key,
+				// not necessarily the first one, so gather the full equal range.
+				auto FaceRange = FaceVertices.equal_range(TID);
+				for (auto it = FaceRange.first; it != FaceRange.second; ++it)
 				{
 					PtIndices.push_back(it->second);
-					++it;
 				}
 
 				PointOnMesh& Pt = IntersectionVerts[PtIdx];
@@ -896,12 +896,10 @@ namespace Riemann
 
 				PtIndices.clear();
 
-				int nums = (int)EdgeVertices.count(EID);
-				auto it = EdgeVertices.find(EID);
-				while (nums--)
+				auto EdgeRange = EdgeVertices.equal_range(EID);
+				for (auto it = EdgeRange.first; it != EdgeRange.second; ++it)
 				{
 					PtIndices.push_back(it->second);
-					++it;
 				}
 
 				PointOnMesh& Pt = IntersectionVerts[PtIdx];

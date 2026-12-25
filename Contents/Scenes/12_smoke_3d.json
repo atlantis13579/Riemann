@@ -5,7 +5,7 @@
     "type": "aerodynamics3d",
     "algorithm": "incompressible",
     "backend": "cuda",
-    "allowBackendFallback": false,
+    "allowBackendFallback": true,
     "boundsMin": [-2.4, 0.0, -2.4],
     "boundsMax": [2.4, 8.0, 2.4],
     "resolution": [80, 128, 80],
