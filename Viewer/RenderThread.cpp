@@ -12,6 +12,11 @@ namespace Riemann
 		return m_Renderer != nullptr && m_Renderer->SupportsDensityVolume();
 	}
 
+	bool RenderThread::SupportsFluidParticles() const
+	{
+		return m_Renderer != nullptr && m_Renderer->SupportsFluidParticles();
+	}
+
 	RenderThread::RenderThread(Renderer* renderer)
 		: m_Renderer(renderer)
 		, m_RenderFps(0.0)
@@ -78,6 +83,53 @@ namespace Riemann
 			m_Pending.push_back(std::move(command));
 		}
 		m_Condition.notify_one();
+	}
+
+	void RenderThread::SubmitAndWait(Command command)
+	{
+		if (!command)
+		{
+			return;
+		}
+		if (!m_Started || std::this_thread::get_id() == m_Thread.get_id())
+		{
+			if (m_Renderer != nullptr)
+			{
+				command(*m_Renderer);
+			}
+			return;
+		}
+
+		std::mutex doneMutex;
+		std::condition_variable doneCond;
+		bool done = false;
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			if (!m_Running)
+			{
+				if (m_Renderer != nullptr)
+				{
+					command(*m_Renderer);
+				}
+				return;
+			}
+			m_Pending.push_back([&command, &doneMutex, &doneCond, &done](Renderer& renderer)
+			{
+				command(renderer);
+				{
+					std::lock_guard<std::mutex> doneLock(doneMutex);
+					done = true;
+				}
+				doneCond.notify_one();
+			});
+		}
+		m_Condition.notify_one();
+
+		std::unique_lock<std::mutex> waitLock(doneMutex);
+		doneCond.wait(waitLock, [&done]()
+		{
+			return done;
+		});
 	}
 
 	double RenderThread::GetRenderFps() const

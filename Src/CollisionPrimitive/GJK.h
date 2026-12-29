@@ -35,7 +35,7 @@ namespace Riemann
 			distance = -1.0f;
 			closest = Vector3::Zero();
 			result.Init(shape);
-			result.AddPoint(InitGuess.SquareLength() > 0 ? InitGuess : -Vector3::UnitX());
+			result.AddPoint(InitGuess.SquareLength() > 0.0f ? InitGuess : -Vector3::UnitX());
 			Vector3 v = result.v[0].pos;
 
 			int nlastp = 0;
@@ -43,8 +43,8 @@ namespace Riemann
 
 			const int maxIterations = GJK_MAX_ITERATIONS;
 			float max_acc = 0.0f;
-			int iter = 0;
-			while (iter++ < maxIterations)
+			bool terminated = false;
+			for (int iter = 0; iter < maxIterations; ++iter)
 			{
 				distance = v.Length();
 				closest = v;
@@ -58,7 +58,7 @@ namespace Riemann
 				const Vector3& p = result.LastPoint();
 				if (CheckDuplicated(lastp, p))
 				{
-					// Find duplicate point, stop searching to avoid infinite loop
+					terminated = true;
 					break;
 				}
 				else
@@ -67,39 +67,43 @@ namespace Riemann
 					lastp[nlastp] = p;
 				}
 
-				float acc = DotProduct(v, p) / distance;
+				const float acc = DotProduct(v, p) / distance;
 				max_acc = acc > max_acc ? acc : max_acc;
 
 				// Exceed accuracy, stop searching
 				if (distance - max_acc <= GJK_ACCURACY * distance)
 				{
+					terminated = true;
 					break;
 				}
 
 				unsigned int mask = 0;
-				float prev_sq_length = v.SquareLength();
+				const float prev_sq_length = v.SquareLength();
 				if (!result.GetClosestToOrigin(v, mask))
 				{
+					terminated = true;
 					break;
 				}
 
-				float sq_length = v.SquareLength();
+				const float sq_length = v.SquareLength();
+				if (mask == 0b1111 || sq_length <= GJK_MIN_DISTANCE * GJK_MIN_DISTANCE)
+				{
+					result.Update(mask);
+					distance = sqrtf(sq_length);
+					closest = v;
+					return GJK_status::Intersect;
+				}
+
 				if (sq_length >= prev_sq_length)
 				{
-					break;		// we've converged, stop searching
+					terminated = true;
+					break;
 				}
 
 				result.Update(mask);
+			}
 
-				if (mask == 0b1111)
-				{
-					// inside the tetrahedron
-					assert(sq_length < GJK_MIN_DISTANCE);
-					return GJK_status::Intersect;
-				}
-			};
-
-			return iter >= maxIterations ? GJK_status::Failed : GJK_status::NotIntersect;
+			return terminated ? GJK_status::NotIntersect : GJK_status::Failed;
 		}
 
 		template<class Shape1, class Shape2>
@@ -113,10 +117,11 @@ namespace Riemann
 	private:
 		static bool CheckDuplicated(Vector3 lastp[4], const Vector3& p)
 		{
+			const float epsSq = GJK_DUPLICATED_EPS * GJK_DUPLICATED_EPS;
 			for (int i = 0; i < 4; ++i)
 			{
-				Vector3 diff = p - lastp[i];
-				if (diff.SquareLength() < GJK_DUPLICATED_EPS)
+				const Vector3 diff = p - lastp[i];
+				if (diff.SquareLength() < epsSq)
 				{
 					return true;
 				}
@@ -168,42 +173,50 @@ namespace Riemann
 			float ht = 0.0f;
 			Vector3 x = Origin;
 			Vector3 v = x - shape->Center();
-			Vector3 lastNormal = v;
+			if (v.SquareLength() <= 1e-12f)
+			{
+				v = -Direction.SafeUnit();
+				if (v.SquareLength() <= 1e-12f)
+				{
+					v = Vector3::UnitX();
+				}
+			}
+			Vector3 lastNormal = -Direction.SafeUnit();
+			if (lastNormal.SquareLength() <= 1e-12f)
+			{
+				lastNormal = v.SafeUnit();
+			}
 			bool allow_restart = false;
 
 			const int maxIterations = GJK_MAX_ITERATIONS;
-			int iter = 0;
-			while (iter++ < maxIterations)
+			bool terminated = false;
+			for (int iter = 0; iter < maxIterations; ++iter)
 			{
-				Vector3 p = shape->Support(v);
-				Vector3 w = x - p;
+				const Vector3 p = shape->Support(v);
+				const Vector3 w = x - p;
 
-				float vw = v.Dot(w);
+				const float vw = v.Dot(w);
 
 				bool advanced = false;
 				if (vw > 0.0f)
 				{
-					float vr = v.Dot(Direction);
+					const float vr = v.Dot(Direction);
 					if (vr >= 0.0f)
 					{
+						terminated = true;
 						break;
 					}
 
-					float delta = vw / vr;
-
-					// Exceed accuracy, stop searching
-					if (ht - delta <= GJK_ACCURACY * ht)
+					const float delta = vw / vr;
+					const float nextHt = ht - delta;
+					if (!std::isfinite(nextHt) || nextHt >= max_t)
 					{
+						terminated = true;
 						break;
 					}
-					ht -= delta;
+					ht = nextHt;
 					lastNormal = v;
 					advanced = true;
-
-					if (ht >= max_t)
-					{
-						break;
-					}
 
 					x = Origin + ht * Direction;
 
@@ -213,7 +226,14 @@ namespace Riemann
 					allow_restart = true;
 				}
 
-				mP[dimension++] = p;
+				if (dimension == 4)
+				{
+					mP[3] = p;
+				}
+				else
+				{
+					mP[dimension++] = p;
+				}
 
 				for (int i = 0; i < dimension; ++i)
 				{
@@ -222,14 +242,13 @@ namespace Riemann
 
 				result.SetPoints(dimension, mY);
 
-				const float prev_sq_length = advanced ? FLT_MAX : v.SquareLength();
+				const float prev_sq_length = (advanced || iter == 0) ? FLT_MAX : v.SquareLength();
 				unsigned int mask = 0;
 				if (!result.GetClosestToOrigin(v, mask))
 				{
-					// Only allow 1 restart, if we still can't get a closest point
-					// we're so close that we return this as a hit
 					if (!allow_restart)
 					{
+						terminated = true;
 						break;
 					}
 
@@ -248,19 +267,33 @@ namespace Riemann
 				}
 
 				const float sq_length = v.SquareLength();
-				if (sq_length >= prev_sq_length)
+				if (mask == 0b1111 || sq_length <= GJK_MIN_DISTANCE * GJK_MIN_DISTANCE)
 				{
-					break;		// we've converged, stop searching
-				}
-
-				if (mask == 0b1111)
-				{
-					// inside the tetrahedron
-					assert(sq_length < GJK_MIN_DISTANCE);
 					time = ht;
 					position = x;
 					normal = lastNormal.SafeUnit();
 					return GJK_status::Intersect;
+				}
+
+				if (sq_length >= prev_sq_length)
+				{
+					if (allow_restart)
+					{
+						allow_restart = false;
+						mP[0] = p;
+						dimension = 1;
+						v = x - p;
+						if (v.SquareLength() <= GJK_MIN_DISTANCE * GJK_MIN_DISTANCE)
+						{
+							time = ht;
+							position = x;
+							normal = lastNormal.SafeUnit();
+							return GJK_status::Intersect;
+						}
+						continue;
+					}
+					terminated = true;
+					break;
 				}
 
 				result.Update(mask);
@@ -273,17 +306,9 @@ namespace Riemann
 					}
 				}
 				dimension = newDimension;
-
-				if (sq_length <= GJK_MIN_DISTANCE * GJK_MIN_DISTANCE)
-				{
-					time = ht;
-					position = x;
-					normal = lastNormal.SafeUnit();
-					return GJK_status::Intersect;
-				}
 			}
 
-			return iter >= maxIterations ? GJK_status::Failed : GJK_status::NotIntersect;
+			return terminated ? GJK_status::NotIntersect : GJK_status::Failed;
 		}
 	};
 
@@ -295,12 +320,21 @@ namespace Riemann
 		{
 			MinkowskiSum<Shape, CastShape> sum(shape, cast_shape);
 			GJKRaycast gjk;
-			GJK_status status = gjk.Solve(Vector3::Zero(), Direction, &sum);
+			const GJK_status status = gjk.Solve(Vector3::Zero(), Direction, &sum);
 			if (status == GJK_status::Intersect)
 			{
-				*t = gjk.time;
-				*n = gjk.normal;
-				*p = gjk.position;
+				if (t != nullptr)
+				{
+					*t = gjk.time;
+				}
+				if (n != nullptr)
+				{
+					*n = gjk.normal;
+				}
+				if (p != nullptr)
+				{
+					*p = gjk.position;
+				}
 				return true;
 			}
 			return false;

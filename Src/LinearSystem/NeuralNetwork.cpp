@@ -73,9 +73,20 @@ namespace Maths
 
 		void Linear::Forward(const std::vector<float>& Input)
 		{
-			gemm(m_Weights.data(), Input.data(), static_cast<int>(GetOutputSize()), static_cast<int>(GetInputSize()), 1, m_Output.data());
-			for (size_t I = 0; I < m_Bias.size(); ++I)
-				m_Output[I] += m_Bias[I];
+			const size_t Outputs = GetOutputSize();
+			const size_t Inputs = GetInputSize();
+			const float* Weights = m_Weights.data();
+			const float* In = Input.data();
+			for (size_t Row = 0; Row < Outputs; ++Row)
+			{
+				const float* RowWeights = Weights + Row * Inputs;
+				float Sum = Row < m_Bias.size() ? m_Bias[Row] : 0.0f;
+				for (size_t Col = 0; Col < Inputs; ++Col)
+				{
+					Sum += RowWeights[Col] * In[Col];
+				}
+				m_Output[Row] = Sum;
+			}
 		}
 
 		Activation::Activation(size_t Width, NeuralLayerType Type) : NeuralModule(Width, Width), m_Type(Type)

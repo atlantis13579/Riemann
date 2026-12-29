@@ -485,20 +485,30 @@ namespace Riemann
 
 				DisjointSet LocalSet;
 				LocalSet.Reset(Incidents.size());
-				for (const std::pair<const Riemann::EdgeKey, std::vector<Riemann::EdgeUse>>& Pair : EdgeMap)
+				for (size_t I = 0; I < Incidents.size(); ++I)
 				{
-					if (Pair.first.A != V && Pair.first.B != V)
+					const RepairTriangle& Tri = Triangles[Incidents[I]];
+					for (int K = 0; K < 3; ++K)
 					{
-						continue;
-					}
-					const std::vector<EdgeUse>& Uses = Pair.second;
-					for (size_t I = 1; I < Uses.size(); ++I)
-					{
-						auto It0 = LocalIndex.find(Uses[0].Triangle);
-						auto It1 = LocalIndex.find(Uses[I].Triangle);
-						if (It0 != LocalIndex.end() && It1 != LocalIndex.end())
+						const uint32_t EA = Tri.V[K];
+						const uint32_t EB = Tri.V[(K + 1) % 3];
+						if (EA != V && EB != V)
 						{
-							LocalSet.Union(It0->second, It1->second);
+							continue;
+						}
+						std::unordered_map<EdgeKey, std::vector<EdgeUse>, EdgeKeyHash>::const_iterator EdgeIt = EdgeMap.find(EdgeKey(EA, EB));
+						if (EdgeIt == EdgeMap.end())
+						{
+							continue;
+						}
+						const std::vector<EdgeUse>& Uses = EdgeIt->second;
+						for (size_t U = 0; U < Uses.size(); ++U)
+						{
+							std::unordered_map<int, int>::const_iterator ItOther = LocalIndex.find(Uses[U].Triangle);
+							if (ItOther != LocalIndex.end())
+							{
+								LocalSet.Union((int)I, ItOther->second);
+							}
 						}
 					}
 				}
@@ -984,7 +994,10 @@ namespace Riemann
 			Indices.push_back(I1);
 			Indices.push_back(I2);
 		}
-		return RepairTopology(Mesh.Vertices, Mesh.GetVertexCount(), Indices.data(), Mesh.GetTriangleCount(),
+		const Vector3* Verts = (Mesh.Vertices != nullptr)
+			? Mesh.Vertices
+			: (Mesh.mVertices.size() >= Mesh.GetVertexCount() ? Mesh.mVertices.data() : nullptr);
+		return RepairTopology(Verts, Mesh.GetVertexCount(), Indices.data(), Mesh.GetTriangleCount(),
 			OutMesh, Options, Report);
 	}
 

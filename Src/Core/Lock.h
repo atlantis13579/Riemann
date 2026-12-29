@@ -3,26 +3,52 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <thread>
+
+#if (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))) || defined(__i386__) || defined(__x86_64__)
+#include <immintrin.h>
+#endif
 
 namespace Riemann
 {
+	inline void CpuRelax()
+	{
+#if (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))) || defined(__i386__) || defined(__x86_64__)
+		_mm_pause();
+#else
+		std::this_thread::yield();
+#endif
+	}
+
 	class SpinLock
 	{
 	public:
+		SpinLock() : locked(false)
+		{
+		}
+
 		void lock()
 		{
-			while (locked.test_and_set(std::memory_order_acquire))
+			for (;;)
 			{
-				;
+				if (!locked.exchange(true, std::memory_order_acquire))
+				{
+					return;
+				}
+				while (locked.load(std::memory_order_relaxed))
+				{
+					CpuRelax();
+				}
 			}
 		}
+
 		void unlock()
 		{
-			locked.clear(std::memory_order_release);
+			locked.store(false, std::memory_order_release);
 		}
 
 	private:
-		std::atomic_flag locked = ATOMIC_FLAG_INIT;
+		std::atomic<bool> locked;
 	};
 
 	class Semaphore
@@ -36,7 +62,9 @@ namespace Riemann
 		inline void		Signal(int v)
 		{
 			if (v <= 0)
+			{
 				return;
+			}
 			std::unique_lock<std::mutex> ulock(lock);
 			value += v;
 			cv.notify_all();
@@ -45,7 +73,9 @@ namespace Riemann
 		inline void		Wait(int v)
 		{
 			if (v <= 0)
+			{
 				return;
+			}
 			std::unique_lock<std::mutex> ulock(lock);
 			while (value < v)
 			{

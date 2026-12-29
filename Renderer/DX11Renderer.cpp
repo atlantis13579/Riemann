@@ -9,6 +9,7 @@
 #include <limits>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <windows.h>
@@ -26,6 +27,7 @@
 #include "imgui.h"
 #include "ImguiRenderDX11.h"
 #include "DX11VolumeRenderer.h"
+#include "DX11FluidRenderer.h"
 
 using namespace DirectX;
 
@@ -144,6 +146,7 @@ namespace
 			CastShadow = rhs.CastShadow;
 			Unlit = rhs.Unlit;
 			SnowFraction = rhs.SnowFraction;
+			GlassMaterial = rhs.GlassMaterial;
 			OutlineEnabled = rhs.OutlineEnabled;
 			OutlineColor = rhs.OutlineColor;
 			OutlineThickness = rhs.OutlineThickness;
@@ -180,6 +183,7 @@ namespace
 		bool CastShadow = true;
 		bool Unlit = false;
 		float SnowFraction = -1.0f;
+		bool GlassMaterial = false;
 		bool OutlineEnabled = false;
 		Vector4 OutlineColor = Vector4(1.0f, 0.82f, 0.18f, 1.0f);
 		float OutlineThickness = 0.06f;
@@ -195,6 +199,7 @@ public:
 	{
 		m_ImguiRenderer.Shutdown();
 		m_AllMesh.clear();
+		m_MeshIndexById.clear();
 
 		if (m_pImmediateContext)
 		{
@@ -214,6 +219,8 @@ public:
 		SafeRelease(m_pOutlineDepthStencilState);
 		SafeRelease(m_pDepthStencilState);
 		SafeRelease(m_pOutlineRasterizerState);
+		SafeRelease(m_pCullBackRasterizerState);
+		SafeRelease(m_pCullFrontRasterizerState);
 		SafeRelease(m_pWireframeRasterizerState);
 		SafeRelease(m_pSolidRasterizerState);
 		SafeRelease(m_pVertexLayout);
@@ -497,6 +504,13 @@ public:
 	}
 	void ClearDensityVolume() override { m_Volume.Clear(); }
 
+	bool SupportsFluidParticles() const override { return true; }
+	bool UpdateFluidParticles(const Riemann::FluidRenderDesc& Fluid) override
+	{
+		return m_Fluid.Update(m_pd3dDevice, m_pImmediateContext, Fluid);
+	}
+	void ClearFluidParticles() override { m_Fluid.Clear(); }
+
 	bool AddMesh(const Riemann::RenderMeshDesc& meshDesc) override
 	{
 		if (meshDesc.Id.empty() || meshDesc.Vertices.empty() != meshDesc.Indices.empty())
@@ -553,6 +567,7 @@ public:
 		mesh.CastShadow = meshDesc.CastShadow && meshDesc.Topology == Riemann::RenderPrimitiveTopology::Triangles;
 		mesh.Unlit = meshDesc.Unlit;
 		mesh.SnowFraction = meshDesc.SnowFraction;
+		mesh.GlassMaterial = meshDesc.GlassMaterial;
 
 		HRESULT hr = S_OK;
 
@@ -607,27 +622,24 @@ public:
 			return false;
 		}
 
-		for (DX11StaticMesh& existing : m_AllMesh)
+		std::unordered_map<std::string, size_t>::iterator found = m_MeshIndexById.find(mesh.Id);
+		if (found != m_MeshIndexById.end())
 		{
-			if (existing.Id == mesh.Id)
-			{
-				existing = std::move(mesh);
-				return true;
-			}
+			m_AllMesh[found->second] = std::move(mesh);
+			return true;
 		}
+		m_MeshIndexById[mesh.Id] = m_AllMesh.size();
 		m_AllMesh.push_back(std::move(mesh));
 		return true;
 	}
 
 	bool UpdateTransform(const Riemann::RenderTransformUpdate& transform) override
 	{
-		for (DX11StaticMesh& mesh : m_AllMesh)
+		std::unordered_map<std::string, size_t>::iterator found = m_MeshIndexById.find(transform.Id);
+		if (found != m_MeshIndexById.end())
 		{
-			if (mesh.Id == transform.Id)
-			{
-				mesh.WorldTransform = transform.WorldTransform;
-				return true;
-			}
+			m_AllMesh[found->second].WorldTransform = transform.WorldTransform;
+			return true;
 		}
 		return false;
 	}
@@ -640,19 +652,20 @@ public:
 			return false;
 		}
 
-		for (DX11StaticMesh& mesh : m_AllMesh)
+		std::unordered_map<std::string, size_t>::iterator found = m_MeshIndexById.find(id);
+		if (found != m_MeshIndexById.end())
 		{
-			if (mesh.Id == id)
+			DX11StaticMesh& mesh = m_AllMesh[found->second];
+			if (vertexCount != mesh.VertexCount || mesh.pVertexBuffer == nullptr)
 			{
-			    if (vertexCount != mesh.VertexCount || mesh.pVertexBuffer == nullptr)
 				return false;
-			    D3D11_BOX range = {};
-			    range.right = (UINT)(sizeof(Vertex1) * (size_t)vertexCount);
-			    range.bottom = 1;
-			    range.back = 1;
-			    m_pImmediateContext->UpdateSubresource(mesh.pVertexBuffer, 0, &range, vertices, 0, 0);
-			    return true;
 			}
+			D3D11_BOX range = {};
+			range.right = (UINT)(sizeof(Vertex1) * (size_t)vertexCount);
+			range.bottom = 1;
+			range.back = 1;
+			m_pImmediateContext->UpdateSubresource(mesh.pVertexBuffer, 0, &range, vertices, 0, 0);
+			return true;
 		}
 		return false;
 	}
@@ -670,17 +683,12 @@ public:
 			return false;
 		}
 
-		DX11StaticMesh* target = nullptr;
-		for (DX11StaticMesh& mesh : m_AllMesh)
+		std::unordered_map<std::string, size_t>::iterator found = m_MeshIndexById.find(id);
+		if (found == m_MeshIndexById.end())
 		{
-		    if (mesh.Id == id)
-		    {
-			target = &mesh;
-			break;
-		    }
+			return false;
 		}
-		if (target == nullptr)
-		    return false;
+		DX11StaticMesh* target = &m_AllMesh[found->second];
 		if (vertexCount == 0)
 		{
 			SafeRelease(target->pWireframeIndexBuffer);
@@ -785,15 +793,19 @@ public:
 			return false;
 		}
 
-		for (size_t i = 0; i < m_AllMesh.size(); ++i)
+		std::unordered_map<std::string, size_t>::iterator found = m_MeshIndexById.find(id);
+		if (found == m_MeshIndexById.end())
 		{
-			if (m_AllMesh[i].Id == id)
-			{
-				m_AllMesh.erase(m_AllMesh.begin() + i);
-				return true;
-			}
+			return false;
 		}
-		return false;
+		const size_t removedIndex = found->second;
+		m_MeshIndexById.erase(found);
+		m_AllMesh.erase(m_AllMesh.begin() + (ptrdiff_t)removedIndex);
+		for (size_t i = removedIndex; i < m_AllMesh.size(); ++i)
+		{
+			m_MeshIndexById[m_AllMesh[i].Id] = i;
+		}
+		return true;
 	}
 
 	bool SetMeshOutline(const char* id, bool enabled, const Vector4& color, float thickness) override
@@ -803,15 +815,14 @@ public:
 			return false;
 		}
 
-		for (DX11StaticMesh& mesh : m_AllMesh)
+		std::unordered_map<std::string, size_t>::iterator found = m_MeshIndexById.find(id);
+		if (found != m_MeshIndexById.end())
 		{
-			if (mesh.Id == id)
-			{
-				mesh.OutlineEnabled = enabled;
-				mesh.OutlineColor = color;
-				mesh.OutlineThickness = thickness > 0.0f ? thickness : 0.0f;
-				return true;
-			}
+			DX11StaticMesh& mesh = m_AllMesh[found->second];
+			mesh.OutlineEnabled = enabled;
+			mesh.OutlineColor = color;
+			mesh.OutlineThickness = thickness > 0.0f ? thickness : 0.0f;
+			return true;
 		}
 		return false;
 	}
@@ -819,7 +830,9 @@ public:
 	bool Reset() override
 	{
 		m_AllMesh.clear();
+		m_MeshIndexById.clear();
 		m_Volume.Clear();
+		m_Fluid.Clear();
 		return true;
 	}
 
@@ -1031,6 +1044,8 @@ private:
 	{
 		SafeRelease(m_pSolidRasterizerState);
 		SafeRelease(m_pWireframeRasterizerState);
+		SafeRelease(m_pCullBackRasterizerState);
+		SafeRelease(m_pCullFrontRasterizerState);
 
 		D3D11_RASTERIZER_DESC desc = {};
 		desc.CullMode = D3D11_CULL_NONE;
@@ -1044,6 +1059,21 @@ private:
 			return hr;
 		}
 
+		desc.CullMode = D3D11_CULL_BACK;
+		hr = m_pd3dDevice->CreateRasterizerState(&desc, &m_pCullBackRasterizerState);
+		if (FAILED(hr))
+		{
+			return hr;
+		}
+
+		desc.CullMode = D3D11_CULL_FRONT;
+		hr = m_pd3dDevice->CreateRasterizerState(&desc, &m_pCullFrontRasterizerState);
+		if (FAILED(hr))
+		{
+			return hr;
+		}
+
+		desc.CullMode = D3D11_CULL_NONE;
 		desc.FillMode = D3D11_FILL_WIREFRAME;
 		desc.DepthBias = -1;
 		desc.AntialiasedLineEnable = TRUE;
@@ -1128,9 +1158,14 @@ private:
 				shaderFile.push_back(L'/');
 			}
 		}
+		std::wstring shaderDir = shaderFile;
 		shaderFile += L"dx11_shader.hlsl";
 		if (!m_Volume.Initialize(m_pd3dDevice, shaderFile.c_str()))
-		    return E_FAIL;
+		{
+			return E_FAIL;
+		}
+		std::wstring fluidShaderFile = shaderDir + L"dx11_fluid_shader.hlsl";
+		(void)m_Fluid.Initialize(m_pd3dDevice, fluidShaderFile.c_str());
 
 		ID3DBlob* pVSBlob = nullptr;
 		HRESULT hr = CompileShaderFromFile(shaderFile.c_str(), "MainVS", "vs_4_0", &pVSBlob);
@@ -1277,6 +1312,7 @@ private:
 		SafeRelease(m_pRenderTargetView);
 		SafeRelease(m_pDepthSRV);
 		SafeRelease(m_pDepthBuffer);
+		m_Fluid.ReleaseScreenResources();
 
 		HRESULT hr = m_pSwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
 		if (FAILED(hr))
@@ -1338,13 +1374,42 @@ private:
 		m_pImmediateContext->ClearRenderTargetView(m_pRenderTargetView, clearColor);
 		m_pImmediateContext->ClearDepthStencilView(m_pDepthBuffer, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
+		const bool fluidActive = m_Fluid.IsActive() && m_RenderMode != Riemann::RenderMode::Wireframe;
+		if (fluidActive)
+		{
+			m_Fluid.RenderBackdrop(m_pImmediateContext, m_pRenderTargetView, m_Camera, m_Light,
+				m_View, m_Projection, m_LightView, m_LightProjection, m_Width, m_Height);
+			m_pImmediateContext->OMSetRenderTargets(1, &m_pRenderTargetView, m_pDepthBuffer);
+			m_pImmediateContext->OMSetBlendState(nullptr, blendFactor, 0xffffffffu);
+			m_pImmediateContext->OMSetDepthStencilState(m_pDepthStencilState, 0);
+			m_pImmediateContext->RSSetState(GetRasterizerState(Riemann::RenderFillMode::RendererDefault));
+		}
+
 		m_pImmediateContext->IASetInputLayout(m_pVertexLayout);
 		m_pImmediateContext->VSSetShader(m_pVertexShader, nullptr, 0);
 		m_pImmediateContext->PSSetShader(m_pPixelShader, nullptr, 0);
 		m_pImmediateContext->PSSetShaderResources(0, 1, &m_pShadowSRV);
 		m_pImmediateContext->PSSetSamplers(0, 1, &m_pShadowSampler);
 
-		DrawScene(false);
+		DrawSceneOpaqueAndBackGlass(fluidActive);
+		if (fluidActive)
+		{
+			ID3D11ShaderResourceView* clearSRV[1] = { nullptr };
+			m_pImmediateContext->PSSetShaderResources(0, 1, clearSRV);
+			m_pImmediateContext->OMSetRenderTargets(0, nullptr, nullptr);
+			m_Fluid.RenderFluid(m_pd3dDevice, m_pImmediateContext, m_pRenderTargetView,
+				m_pDepthSRV, m_pShadowSRV, m_pShadowSampler, m_Camera, m_Light,
+				m_View, m_Projection, m_LightView, m_LightProjection, m_Width, m_Height);
+
+			m_pImmediateContext->OMSetRenderTargets(1, &m_pRenderTargetView, m_pDepthBuffer);
+			m_pImmediateContext->RSSetViewports(1, &m_BackBufferViewport);
+			m_pImmediateContext->IASetInputLayout(m_pVertexLayout);
+			m_pImmediateContext->VSSetShader(m_pVertexShader, nullptr, 0);
+			m_pImmediateContext->PSSetShader(m_pPixelShader, nullptr, 0);
+			m_pImmediateContext->PSSetShaderResources(0, 1, &m_pShadowSRV);
+			m_pImmediateContext->PSSetSamplers(0, 1, &m_pShadowSampler);
+		}
+		DrawSceneTransparent(fluidActive);
 		m_Volume.Render(m_pImmediateContext, m_pRenderTargetView, m_pDepthSRV, m_Camera, m_Light, m_Width, m_Height);
 		m_pImmediateContext->OMSetRenderTargets(1, &m_pRenderTargetView, m_pDepthBuffer);
 		m_pImmediateContext->IASetInputLayout(m_pVertexLayout);
@@ -1447,65 +1512,94 @@ private:
 		m_ImguiRenderer.Draw(static_cast<int>(m_Width), static_cast<int>(m_Height));
 	}
 
-	void DrawScene(bool shadowPass)
+	void DrawSceneOpaqueAndBackGlass(bool fluidActive)
 	{
-		if (!shadowPass)
+		for (DX11StaticMesh& mesh : m_AllMesh)
 		{
-			for (DX11StaticMesh& mesh : m_AllMesh)
+			if (mesh.BlendMode == Riemann::RenderBlendMode::Alpha && mesh.Color.w >= 0.999f && !mesh.GlassMaterial)
 			{
-				if (mesh.BlendMode == Riemann::RenderBlendMode::Alpha && mesh.Color.w >= 0.999f)
-				{
-					DrawMesh(mesh, false, false, m_pDepthStencilState);
-				}
+				DrawMesh(mesh, false, false, m_pDepthStencilState, nullptr);
 			}
+		}
 
-			std::vector<DX11StaticMesh*> transparentMeshes;
-			for (DX11StaticMesh& mesh : m_AllMesh)
-			{
-				if (mesh.BlendMode == Riemann::RenderBlendMode::Alpha && mesh.Color.w < 0.999f)
-				{
-					transparentMeshes.push_back(&mesh);
-				}
-			}
-			std::sort(transparentMeshes.begin(), transparentMeshes.end(), [this](const DX11StaticMesh* lhs, const DX11StaticMesh* rhs)
-			{
-				return (lhs->WorldTransform.pos - m_Eye).SquareLength() > (rhs->WorldTransform.pos - m_Eye).SquareLength();
-			});
-
+		// Render back-facing glass panes before fluid so water refracts the inner glass walls
+		if (fluidActive)
+		{
 			const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 			m_pImmediateContext->OMSetBlendState(m_pTransparentBlendState, blendFactor, 0xffffffffu);
 			m_pImmediateContext->OMSetDepthStencilState(m_pTransparentDepthStencilState, 0);
-			for (DX11StaticMesh* mesh : transparentMeshes)
-			{
-				DrawMesh(*mesh, false, false, m_pTransparentDepthStencilState);
-			}
-
-			m_pImmediateContext->OMSetBlendState(m_pAdditiveBlendState, blendFactor, 0xffffffffu);
 			for (DX11StaticMesh& mesh : m_AllMesh)
 			{
-				if (mesh.BlendMode == Riemann::RenderBlendMode::Additive)
+				if (mesh.GlassMaterial)
 				{
-					DrawMesh(mesh, false, false, m_pTransparentDepthStencilState);
+					DrawMesh(mesh, false, false, m_pTransparentDepthStencilState, m_pCullFrontRasterizerState);
 				}
 			}
 			m_pImmediateContext->OMSetBlendState(nullptr, blendFactor, 0xffffffffu);
 			m_pImmediateContext->OMSetDepthStencilState(m_pDepthStencilState, 0);
+		}
+	}
+
+	void DrawSceneTransparent(bool fluidActive)
+	{
+		std::vector<DX11StaticMesh*> transparentMeshes;
+		for (DX11StaticMesh& mesh : m_AllMesh)
+		{
+			if (mesh.BlendMode == Riemann::RenderBlendMode::Alpha
+				&& (mesh.Color.w < 0.999f || mesh.GlassMaterial))
+			{
+				transparentMeshes.push_back(&mesh);
+			}
+		}
+		std::sort(transparentMeshes.begin(), transparentMeshes.end(), [this](const DX11StaticMesh* lhs, const DX11StaticMesh* rhs)
+		{
+			return (lhs->WorldTransform.pos - m_Eye).SquareLength() > (rhs->WorldTransform.pos - m_Eye).SquareLength();
+		});
+
+		const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		m_pImmediateContext->OMSetBlendState(m_pTransparentBlendState, blendFactor, 0xffffffffu);
+		m_pImmediateContext->OMSetDepthStencilState(m_pTransparentDepthStencilState, 0);
+		for (DX11StaticMesh* mesh : transparentMeshes)
+		{
+			ID3D11RasterizerState* overrideRaster = (fluidActive && mesh->GlassMaterial)
+				? m_pCullBackRasterizerState : nullptr;
+			DrawMesh(*mesh, false, false, m_pTransparentDepthStencilState, overrideRaster);
+		}
+
+		m_pImmediateContext->OMSetBlendState(m_pAdditiveBlendState, blendFactor, 0xffffffffu);
+		for (DX11StaticMesh& mesh : m_AllMesh)
+		{
+			if (mesh.BlendMode == Riemann::RenderBlendMode::Additive)
+			{
+				DrawMesh(mesh, false, false, m_pTransparentDepthStencilState, nullptr);
+			}
+		}
+		m_pImmediateContext->OMSetBlendState(nullptr, blendFactor, 0xffffffffu);
+		m_pImmediateContext->OMSetDepthStencilState(m_pDepthStencilState, 0);
+	}
+
+	void DrawScene(bool shadowPass)
+	{
+		if (!shadowPass)
+		{
+			DrawSceneOpaqueAndBackGlass(false);
+			DrawSceneTransparent(false);
 			return;
 		}
 
 		for (DX11StaticMesh& mesh : m_AllMesh)
 		{
-			if (shadowPass && !mesh.CastShadow)
+			if (shadowPass && (!mesh.CastShadow || mesh.GlassMaterial))
 			{
 				continue;
 			}
 
-			DrawMesh(mesh, shadowPass, false, m_pDepthStencilState);
+			DrawMesh(mesh, shadowPass, false, m_pDepthStencilState, nullptr);
 		}
 	}
 
 	void DrawMeshPass(DX11StaticMesh& mesh, bool shadowPass, bool outlinePass,
-		bool wireframePass, bool solidWireframeOverlay)
+		bool wireframePass, bool solidWireframeOverlay, ID3D11RasterizerState* overrideRaster = nullptr)
 	{
 		ConstantBuffer cb = {};
 		cb.World = GetTransformMatrix(mesh.WorldTransform);
@@ -1518,9 +1612,10 @@ private:
 		cb.LightColor = Vector4(m_Light.Color.x, m_Light.Color.y, m_Light.Color.z, 1.0f);
 		cb.MaterialColor = solidWireframeOverlay ? GetWireframeOverlayColor(mesh.Color) : mesh.Color;
 		cb.OutlineColor = mesh.OutlineColor;
+		const float materialMode = mesh.GlassMaterial ? 2.0f : (mesh.SnowFraction >= 0.0f ? 1.0f : 0.0f);
 		cb.RenderParams = Vector4(outlinePass ? mesh.OutlineThickness : 0.0f,
 			ShouldRenderUnlit(mesh, shadowPass, outlinePass, wireframePass) ? 1.0f : 0.0f,
-			mesh.SnowFraction >= 0 ? 1.0f : 0.0f, mesh.SnowFraction);
+			materialMode, mesh.SnowFraction);
 
 		ID3D11Buffer* constantBuffer = wireframePass
 			? mesh.pWireframeConstantBuffer : mesh.pConstantBuffer;
@@ -1532,8 +1627,15 @@ private:
 		}
 		if (!outlinePass)
 		{
-			m_pImmediateContext->RSSetState(GetRasterizerState(wireframePass
-				? Riemann::RenderFillMode::Wireframe : Riemann::RenderFillMode::Solid));
+			if (overrideRaster != nullptr && !wireframePass)
+			{
+				m_pImmediateContext->RSSetState(overrideRaster);
+			}
+			else
+			{
+				m_pImmediateContext->RSSetState(GetRasterizerState(wireframePass
+					? Riemann::RenderFillMode::Wireframe : Riemann::RenderFillMode::Solid));
+			}
 		}
 
 		UINT stride = sizeof(Vertex1);
@@ -1548,7 +1650,7 @@ private:
 	}
 
 	void DrawMesh(DX11StaticMesh& mesh, bool shadowPass, bool outlinePass,
-		ID3D11DepthStencilState* depthStencilState)
+		ID3D11DepthStencilState* depthStencilState, ID3D11RasterizerState* overrideRaster = nullptr)
 	{
 		if (mesh.IndexCount == 0 || mesh.pVertexBuffer == nullptr || mesh.pIndexBuffer == nullptr)
 		{
@@ -1560,7 +1662,7 @@ private:
 			? Riemann::RenderMode::Solid : ResolveRenderMode(mesh.FillMode);
 		if (renderMode != Riemann::RenderMode::Wireframe)
 		{
-			DrawMeshPass(mesh, shadowPass, outlinePass, false, false);
+			DrawMeshPass(mesh, shadowPass, outlinePass, false, false, overrideRaster);
 		}
 		if (renderMode != Riemann::RenderMode::Solid)
 		{
@@ -1570,7 +1672,7 @@ private:
 				m_pImmediateContext->OMSetDepthStencilState(m_pWireframeOverlayDepthStencilState, 0);
 			}
 			DrawMeshPass(mesh, shadowPass, outlinePass, true,
-				renderMode == Riemann::RenderMode::SolidWireframe);
+				renderMode == Riemann::RenderMode::SolidWireframe, nullptr);
 			if (renderMode == Riemann::RenderMode::SolidWireframe)
 			{
 				m_pImmediateContext->OMSetDepthStencilState(depthStencilState, 0);
@@ -1592,6 +1694,7 @@ private:
 	ID3D11DepthStencilView* m_pDepthBuffer = nullptr;
 	ID3D11ShaderResourceView* m_pDepthSRV = nullptr;
 	Riemann::DX11VolumeRenderer m_Volume;
+	Riemann::DX11FluidRenderer m_Fluid;
 	ID3D11VertexShader* m_pVertexShader = nullptr;
 	ID3D11VertexShader* m_pShadowVertexShader = nullptr;
 	ID3D11PixelShader* m_pPixelShader = nullptr;
@@ -1599,6 +1702,8 @@ private:
 	ID3D11PixelShader* m_pOutlinePixelShader = nullptr;
 	ID3D11InputLayout* m_pVertexLayout = nullptr;
 	ID3D11RasterizerState* m_pSolidRasterizerState = nullptr;
+	ID3D11RasterizerState* m_pCullBackRasterizerState = nullptr;
+	ID3D11RasterizerState* m_pCullFrontRasterizerState = nullptr;
 	ID3D11RasterizerState* m_pWireframeRasterizerState = nullptr;
 	ID3D11RasterizerState* m_pOutlineRasterizerState = nullptr;
 	ID3D11DepthStencilState* m_pDepthStencilState = nullptr;
@@ -1630,6 +1735,7 @@ private:
 	Vector3 m_Eye;
 
 	std::vector<DX11StaticMesh> m_AllMesh;
+	std::unordered_map<std::string, size_t> m_MeshIndexById;
 	std::mutex m_ImguiMutex;
 	Riemann::ImguiInputQueue m_ImguiInput;
 	Riemann::ImguiDrawCallback m_ImguiCallback = nullptr;

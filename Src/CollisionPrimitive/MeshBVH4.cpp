@@ -387,7 +387,7 @@ namespace Riemann
 					rtn.bounds.Min = b.Min;
 					rtn.bounds.Max = b.Max;
 
-					bool okSAH = (sahMax / sahMin < 40.0f);
+					const bool okSAH = (sahMin > 1.0e-12f) ? (sahMax / sahMin < 40.0f) : (sahMax <= 1.0e-10f);
 					if (!okSAH)
 					{
 						stop_split = false;

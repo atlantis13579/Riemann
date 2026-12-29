@@ -239,17 +239,42 @@ namespace Riemann
 		return true;
 	}
 
-	static void AddHorizonEdge(std::vector<DirectedHullEdge>& horizon, int a, int b)
+	template<typename Scalar>
+	static bool MakeHorizonTriangle(
+		const std::vector<Maths::TVector3<Scalar>>& points,
+		int a,
+		int b,
+		int c,
+		const Maths::TVector3<Scalar>& interiorPoint,
+		HullTriangle<Scalar>& outTriangle)
 	{
-		for (std::vector<DirectedHullEdge>::iterator it = horizon.begin(); it != horizon.end(); ++it)
+		if (a == b || a == c || b == c)
 		{
-			if (it->a == b && it->b == a)
-			{
-				horizon.erase(it);
-				return;
-			}
+			return false;
 		}
-		horizon.push_back({ a, b });
+
+		const Maths::TVector3<double> origin = HullPoint(points[a]);
+		const Maths::TVector3<double> normal = (HullPoint(points[b]) - origin).Cross(HullPoint(points[c]) - origin);
+		const double length = std::hypot(std::hypot(normal.x, normal.y), normal.z);
+		if (!(length > 0.0) || !std::isfinite(length))
+		{
+			return false;
+		}
+		if (!(normal.Dot(HullPoint(interiorPoint) - origin) < 0.0))
+		{
+			return false;
+		}
+
+		outTriangle.v[0] = a;
+		outTriangle.v[1] = b;
+		outTriangle.v[2] = c;
+		outTriangle.normal = Maths::TVector3<Scalar>(
+			(Scalar)(normal.x / length),
+			(Scalar)(normal.y / length),
+			(Scalar)(normal.z / length));
+		outTriangle.d = -outTriangle.normal.Dot(points[a]);
+		outTriangle.deleted = false;
+		return true;
 	}
 
 	template<typename Scalar>
@@ -260,68 +285,232 @@ namespace Riemann
 		Scalar tolerance,
 		std::vector<HullTriangle<Scalar>>& triangles)
 	{
-		std::vector<int> visibleTriangles;
-		visibleTriangles.reserve(triangles.size());
-		bool outsideTolerance = false;
-		for (int triangleIndex = 0; triangleIndex < (int)triangles.size(); ++triangleIndex)
+		const int numTriangles = (int)triangles.size();
+		std::vector<double> distances((size_t)numTriangles, -1.0);
+		int maxTriangleIndex = -1;
+		double maxDistance = (double)tolerance;
+		int activeCount = 0;
+
+		for (int triangleIndex = 0; triangleIndex < numTriangles; ++triangleIndex)
 		{
 			const HullTriangle<Scalar>& triangle = triangles[triangleIndex];
 			if (triangle.deleted)
 			{
 				continue;
 			}
-			const double distance = SignedHullDistance(points,triangle,points[pointIndex]);
-			outsideTolerance = outsideTolerance || distance > tolerance;
-			if (distance > 0)
+			++activeCount;
+			const double distance = SignedHullDistance(points, triangle, points[pointIndex]);
+			distances[(size_t)triangleIndex] = distance;
+			if (distance > maxDistance)
 			{
-				visibleTriangles.push_back(triangleIndex);
+				maxDistance = distance;
+				maxTriangleIndex = triangleIndex;
 			}
 		}
 
-		// Tolerance decides whether a point extends the hull. Once accepted, ALL
-		// geometrically visible faces form its horizon. Applying the distance band
-		// to each face separately leaves shallow visible faces behind, producing
-		// overlapping faces or reversed horizon edges near coplanar cuts. Relative
-		// double predicates also avoid cancellation in rounded Scalar plane offsets.
-		// A distance tolerance is not an area cutoff: every nondegenerate horizon
-		// triangle is needed for a closed surface, including small sliver triangles.
-		if (!outsideTolerance)
+		if (maxTriangleIndex < 0)
 		{
 			return true;
 		}
 
-		std::vector<DirectedHullEdge> horizon;
-		horizon.reserve(visibleTriangles.size() * 3);
-		for (int triangleIndex : visibleTriangles)
+		struct DirectedEdgeOwner
+		{
+			int a;
+			int b;
+			int tri;
+			int corner;
+
+			bool operator<(const DirectedEdgeOwner& rhs) const
+			{
+				if (a != rhs.a)
+				{
+					return a < rhs.a;
+				}
+				return b < rhs.b;
+			}
+		};
+
+		std::vector<DirectedEdgeOwner> edgeOwners;
+		edgeOwners.reserve((size_t)activeCount * 3);
+		for (int triangleIndex = 0; triangleIndex < numTriangles; ++triangleIndex)
 		{
 			const HullTriangle<Scalar>& triangle = triangles[triangleIndex];
-			AddHorizonEdge(horizon, triangle.v[0], triangle.v[1]);
-			AddHorizonEdge(horizon, triangle.v[1], triangle.v[2]);
-			AddHorizonEdge(horizon, triangle.v[2], triangle.v[0]);
+			if (triangle.deleted)
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; ++k)
+			{
+				DirectedEdgeOwner entry;
+				entry.a = triangle.v[k];
+				entry.b = triangle.v[(k + 1) % 3];
+				entry.tri = triangleIndex;
+				entry.corner = k;
+				edgeOwners.push_back(entry);
+			}
+		}
+		std::sort(edgeOwners.begin(), edgeOwners.end());
+
+		std::vector<int> neighbors((size_t)numTriangles * 3, -1);
+		for (size_t i = 0; i < edgeOwners.size(); ++i)
+		{
+			DirectedEdgeOwner query;
+			query.a = edgeOwners[i].b;
+			query.b = edgeOwners[i].a;
+			query.tri = -1;
+			query.corner = -1;
+			std::vector<DirectedEdgeOwner>::const_iterator found =
+				std::lower_bound(edgeOwners.begin(), edgeOwners.end(), query);
+			if (found != edgeOwners.end() && found->a == query.a && found->b == query.b)
+			{
+				neighbors[(size_t)edgeOwners[i].tri * 3 + (size_t)edgeOwners[i].corner] = found->tri;
+			}
 		}
 
-		if (horizon.empty())
+		std::vector<uint8_t> isVisible((size_t)numTriangles, 0);
+		std::vector<int> queue;
+		queue.reserve((size_t)activeCount);
+		isVisible[(size_t)maxTriangleIndex] = 1;
+		queue.push_back(maxTriangleIndex);
+		int visibleCount = 1;
+
+		for (size_t head = 0; head < queue.size(); ++head)
+		{
+			const int tri = queue[head];
+			for (int k = 0; k < 3; ++k)
+			{
+				const int nbr = neighbors[(size_t)tri * 3 + (size_t)k];
+				if (nbr >= 0 && !isVisible[(size_t)nbr] && distances[(size_t)nbr] > 0.0)
+				{
+					isVisible[(size_t)nbr] = 1;
+					queue.push_back(nbr);
+					++visibleCount;
+				}
+			}
+		}
+
+		// Monotonically expand across any horizon edge whose cone triangle would fold
+		// or become collinear, and eliminate pinch vertices on the horizon boundary.
+		const Maths::TVector3<double> pPos = HullPoint(points[pointIndex]);
+		const Maths::TVector3<double> interiorPos = HullPoint(interiorPoint);
+		std::vector<int> vertexOutDegree(points.size(), 0);
+		bool changed = true;
+		while (changed)
+		{
+			changed = false;
+			for (size_t idx = 0; idx < queue.size(); ++idx)
+			{
+				const int tri = queue[idx];
+				const HullTriangle<Scalar>& triangle = triangles[tri];
+				for (int k = 0; k < 3; ++k)
+				{
+					const int nbr = neighbors[(size_t)tri * 3 + (size_t)k];
+					if (nbr < 0 || isVisible[(size_t)nbr])
+					{
+						continue;
+					}
+					const int a = triangle.v[k];
+					const int b = triangle.v[(k + 1) % 3];
+					const Maths::TVector3<double> origin = HullPoint(points[a]);
+					const Maths::TVector3<double> normal = (HullPoint(points[b]) - origin).Cross(pPos - origin);
+					const double length = std::hypot(std::hypot(normal.x, normal.y), normal.z);
+					const double orient = normal.Dot(interiorPos - origin);
+					if (!(length > 0.0) || !(orient < 0.0))
+					{
+						isVisible[(size_t)nbr] = 1;
+						queue.push_back(nbr);
+						++visibleCount;
+						changed = true;
+					}
+				}
+			}
+
+			if (changed)
+			{
+				if (visibleCount >= activeCount)
+				{
+					return true;
+				}
+				continue;
+			}
+
+			std::fill(vertexOutDegree.begin(), vertexOutDegree.end(), 0);
+			for (size_t idx = 0; idx < queue.size(); ++idx)
+			{
+				const int tri = queue[idx];
+				const HullTriangle<Scalar>& triangle = triangles[tri];
+				for (int k = 0; k < 3; ++k)
+				{
+					const int nbr = neighbors[(size_t)tri * 3 + (size_t)k];
+					if (nbr >= 0 && !isVisible[(size_t)nbr])
+					{
+						vertexOutDegree[(size_t)triangle.v[k]] += 1;
+					}
+				}
+			}
+
+			for (size_t idx = 0; idx < queue.size() && !changed; ++idx)
+			{
+				const int tri = queue[idx];
+				const HullTriangle<Scalar>& triangle = triangles[tri];
+				for (int k = 0; k < 3; ++k)
+				{
+					const int nbr = neighbors[(size_t)tri * 3 + (size_t)k];
+					if (nbr >= 0 && !isVisible[(size_t)nbr] && vertexOutDegree[(size_t)triangle.v[k]] > 1)
+					{
+						isVisible[(size_t)nbr] = 1;
+						queue.push_back(nbr);
+						++visibleCount;
+						changed = true;
+						break;
+					}
+				}
+			}
+
+			if (visibleCount >= activeCount)
+			{
+				return true;
+			}
+		}
+
+		std::vector<DirectedHullEdge> horizon;
+		horizon.reserve(queue.size() * 3);
+		for (size_t idx = 0; idx < queue.size(); ++idx)
+		{
+			const int tri = queue[idx];
+			const HullTriangle<Scalar>& triangle = triangles[tri];
+			for (int k = 0; k < 3; ++k)
+			{
+				const int nbr = neighbors[(size_t)tri * 3 + (size_t)k];
+				if (nbr < 0 || !isVisible[(size_t)nbr])
+				{
+					horizon.push_back({ triangle.v[k], triangle.v[(k + 1) % 3] });
+				}
+			}
+		}
+
+		if (horizon.size() < 3)
 		{
 			return false;
 		}
 
-		for (int triangleIndex : visibleTriangles)
-		{
-			triangles[triangleIndex].deleted = true;
-		}
-
+		std::vector<HullTriangle<Scalar>> newTriangles;
+		newTriangles.reserve(horizon.size());
 		for (const DirectedHullEdge& edge : horizon)
 		{
 			HullTriangle<Scalar> newTriangle;
-			if (MakeHullTriangle(points, edge.a, edge.b, pointIndex, interiorPoint, newTriangle))
-			{
-				triangles.push_back(newTriangle);
-			}
-			else
+			if (!MakeHorizonTriangle(points, edge.a, edge.b, pointIndex, interiorPoint, newTriangle))
 			{
 				return false;
 			}
+			newTriangles.push_back(newTriangle);
 		}
+
+		for (size_t idx = 0; idx < queue.size(); ++idx)
+		{
+			triangles[queue[idx]].deleted = true;
+		}
+		triangles.insert(triangles.end(), newTriangles.begin(), newTriangles.end());
 
 		return true;
 	}
@@ -473,22 +662,33 @@ namespace Riemann
 	// http://number-none.com/blow/inertia/deriving_i.html
 	Matrix3 ComputePointCloudInertiaTensor_PCA(const Vector3* Vertices, int NumVertices)
 	{
+		if (Vertices == nullptr || NumVertices <= 0)
+		{
+			return Matrix3::Zero();
+		}
+
 		Matrix3 covariance_matrix = Matrix3::ComputeCovarianceMatrix(Vertices, NumVertices);
 
 		float eigens[3];
 		Vector3 eigen_vectors[3];
 		covariance_matrix.SolveEigenSymmetric(eigens, eigen_vectors);
 
-		if (Determinant(eigen_vectors[0], eigen_vectors[1], eigen_vectors[2]) < 0)
+		if (Determinant(eigen_vectors[0], eigen_vectors[1], eigen_vectors[2]) < 0.0f)
 		{
 			eigen_vectors[2] = -eigen_vectors[2];
 		}
 
-		Matrix3 Inertia = Matrix3(eigen_vectors[0].x, eigen_vectors[1].x, eigen_vectors[2].x,
+		const float l0 = std::max(0.0f, eigens[0]);
+		const float l1 = std::max(0.0f, eigens[1]);
+		const float l2 = std::max(0.0f, eigens[2]);
+
+		const Matrix3 R(
+			eigen_vectors[0].x, eigen_vectors[1].x, eigen_vectors[2].x,
 			eigen_vectors[0].y, eigen_vectors[1].y, eigen_vectors[2].y,
 			eigen_vectors[0].z, eigen_vectors[1].z, eigen_vectors[2].z);
+		const Matrix3 PrincipalInertia(l1 + l2, l0 + l2, l0 + l1);
 
-		return Inertia;
+		return R * PrincipalInertia * R.Transpose();
 	}
 
 

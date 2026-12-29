@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 namespace Maths
 {
 namespace Optimization
@@ -32,14 +34,19 @@ public:
 		mse = (sgdfloatval_t)-1;
 	}
 
-	void Optimize(SGDModel<sgdfloatval_t>* model, const int Dim, const sgdfloatval_t* X, const int DimX, const sgdfloatval_t *Y, const int N, const SGDParam &param)
+	void Optimize(SGDModel<sgdfloatval_t>* model, const int Dim, const sgdfloatval_t* X, const int DimX, const sgdfloatval_t* Y, const int N, const SGDParam& param)
 	{
-		sgdfloatval_t *gradient_accum = new sgdfloatval_t[2*Dim];
-		sgdfloatval_t *gradient = gradient_accum + Dim;
-		
+		if (model == nullptr || Dim <= 0 || X == nullptr || Y == nullptr || N <= 0 || param.batchSize <= 0 || param.epochs <= 0)
+		{
+			return;
+		}
+		sgdfloatval_t* gradient_accum = new sgdfloatval_t[2 * Dim];
+		sgdfloatval_t* gradient = gradient_accum + Dim;
+
 		iterations = 0;
 		int k = 0;
-		const int max_iterations = param.epochs * N / param.batchSize;
+		const int batch = std::min(N, std::max(1, param.batchSize));
+		const int max_iterations = std::max(1, (param.epochs * N + batch - 1) / batch);
 		while (iterations++ < max_iterations)
 		{
 			bool end_of_epoch = false;
@@ -49,7 +56,7 @@ public:
 				gradient_accum[i] = (sgdfloatval_t)0;
 			}
 
-			for (int j = 0; j < param.batchSize; ++j)
+			for (int j = 0; j < batch; ++j)
 			{
 				const sgdfloatval_t* pX = X + DimX * k;
 				const sgdfloatval_t loss = model->Evaluate(pX, gradient) - Y[k];
@@ -58,13 +65,13 @@ public:
 					gradient_accum[i] += loss * gradient[i];
 				}
 				k = (k + 1) % N;
-				end_of_epoch = k == 0;
+				end_of_epoch = end_of_epoch || (k == 0);
 			}
 
-			sgdfloatval_t learningRate = (sgdfloatval_t)param.learningRate;
+			const sgdfloatval_t learningRate = (sgdfloatval_t)param.learningRate;
 			for (int i = 0; i < Dim; ++i)
 			{
-				gradient_accum[i] = -learningRate * gradient_accum[i] / param.batchSize;
+				gradient_accum[i] = -learningRate * gradient_accum[i] / (sgdfloatval_t)batch;
 			}
 
 			model->ApplyGradient(gradient_accum);
@@ -78,16 +85,16 @@ public:
 					const sgdfloatval_t error = model->Evaluate(pX, gradient) - Y[j];
 					mse += error * error;
 				}
-				mse /= N;
+				mse /= (sgdfloatval_t)N;
 
-				if (mse < param.convergeMSE)
+				if (mse < (sgdfloatval_t)param.convergeMSE)
 				{
 					break;
 				}
 			}
 		}
-		
-		delete []gradient_accum;
+
+		delete[] gradient_accum;
 	}
 
 public:

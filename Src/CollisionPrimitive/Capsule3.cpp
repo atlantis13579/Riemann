@@ -15,29 +15,45 @@ namespace Riemann
 
 	bool Capsule3::IntersectRay(const Vector3& Origin, const Vector3& Direction, float* t) const
 	{
-		const Vector3 vx0 = Origin - X0;
-		Vector3 Axis = (X1 - X0) / Length;
-		const float dp = DotProduct(vx0, Axis);
-		if (dp >= -Radius && dp <= Length + Radius)
+		if (t == nullptr)
 		{
-			const float proj = Maths::Clamp<float>(dp, 0, Length);
+			return false;
+		}
+		const float dirSq = Direction.SquareLength();
+		if (dirSq <= 1.0e-12f)
+		{
+			return false;
+		}
+		const Vector3 segVec = X1 - X0;
+		const float segLen = segVec.Length();
+		if (segLen <= 1.0e-6f)
+		{
+			return Sphere3(X0, Radius).IntersectRay(Origin, Direction, t);
+		}
+
+		const Vector3 vx0 = Origin - X0;
+		const Vector3 Axis = segVec / segLen;
+		const float dp = DotProduct(vx0, Axis);
+		if (dp >= -Radius && dp <= segLen + Radius)
+		{
+			const float proj = Maths::Clamp<float>(dp, 0.0f, segLen);
 			const Vector3 proj_pos = Axis * proj;
 			const float dist = (vx0 - proj_pos).SquareLength();
 			if (dist <= Radius * Radius)
 			{
-				*t = 0;
+				*t = 0.0f;
 				return true;
 			}
 		}
 
 		const float ad = DotProduct(Axis, Direction);
 		const float sqrDist = vx0.SquareLength();
-		const float a = 1 - ad * ad;
+		const float a = dirSq - ad * ad;
 		const float c = sqrDist - dp * dp - Radius * Radius;
 
 		bool bCheckCaps = false;
 
-		if (c <= 0.f)
+		if (c <= 0.0f || fabsf(a) <= 1.0e-8f * dirSq)
 		{
 			bCheckCaps = true;
 		}
@@ -46,39 +62,24 @@ namespace Riemann
 			const float b = DotProduct(vx0, Direction) - dp * ad;
 			const float delta = b * b - a * c;
 
-			if (delta < 0)
+			if (delta < 0.0f)
 			{
 				bCheckCaps = true;
 			}
 			else
 			{
-				float time;
-				const bool hit = delta < 1e-4f;
-				if (hit)
+				const float time = (-b - sqrtf(delta)) / a;
+				if (time >= 0.0f)
 				{
-					time = (a == 0) ? 0 : (-b / a);
-
-				}
-				else
-				{
-					time = (a == 0) ? 0 : ((-b - sqrtf(delta)) / a);
-					if (time < 0)
+					const Vector3 pos = Origin + Direction * time;
+					const float axialProj = DotProduct(pos - X0, Axis);
+					if (axialProj >= 0.0f && axialProj <= segLen)
 					{
-						return false;
+						*t = time;
+						return true;
 					}
 				}
-
-				const Vector3 pos = Origin + Direction * time;
-				const float dist = DotProduct(pos - X0, Axis);
-				if (dist >= 0 && dist < Length)
-				{
-					*t = time;
-					return true;
-				}
-				else
-				{
-					bCheckCaps = !hit;
-				}
+				bCheckCaps = true;
 			}
 		}
 
@@ -87,9 +88,10 @@ namespace Riemann
 			Sphere3 sphere1(X0, Radius);
 			Sphere3 sphere2(X1, Radius);
 
-			float t1, t2;
-			bool hit1 = sphere1.IntersectRay(Origin, Direction, &t1);
-			bool hit2 = sphere2.IntersectRay(Origin, Direction, &t2);
+			float t1 = 0.0f;
+			float t2 = 0.0f;
+			const bool hit1 = sphere1.IntersectRay(Origin, Direction, &t1);
+			const bool hit2 = sphere2.IntersectRay(Origin, Direction, &t2);
 
 			if (hit1 && hit2)
 			{
@@ -254,6 +256,174 @@ bool Capsule3::PenetrateCapsule(const Vector3& P0, const Vector3& P1, float rRad
 	return true;
 }
 
+bool Capsule3::PenetrateOBB(const Vector3& rCenter, const Vector3& rExtent, const Matrix3& rRot, Vector3* Normal, float* Depth) const
+{
+	const Vector3 p0 = (X0 - rCenter) * rRot;
+	const Vector3 p1 = (X1 - rCenter) * rRot;
+	const Vector3 seg = p1 - p0;
+
+	float ts[8];
+	int numT = 0;
+	ts[numT++] = 0.0f;
+	ts[numT++] = 1.0f;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		if (fabsf(seg[axis]) > 1.0e-8f)
+		{
+			const float tNeg = (-rExtent[axis] - p0[axis]) / seg[axis];
+			if (tNeg > 0.0f && tNeg < 1.0f)
+			{
+				ts[numT++] = tNeg;
+			}
+			const float tPos = (rExtent[axis] - p0[axis]) / seg[axis];
+			if (tPos > 0.0f && tPos < 1.0f)
+			{
+				ts[numT++] = tPos;
+			}
+		}
+	}
+	std::sort(ts, ts + numT);
+
+	float bestDistSq = FLT_MAX;
+	Vector3 bestP = p0;
+	Vector3 bestC = p0.Max(-rExtent).Min(rExtent);
+
+	for (int i = 0; i < numT; ++i)
+	{
+		const Vector3 pt = p0 + seg * ts[i];
+		const Vector3 ct = pt.Max(-rExtent).Min(rExtent);
+		const float dSq = (pt - ct).SquareLength();
+		if (dSq < bestDistSq)
+		{
+			bestDistSq = dSq;
+			bestP = pt;
+			bestC = ct;
+		}
+
+		if (i + 1 < numT && (ts[i + 1] - ts[i]) > 1.0e-7f)
+		{
+			const float tMid = 0.5f * (ts[i] + ts[i + 1]);
+			const Vector3 pMid = p0 + seg * tMid;
+			float numer = 0.0f;
+			float denom = 0.0f;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				if (pMid[axis] < -rExtent[axis])
+				{
+					denom += seg[axis] * seg[axis];
+					numer += (-rExtent[axis] - p0[axis]) * seg[axis];
+				}
+				else if (pMid[axis] > rExtent[axis])
+				{
+					denom += seg[axis] * seg[axis];
+					numer += (rExtent[axis] - p0[axis]) * seg[axis];
+				}
+			}
+			if (denom == 0.0f)
+			{
+				bestDistSq = 0.0f;
+				bestP = pMid;
+				bestC = pMid;
+				break;
+			}
+			const float tOpt = Maths::Clamp(numer / denom, ts[i], ts[i + 1]);
+			const Vector3 pOpt = p0 + seg * tOpt;
+			const Vector3 cOpt = pOpt.Max(-rExtent).Min(rExtent);
+			const float optSq = (pOpt - cOpt).SquareLength();
+			if (optSq < bestDistSq)
+			{
+				bestDistSq = optSq;
+				bestP = pOpt;
+				bestC = cOpt;
+			}
+		}
+	}
+
+	if (bestDistSq > Radius * Radius)
+	{
+		return false;
+	}
+
+	if (bestDistSq > 1.0e-12f)
+	{
+		const float dist = sqrtf(bestDistSq);
+		const Vector3 localNormal = (bestP - bestC) * (1.0f / dist);
+		if (Normal != nullptr)
+		{
+			*Normal = rRot * localNormal;
+		}
+		if (Depth != nullptr)
+		{
+			*Depth = Radius - dist;
+		}
+		return true;
+	}
+
+	// Segment intersects or touches the OBB core: evaluate exact zonotope facet axes.
+	float bestDepth = FLT_MAX;
+	Vector3 bestLocalNormal = Vector3::UnitY();
+	const Vector3 midPt = (p0 + p1) * 0.5f;
+
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const float minSeg = std::min(p0[axis], p1[axis]);
+		const float maxSeg = std::max(p0[axis], p1[axis]);
+		const float depthPos = (rExtent[axis] + Radius) - minSeg;
+		const float depthNeg = (rExtent[axis] + Radius) + maxSeg;
+		float axisDepth = 0.0f;
+		float axisSign = 1.0f;
+		if (depthPos < depthNeg || (depthPos == depthNeg && midPt[axis] >= 0.0f))
+		{
+			axisDepth = depthPos;
+			axisSign = 1.0f;
+		}
+		else
+		{
+			axisDepth = depthNeg;
+			axisSign = -1.0f;
+		}
+		if (axisDepth < bestDepth)
+		{
+			bestDepth = axisDepth;
+			bestLocalNormal = Vector3::Zero();
+			bestLocalNormal[axis] = axisSign;
+		}
+	}
+
+	const Vector3 crossCandidates[3] = {
+		Vector3(0.0f, -seg.z, seg.y),
+		Vector3(seg.z, 0.0f, -seg.x),
+		Vector3(-seg.y, seg.x, 0.0f)
+	};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		const float lenSq = crossCandidates[axis].SquareLength();
+		if (lenSq <= 1.0e-10f)
+		{
+			continue;
+		}
+		const Vector3 unitAxis = crossCandidates[axis] * (1.0f / sqrtf(lenSq));
+		const float boxProj = rExtent.x * fabsf(unitAxis.x) + rExtent.y * fabsf(unitAxis.y) + rExtent.z * fabsf(unitAxis.z);
+		const float segProj = p0.Dot(unitAxis);
+		const float depthCross = (boxProj + Radius) - fabsf(segProj);
+		if (depthCross < bestDepth)
+		{
+			bestDepth = depthCross;
+			bestLocalNormal = (segProj >= 0.0f) ? unitAxis : -unitAxis;
+		}
+	}
+
+	if (Normal != nullptr)
+	{
+		*Normal = rRot * bestLocalNormal;
+	}
+	if (Depth != nullptr)
+	{
+		*Depth = std::max(0.0f, bestDepth);
+	}
+	return true;
+}
+
 bool Capsule3::SweepAABB(const Vector3& Direction, const Vector3& bmin, const Vector3& bmax, Vector3* p, Vector3* n, float* t) const
 {
 	if (IntersectAABB(bmin, bmax))
@@ -307,23 +477,47 @@ bool Capsule3::SweepSphere(const Vector3& Direction, const Vector3& rCenter, flo
 bool Capsule3::SweepPlane(const Vector3& Direction, const Vector3& Normal, float D, Vector3* p, Vector3* n, float* t) const
 {
 	Plane3 plane(Normal, D);
-    
-    const Vector3 Origin = GetCenter();
-	const float dp = Direction.Dot(Normal);
-	if (fabsf(dp) < 1e-6f)
+
+	if (plane.IntersectCapsule(X0, X1, Radius))
 	{
-		if (plane.IntersectCapsule(X0, X1, Radius))
+		if (p != nullptr)
 		{
-			*n = -Direction;
-			*t = 0.0f;
-			return true;
+			*p = GetCenter();
 		}
+		if (n != nullptr)
+		{
+			*n = -Direction.SafeUnit();
+		}
+		if (t != nullptr)
+		{
+			*t = 0.0f;
+		}
+		return true;
 	}
 
-	const Vector3 RelativeOrigin = GetSupport(Direction);
-	if (plane.IntersectRay(RelativeOrigin, Direction, t))
+	const float dp = Direction.Dot(Normal);
+	if (fabsf(dp) < 1.0e-6f)
 	{
-		*n = dp < 0.0f ? Normal : -Normal;
+		return false;
+	}
+
+	const Vector3 supportDir = dp < 0.0f ? -Normal : Normal;
+	const Vector3 relativeOrigin = GetSupport(supportDir);
+	float hitT = 0.0f;
+	if (plane.IntersectRay(relativeOrigin, Direction, &hitT))
+	{
+		if (t != nullptr)
+		{
+			*t = hitT;
+		}
+		if (p != nullptr)
+		{
+			*p = relativeOrigin + Direction * hitT;
+		}
+		if (n != nullptr)
+		{
+			*n = dp < 0.0f ? Normal : -Normal;
+		}
 		return true;
 	}
 	return false;
@@ -357,37 +551,41 @@ bool Capsule3::SweepCylinder(const Vector3& Direction, const Vector3& _X0, const
 
 bool Capsule3::SweepCapsule(const Vector3& Direction, const Vector3& _X0, const Vector3& _X1, float _Radius, Vector3* p, Vector3* n, float* t) const
 {
-    const float r2 = Radius + _Radius;
+	const float rSum = Radius + _Radius;
+	float sqrDist = 0.0f;
+	if ((X0 - X1).IsZero())
+	{
+		sqrDist = Segment3::SqrDistancePointToSegment(X0, _X0, _X1);
+	}
+	else if ((_X0 - _X1).IsZero())
+	{
+		sqrDist = Segment3::SqrDistancePointToSegment(_X0, X0, X1);
+	}
+	else
+	{
+		sqrDist = Segment3::SqrDistanceSegmentToSegment(X0, X1, _X0, _X1);
+	}
 
-    const bool testInitialOverlap = true;
-    if(testInitialOverlap)
-    {
-        float dist;
-        if ((X0 - X1).IsZero())
-        {
-            dist = Segment3::SqrDistancePointToSegment(X0, _X0, _X1) < r2*  r2;
-        }
-        else if ((_X0 - _X1).IsZero())
-        {
-            dist = Segment3::SqrDistancePointToSegment(_X0, X0, X1) < r2 * r2;
-        }
-        else
-        {
-            dist = Segment3::SqrDistanceSegmentToSegment(X0, X1, _X0, _X1) < r2 * r2;
-        }
+	if (sqrDist <= rSum * rSum)
+	{
+		if (p != nullptr)
+		{
+			*p = GetCenter();
+		}
+		if (n != nullptr)
+		{
+			*n = -Direction.SafeUnit();
+		}
+		if (t != nullptr)
+		{
+			*t = 0.0f;
+		}
+		return true;
+	}
 
-        assert(dist >= 0.0f);
-        if (dist > 1e-6f)
-        {
-            *t = 0.0f;
-            *n = -Direction;
-            return true;
-        }
-    }
-    
-    Capsule3 capsule(_X0, _X1, _Radius);
-    GJKShapecast gjk;
-    return gjk.Solve(Direction, this, &capsule, p, n, t);
+	Capsule3 capsule(_X0, _X1, _Radius);
+	GJKShapecast gjk;
+	return gjk.Solve(Direction, this, &capsule, p, n, t);
 }
 
 bool Capsule3::SweepConvex(const Vector3& Direction, const ConvexMesh* convex, Vector3* p, Vector3* n, float* t) const
@@ -820,24 +1018,31 @@ bool Capsule3::SweepTriangleMesh(const Vector3& Direction, const TriangleMesh* t
 
 int Capsule3::GetSupportFace(const Vector3& Direction, Vector3* FacePoints) const
 {
-	Vector3 DirectionXZ = Vector3(Direction.x, 0.0f, Direction.z);
-
-	// hit  top/bottom
-	float len = DirectionXZ.Length();
-	if (len == 0.0f)
+	const Vector3 axis = X1 - X0;
+	const float axisLen = axis.Length();
+	if (axisLen <= 1.0e-6f)
 	{
 		FacePoints[0] = GetSupport(Direction);
 		return 1;
 	}
 
-	Vector3 support = (Radius / len) * DirectionXZ;
-	Vector3 support_top = Vector3(0, Length * 0.5f, 0) - support;
-	Vector3 support_bottom = Vector3(0, -Length * 0.5f, 0) - support;
+	const Vector3 axisUnit = axis / axisLen;
+	const Vector3 center = (X0 + X1) * 0.5f;
+	Vector3 radialDir = Direction - axisUnit * Direction.Dot(axisUnit);
+	const float radialLen = radialDir.Length();
+	if (radialLen <= 1.0e-6f)
+	{
+		FacePoints[0] = GetSupport(Direction);
+		return 1;
+	}
 
-	float proj_top = support_top.Dot(Direction);
-	float proj_bottom = support_bottom.Dot(Direction);
+	const Vector3 support = radialDir * (Radius / radialLen);
+	const Vector3 support_top = center + axisUnit * (axisLen * 0.5f) - support;
+	const Vector3 support_bottom = center - axisUnit * (axisLen * 0.5f) - support;
 
-	// near parallel, hit edge
+	const float proj_top = support_top.Dot(Direction);
+	const float proj_bottom = support_bottom.Dot(Direction);
+
 	if (fabsf(proj_top - proj_bottom) < 0.02f * Direction.Length())
 	{
 		FacePoints[0] = support_top;

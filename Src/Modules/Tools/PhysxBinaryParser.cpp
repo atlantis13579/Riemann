@@ -72,12 +72,15 @@ namespace Riemann
 
 		static Geometry* CreatePlane(physx::PxPlaneGeometry* physxObj)
 		{
-			return GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitY());
+			UNUSED(physxObj);
+			// PhysX PxPlaneGeometry defines the half-space x <= 0 with local outward normal +X.
+			return GeometryFactory::CreatePlane(Vector3::Zero(), Vector3::UnitX());
 		}
 
 		static Geometry* CreateCapsule(physx::PxCapsuleGeometry* physxObj)
 		{
-			return GeometryFactory::CreateCapsule(Vector3::UnitY() * -physxObj->halfHeight, Vector3::UnitY() * physxObj->halfHeight, physxObj->radius);
+			// PhysX PxCapsuleGeometry extends along the local +X / -X axis.
+			return GeometryFactory::CreateCapsule(Vector3::UnitX() * -physxObj->halfHeight, Vector3::UnitX() * physxObj->halfHeight, physxObj->radius);
 		}
 
 		static Geometry* CreateBox(physx::PxBoxGeometry* physxObj)
@@ -88,9 +91,59 @@ namespace Riemann
 		static Geometry* CreateTriangleMesh(const physx::PxTriangleMeshGeometry* physxObj, bool shared_mem)
 		{
 			const physx::PxRTreeTriangleMesh* Mesh = (const physx::PxRTreeTriangleMesh*)physxObj->triangleMesh;
+			const physx::PxMeshScale& pxScale = physxObj->scale;
+			const bool hasScale = (pxScale.scale - Vector3::One()).SquareLength() > 1.0e-10f;
 
 			Geometry* Geom = GeometryFactory::CreateTriangleMesh();
 			TriangleMesh* TriMesh = Geom->GetShapeObj<TriangleMesh>();
+			if (hasScale)
+			{
+				std::vector<Vector3> scaledVerts(Mesh->mNbVertices);
+				Box3 scaledBounds = Box3::Empty();
+				for (PxU32 i = 0; i < Mesh->mNbVertices; ++i)
+				{
+					scaledVerts[i] = pxScale.transform(Mesh->mVertices[i]);
+					scaledBounds.Encapsulate(scaledVerts[i]);
+				}
+				const bool flipWinding = (pxScale.scale.x * pxScale.scale.y * pxScale.scale.z) < 0.0f;
+				if (flipWinding)
+				{
+					if (Mesh->Is16BitIndices())
+					{
+						const uint16_t* src16 = (const uint16_t*)Mesh->mTriangles;
+						std::vector<uint16_t> flipped16((size_t)Mesh->mNbTriangles * 3u);
+						for (PxU32 i = 0; i < Mesh->mNbTriangles; ++i)
+						{
+							flipped16[3u * i + 0u] = src16[3u * i + 0u];
+							flipped16[3u * i + 1u] = src16[3u * i + 2u];
+							flipped16[3u * i + 2u] = src16[3u * i + 1u];
+						}
+						TriMesh->SetData(scaledVerts.data(), flipped16.data(), Mesh->mNbVertices, Mesh->mNbTriangles, true, true);
+					}
+					else
+					{
+						const uint32_t* src32 = (const uint32_t*)Mesh->mTriangles;
+						std::vector<uint32_t> flipped32((size_t)Mesh->mNbTriangles * 3u);
+						for (PxU32 i = 0; i < Mesh->mNbTriangles; ++i)
+						{
+							flipped32[3u * i + 0u] = src32[3u * i + 0u];
+							flipped32[3u * i + 1u] = src32[3u * i + 2u];
+							flipped32[3u * i + 2u] = src32[3u * i + 1u];
+						}
+						TriMesh->SetData(scaledVerts.data(), flipped32.data(), Mesh->mNbVertices, Mesh->mNbTriangles, false, true);
+					}
+				}
+				else
+				{
+					TriMesh->SetData(scaledVerts.data(), Mesh->mTriangles, Mesh->mNbVertices, Mesh->mNbTriangles, Mesh->Is16BitIndices(), true);
+				}
+				TriMesh->BoundingVolume = scaledBounds;
+				TriMesh->BuildBVH();
+				Geom->SetShapeBounds(scaledBounds);
+				Geom->UpdateBounds();
+				return Geom;
+			}
+
 			TriMesh->SetData(Mesh->mVertices, Mesh->mTriangles, Mesh->mNbVertices, Mesh->mNbTriangles, Mesh->Is16BitIndices(), !shared_mem);
 			TriMesh->BoundingVolume = Mesh->mAABB.GetAABB();
 
@@ -108,6 +161,8 @@ namespace Riemann
 				void* pMem = tree->AllocMemory(Mesh->mRTree.mTotalPages * sizeof(physx::RTreePage), 128);
 				memcpy(pMem, Mesh->mRTree.mPages, Mesh->mRTree.mTotalPages * sizeof(physx::RTreePage));
 			}
+			Geom->SetShapeBounds(TriMesh->BoundingVolume);
+			Geom->UpdateBounds();
 			return Geom;
 		}
 
@@ -153,12 +208,29 @@ namespace Riemann
 		static Geometry* CreateConvexMesh(const physx::PxConvexMeshGeometry* physxObj, bool shared_mem)
 		{
 			physx::GuConvexMesh* Mesh = physxObj->convexMesh;
+			const physx::PxMeshScale& pxScale = physxObj->scale;
+			const bool hasScale = (pxScale.scale - Vector3::One()).SquareLength() > 1.0e-10f;
 
 			Geometry* Geom = GeometryFactory::CreateConvexMesh();
 			ConvexMesh* ConvMesh = Geom->GetShapeObj<ConvexMesh>();
 			physx::ConvexHullData& hull = Mesh->mHullData;
 
 			assert(hull.getHullVertices());
+			if (hasScale)
+			{
+				const Vector3* rawVerts = (const Vector3*)hull.getHullVertices();
+				std::vector<Vector3> scaledVerts(hull.mNbHullVertices);
+				for (PxU8 i = 0; i < hull.mNbHullVertices; ++i)
+				{
+					scaledVerts[i] = pxScale.transform(rawVerts[i]);
+				}
+				ConvMesh->BuildFromPoints(scaledVerts.data(), (int)scaledVerts.size());
+				Geom->SetShapeBounds(ConvMesh->Bounds);
+				Geom->UpdateVolumeProperties();
+				Geom->UpdateBounds();
+				return Geom;
+			}
+
 			assert(hull.getVerticesByEdges16());
 			assert(hull.getVertexData8());
 
@@ -182,6 +254,7 @@ namespace Riemann
 			vp->InertiaMat = Mesh->mInertia;
 			vp->CenterOfMass = hull.mCenterOfMass;
 			vp->BoundingVolume = hull.mAABB.GetAABB();
+			Geom->SetShapeBounds(vp->BoundingVolume);
 			Geom->UpdateBounds();
 			return Geom;
 		}
@@ -456,32 +529,33 @@ namespace Riemann
 					vertices.push_back(p + q * v);
 				}
 
-				for (PxU32 i = 0; i < nRows - 1; i++)
-				for (PxU32 j = 0; j < nCols - 1; j++)
+				if (nRows >= 2 && nCols >= 2)
 				{
-					bool tessFlag = samples[j + i * nCols].materialIndex0 & 0x80;
-					uint16_t i0 = i * nCols + j;
-					uint16_t i1 = i * nCols + j + 1;
-					uint16_t i2 = (i + 1) * nCols + j;
-					uint16_t i3 = (i + 1) * nCols + j + 1;
-					// i2---i3
-					// |    |
-					// |    |
-					// i0---i1
-					uint8_t Hole0 = samples[j + i * nCols].materialIndex0;
-					uint8_t Hole1 = samples[j + i * nCols].materialIndex1;
+					for (PxU32 i = 0; i < nRows - 1; i++)
+					{
+						for (PxU32 j = 0; j < nCols - 1; j++)
+						{
+							const bool tessFlag = (samples[j + i * nCols].materialIndex0 & 0x80) != 0;
+							const uint32_t i0 = i * nCols + j;
+							const uint32_t i1 = i * nCols + j + 1;
+							const uint32_t i2 = (i + 1) * nCols + j;
+							const uint32_t i3 = (i + 1) * nCols + j + 1;
+							const uint8_t Hole0 = samples[j + i * nCols].materialIndex0;
+							const uint8_t Hole1 = samples[j + i * nCols].materialIndex1;
 
-					if (Hole0 != 0x7F)
-					{
-						indices.push_back(indices_begin + i2);
-						indices.push_back(indices_begin + i0);
-						indices.push_back(indices_begin + (tessFlag ? i3 : i1));
-					}
-					if (Hole1 != 0x7F)
-					{
-						indices.push_back(indices_begin + i3);
-						indices.push_back(indices_begin + (tessFlag ? i0 : i2));
-						indices.push_back(indices_begin + i1);
+							if (Hole0 != 0x7F)
+							{
+								indices.push_back(indices_begin + (int)i2);
+								indices.push_back(indices_begin + (int)i0);
+								indices.push_back(indices_begin + (int)(tessFlag ? i3 : i1));
+							}
+							if (Hole1 != 0x7F)
+							{
+								indices.push_back(indices_begin + (int)i3);
+								indices.push_back(indices_begin + (int)(tessFlag ? i0 : i2));
+								indices.push_back(indices_begin + (int)i1);
+							}
+						}
 					}
 				}
 			}
@@ -637,7 +711,7 @@ namespace Riemann
 						indices.push_back(baseIndex + (i + 1) * Count + j + 1);
 					}
 				}
-				int PoleIndex = (int)vertices.size() - 1 - indices_begin;
+				const int PoleIndex = (int)vertices.size() - 1;
 				baseIndex = PoleIndex - Count;
 				for (int i = 0; i < sliceCount; i++)
 				{

@@ -170,8 +170,10 @@
             "id": "upper_catcher",
             "type": "box",
             "body": "static",
-            "position": [1, 11.6, 0],
+            "position": [1, 10.8, 0],
             "halfExtent": [4.2, 0.18, 1.5],
+            "rotationAxis": [0.0, 0.0, 1.0],
+            "rotationDegrees": 18.0,
             "color": [0.86, 0.22, 0.16, 1],
             "restitution": 0
           },
@@ -551,8 +553,8 @@
             "id": "catcher_post_-3.1",
             "type": "box",
             "body": "static",
-            "position": [-3.1, 5.7, -1.65],
-            "halfExtent": [0.12, 5.7, 0.12],
+            "position": [-2.9, 4.7, -1.65],
+            "halfExtent": [0.12, 4.7, 0.12],
             "color": [0.86, 0.22, 0.16, 1],
             "simulation": false
           },
@@ -560,8 +562,8 @@
             "id": "catcher_post_5.1",
             "type": "box",
             "body": "static",
-            "position": [5.1, 5.7, -1.65],
-            "halfExtent": [0.12, 5.7, 0.12],
+            "position": [4.9, 5.93, -1.65],
+            "halfExtent": [0.12, 5.93, 0.12],
             "color": [0.86, 0.22, 0.16, 1],
             "simulation": false
           }

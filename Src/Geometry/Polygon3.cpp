@@ -15,8 +15,10 @@ namespace Riemann
 
 	float PolygonArea3D(const Vector3* polygon, int nvert)
 	{
-		if (nvert < 3)
+		if (polygon == nullptr || nvert < 3)
+		{
 			return 0.0f;
+		}
 
 		float area = 0.0f;
 		for (int i = 1; i < nvert - 1; ++i)
@@ -28,39 +30,45 @@ namespace Riemann
 
 	void ClipPolygonByPlane3D(const Vector3* polygon, int n, const Vector3& Origin, const Vector3& Normal, Vector3* clipped, int* nc)
 	{
+		if (nc == nullptr)
+		{
+			return;
+		}
+		*nc = 0;
+		if (polygon == nullptr || clipped == nullptr || n <= 0)
+		{
+			return;
+		}
+
+		const float kPlaneEps = 1.0e-6f;
 		Vector3 e1 = polygon[n - 1];
 		float prev_proj = (Origin - e1).Dot(Normal);
-		bool prev_inside = prev_proj < 0.0f;
-
-		*nc = 0;
 
 		for (int j = 0; j < n; ++j)
 		{
 			const Vector3& e2 = polygon[j];
-			float curr_proj = (Origin - e2).Dot(Normal);
-			bool cur_inside = curr_proj < 0.0f;
+			const float curr_proj = (Origin - e2).Dot(Normal);
+			const bool prev_strict_in = prev_proj < -kPlaneEps;
+			const bool prev_strict_out = prev_proj > kPlaneEps;
+			const bool cur_strict_in = curr_proj < -kPlaneEps;
+			const bool cur_strict_out = curr_proj > kPlaneEps;
 
-			if (cur_inside != prev_inside)
+			if ((prev_strict_in && cur_strict_out) || (prev_strict_out && cur_strict_in))
 			{
-				Vector3 e12 = e2 - e1;
-				float d = e12.Dot(Normal);
-				if (d != 0.0f)
+				const Vector3 e12 = e2 - e1;
+				const float d = e12.Dot(Normal);
+				if (fabsf(d) > 1.0e-12f && *nc < POLY_STACK_SIZE)
 				{
 					clipped[(*nc)++] = e1 + (prev_proj / d) * e12;
 				}
-				else
-				{
-					cur_inside = prev_inside;
-				}
 			}
 
-			if (cur_inside)
+			if (!cur_strict_out && *nc < POLY_STACK_SIZE)
 			{
 				clipped[(*nc)++] = e2;
 			}
 
 			prev_proj = curr_proj;
-			prev_inside = cur_inside;
 			e1 = e2;
 		}
 	}
@@ -120,20 +128,37 @@ namespace Riemann
 	void ClipPolygonByProjectSegment3D(const Vector3* polygon, int n, const Vector3& P0,
 		const Vector3& P1, const Vector3& Normal, Vector3* clipped, int* nc)
 	{
+		if (nc == nullptr)
+		{
+			return;
+		}
+		*nc = 0;
+		if (polygon == nullptr || clipped == nullptr || n < 3)
+		{
+			return;
+		}
+
 		Vector3 edge = P1 - P0;
 		Vector3 edge_normal = Normal.Cross(edge);
 		Vector3 polygon_normal = (polygon[2] - polygon[0]).Cross(polygon[1] - polygon[0]);
 		float sqr_dist = polygon_normal.SquareLength();
+		if (sqr_dist <= 1.0e-12f)
+		{
+			return;
+		}
 		Vector3 v1 = P0 + polygon_normal.Dot(polygon[0] - P0) * polygon_normal / sqr_dist;
 		Vector3 v2 = P1 + polygon_normal.Dot(polygon[0] - P1) * polygon_normal / sqr_dist;
 		Vector3 v12 = v2 - v1;
 		float v12_sqr_dist = v12.SquareLength();
+		if (v12_sqr_dist <= 1.0e-12f)
+		{
+			return;
+		}
 
 		Vector3 e1 = polygon[n - 1];
 		float prev_proj = (P0 - e1).Dot(edge_normal);
 		bool prev_inside = prev_proj < 0.0f;
 
-		*nc = 0;
 		float min_proj = FLT_MAX;
 		float max_proj = -FLT_MAX;
 
@@ -146,21 +171,24 @@ namespace Riemann
 			{
 				Vector3 e12 = e2 - e1;
 				float d = e12.Dot(edge_normal);
-				Vector3 clipped_point = e1 + (prev_proj / d) * e12;
-				float projection = (clipped_point - v1).Dot(v12);
-				min_proj = std::min(min_proj, projection);
-				max_proj = std::max(max_proj, projection);
-				if (projection < 0.0f)
+				if (fabsf(d) > 1.0e-12f && *nc < POLY_STACK_SIZE)
 				{
-					clipped[(*nc)++] = v1;
-				}
-				else if (projection > v12_sqr_dist)
-				{
-					clipped[(*nc)++] = v2;
-				}
-				else
-				{
-					clipped[(*nc)++] = clipped_point;
+					Vector3 clipped_point = e1 + (prev_proj / d) * e12;
+					float projection = (clipped_point - v1).Dot(v12);
+					min_proj = std::min(min_proj, projection);
+					max_proj = std::max(max_proj, projection);
+					if (projection < 0.0f)
+					{
+						clipped[(*nc)++] = v1;
+					}
+					else if (projection > v12_sqr_dist)
+					{
+						clipped[(*nc)++] = v2;
+					}
+					else
+					{
+						clipped[(*nc)++] = clipped_point;
+					}
 				}
 			}
 
@@ -233,8 +261,6 @@ namespace Riemann
 					*nc = 0;
 					return;
 				}
-
-				normal = -normal;
 			}
 		}
 

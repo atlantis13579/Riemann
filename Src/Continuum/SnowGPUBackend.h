@@ -4,12 +4,20 @@
 
 namespace Riemann
 {
+	struct SnowSubstepParams
+	{
+		SnowCapsule Capsule;
+		float Dt = 0.0f;
+	};
+
 	class SnowGPUBackend
 	{
 	public:
-		virtual ~SnowGPUBackend() {}
-		virtual bool Step(const SnowSettings& Settings, const SnowCapsule& Capsule, float Dt,
-			std::vector<SnowParticle>& Particles, std::string& Error) = 0;
+		virtual ~SnowGPUBackend()
+		{
+		}
+		virtual bool StepBatch(const SnowSettings& Settings, const std::vector<SnowSubstepParams>& Substeps,
+			std::vector<SnowParticle>& Particles, bool& UploadDirty, std::string& Error) = 0;
 	};
 	bool IsSnowCUDAAvailable();
 	std::unique_ptr<SnowGPUBackend> CreateSnowCUDA();

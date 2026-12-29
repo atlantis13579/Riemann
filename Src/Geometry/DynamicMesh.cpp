@@ -253,8 +253,15 @@ namespace Riemann
 		bHasTriangleGroups = rhs.bHasTriangleGroups;
 
 		delete mAttributes;
-		mAttributes = new DynamicMeshAttributeSet(this);
-		mAttributes->Initialize(GetVertexCount(), GetTriangleCount());
+		if (rhs.mAttributes != nullptr)
+		{
+			mAttributes = new DynamicMeshAttributeSet(this);
+			mAttributes->Copy(*rhs.mAttributes);
+		}
+		else
+		{
+			mAttributes = nullptr;
+		}
 		return *this;
 	}
 
@@ -2031,23 +2038,7 @@ namespace Riemann
 			return EMeshResult::Failed_Unsupported;
 		}
 
-		const  bool bRemoveIsolatedVertices = true;
-		Index3 tv = GetTriangle(tID);
-		Index3 te = GetTriEdges(tID);
-		if (tv[0] == newv[0] && tv[1] == newv[1])
-		{
-			te[0] = -1;
-		}
-		if (tv[1] == newv[1] && tv[2] == newv[2])
-		{
-			te[1] = -1;
-		}
-		if (tv[2] == newv[2] && tv[0] == newv[0])
-		{
-			te[2] = -1;
-		}
-
-		if (TriangleRefCounts[tID] <= 0)
+		if (tID < 0 || tID >= (int)TriangleRefCounts.size() || TriangleRefCounts[tID] <= 0)
 		{
 			assert(false);
 			return EMeshResult::Failed_NotATriangle;
@@ -2062,14 +2053,35 @@ namespace Riemann
 			assert(false);
 			return EMeshResult::Failed_BrokenTopology;
 		}
-		// look up edges. if any already have two triangles, this would
-		// create non-manifold geometry and so we do not allow it
+
+		const bool bRemoveIsolatedVertices = true;
+		Index3 tv = GetTriangle(tID);
+		Index3 te = GetTriEdges(tID);
+		const Index3 oldEdges = te;
+		if (tv[0] == newv[0] && tv[1] == newv[1])
+		{
+			te[0] = -1;
+		}
+		if (tv[1] == newv[1] && tv[2] == newv[2])
+		{
+			te[1] = -1;
+		}
+		if (tv[2] == newv[2] && tv[0] == newv[0])
+		{
+			te[2] = -1;
+		}
+
+		// Look up candidate edges. Edges currently owned by tID itself will be detached first,
+		// so they will not become non-manifold when re-attached.
 		int e0 = FindEdge(newv[0], newv[1]);
 		int e1 = FindEdge(newv[1], newv[2]);
 		int e2 = FindEdge(newv[2], newv[0]);
-		if ((te[0] != -1 && e0 != -1 && IsBoundaryEdge(e0) == false)
-			|| (te[1] != -1 && e1 != -1 && IsBoundaryEdge(e1) == false)
-			|| (te[2] != -1 && e2 != -1 && IsBoundaryEdge(e2) == false))
+		const bool e0OwnedByThis = (e0 != -1) && oldEdges.Contains(e0);
+		const bool e1OwnedByThis = (e1 != -1) && oldEdges.Contains(e1);
+		const bool e2OwnedByThis = (e2 != -1) && oldEdges.Contains(e2);
+		if ((te[0] != -1 && e0 != -1 && !e0OwnedByThis && IsBoundaryEdge(e0) == false)
+			|| (te[1] != -1 && e1 != -1 && !e1OwnedByThis && IsBoundaryEdge(e1) == false)
+			|| (te[2] != -1 && e2 != -1 && !e2OwnedByThis && IsBoundaryEdge(e2) == false))
 		{
 			return EMeshResult::Failed_BrokenTopology;
 		}
@@ -2096,12 +2108,11 @@ namespace Riemann
 			}
 		}
 
-		// Decrement vertex refcounts. If any hit 1 and we got remove-isolated flag,
-		// we need to remove that vertex
+		// Update vertex refcounts accurately even if newv is a permutation of tv.
 		for (int j = 0; j < 3; ++j)
 		{
 			int vid = tv[j];
-			if (vid == newv[j])     // we don't need to modify this vertex
+			if (newv.Contains(vid))
 			{
 				continue;
 			}
@@ -2115,28 +2126,26 @@ namespace Riemann
 			}
 		}
 
-
-		// ok now re-insert with vertices
 		for (int j = 0; j < 3; ++j)
 		{
-			if (newv[j] != tv[j])
+			if (!tv.Contains(newv[j]))
 			{
-				Triangles[tID][j] = newv[j];
 				VertexRefCounts[newv[j]]++;
 			}
+			Triangles[tID][j] = newv[j];
 		}
 
 		if (te[0] != -1)
 		{
-			AddTriangleEdge(tID, newv[0], newv[1], 0, e0);
+			AddTriangleEdge(tID, newv[0], newv[1], 0, FindEdge(newv[0], newv[1]));
 		}
 		if (te[1] != -1)
 		{
-			AddTriangleEdge(tID, newv[1], newv[2], 1, e1);
+			AddTriangleEdge(tID, newv[1], newv[2], 1, FindEdge(newv[1], newv[2]));
 		}
 		if (te[2] != -1)
 		{
-			AddTriangleEdge(tID, newv[2], newv[0], 2, e2);
+			AddTriangleEdge(tID, newv[2], newv[0], 2, FindEdge(newv[2], newv[0]));
 		}
 
 		UpdateChangeStamps();
@@ -2879,11 +2888,11 @@ namespace Riemann
 			int r = ICount - 1;
 			while (l < r)
 			{
-				while (Centers[IStart + l][axis] <= midpoint)
+				while (l < ICount && Centers[IStart + l][axis] <= midpoint)
 				{
 					l++;
 				}
-				while (Centers[IStart + r][axis] > midpoint)
+				while (r >= 0 && Centers[IStart + r][axis] > midpoint)
 				{
 					r--;
 				}
@@ -2899,8 +2908,16 @@ namespace Riemann
 				Triangles[IStart + r] = tmpt;
 			}
 
-			n0 = l;
-			n1 = ICount - n0;
+			if (l <= 0 || l >= ICount)
+			{
+				n0 = ICount / 2;
+				n1 = ICount - n0;
+			}
+			else
+			{
+				n0 = l;
+				n1 = ICount - n0;
+			}
 			assert(n0 >= 1 && n1 >= 1);
 		}
 		else

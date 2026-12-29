@@ -19,16 +19,22 @@
 #define OFFSETOF(_st, _m)	((size_t)&(((_st *)0)->_m))
 #endif
 
-#define SAFE_DELETE(_p)			if (_p) \
+#define SAFE_DELETE(_p)			do \
     { \
-        delete _p; \
-        _p = nullptr; \
-    }
-#define SAFE_DELETE_ARRAY(_p)	if (_p) \
+        if (_p) \
+        { \
+            delete _p; \
+            _p = nullptr; \
+        } \
+    } while (0)
+#define SAFE_DELETE_ARRAY(_p)	do \
     { \
-        delete []_p; \
-        _p = nullptr; \
-    }
+        if (_p) \
+        { \
+            delete []_p; \
+            _p = nullptr; \
+        } \
+    } while (0)
 
 #ifdef _DEBUG
 #define DEBUG_CODE(_expr)       _expr;
@@ -42,8 +48,13 @@ inline void AssertBreakPoint()
 	(void)_nbp;
 }
 
-#define	ASSERT(_expr)		if(!(_expr)) \
-    AssertBreakPoint();
+#define	ASSERT(_expr)		do \
+    { \
+        if (!(_expr)) \
+        { \
+            AssertBreakPoint(); \
+        } \
+    } while (0)
 #define	ASSERT_TRUE(_expr)	ASSERT(_expr)
 #define	ASSERT_FALSE(_expr)	ASSERT(!(_expr))
 

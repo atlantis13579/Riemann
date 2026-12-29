@@ -45,12 +45,12 @@ namespace Riemann
 		const Geometry* Geom1;
 		const Geometry* Geom2;
 
-		inline Vector3 Support1(const Vector3& Direction) const
+		virtual Vector3 Support1(const Vector3& Direction) const override
 		{
 			return Geom1->GetSupport(Direction);
 		}
 
-		inline Vector3 Support2(const Vector3& Direction) const
+		virtual Vector3 Support2(const Vector3& Direction) const override
 		{
 			return Geom2->GetSupport(Direction);
 		}

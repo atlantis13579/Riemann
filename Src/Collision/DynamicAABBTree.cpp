@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include <assert.h>
 #include <cmath>
 #include <stdexcept>
@@ -8,11 +9,60 @@
 
 namespace Riemann
 {
+namespace
+{
+	inline float ComputeBoxSurfaceArea(const Box3& box)
+	{
+		const Vector3 d = (box.Max - box.Min).Max(Vector3::Zero());
+		return 2.0f * (d.x * d.y + d.y * d.z + d.z * d.x);
+	}
+
+	template <typename T, int Capacity = 256>
+	struct DynamicTreeStack
+	{
+		T Fixed[Capacity];
+		std::vector<T> Overflow;
+		int Count = 0;
+
+		bool Empty() const
+		{
+			return Count == 0;
+		}
+
+		void Push(const T& Item)
+		{
+			if (Count < Capacity)
+			{
+				Fixed[Count] = Item;
+			}
+			else
+			{
+				Overflow.push_back(Item);
+			}
+			++Count;
+		}
+
+		T Pop()
+		{
+			--Count;
+			if (Count < Capacity)
+			{
+				return Fixed[Count];
+			}
+			const T item = Overflow.back();
+			Overflow.pop_back();
+			return item;
+		}
+	};
+}
+
 DynamicAABBTree::DynamicAABBTree(float Padding) : m_Padding(Padding)
 {
-    if (!std::isfinite(Padding) || Padding < 0)
-	throw std::invalid_argument("Invalid dynamic tree padding");
-    Clear();
+	if (!std::isfinite(Padding) || Padding < 0.0f)
+	{
+		throw std::invalid_argument("Invalid dynamic tree padding");
+	}
+	Clear();
 }
 
 DynamicAABBTree::~DynamicAABBTree()
@@ -42,20 +92,46 @@ void DynamicAABBTree::Clear()
 static bool RayIntersectGeometry(const Ray3& Ray, void* userData, const RayCastOption* Option, RayCastResult* Result, void* Context)
 {
 	(void)Context;
-	Geometry *Geom = static_cast<Geometry*>(userData);
-	
-	bool hit = Geom->RayCast(Ray.Origin, Ray.Dir, Option, Result);
+	Geometry* Geom = static_cast<Geometry*>(userData);
+	if (Geom == nullptr)
+	{
+		return false;
+	}
+
+	RayCastResult localResult;
+	if (Option->Type != RayCastOption::RAYCAST_PENETRATE)
+	{
+		localResult.hitTimeMin = std::min(Option->MaxDist, Result->hitTimeMin);
+	}
+	else
+	{
+		localResult.hitTimeMin = Option->MaxDist;
+	}
+
+	const bool hit = Geom->RayCast(Ray.Origin, Ray.Dir, Option, &localResult);
+	Result->AddTestCount(localResult.hitTestCount);
 	if (hit)
 	{
+		const float hitTime = (localResult.hitTime < FLT_MAX) ? localResult.hitTime : localResult.hitTimeMin;
+		if (hitTime > Option->MaxDist)
+		{
+			return false;
+		}
+
 		Result->hit = true;
+		Result->hitTime = hitTime;
 		if (Option->Type == RayCastOption::RAYCAST_PENETRATE)
 		{
 			Result->hitGeometries.push_back(Geom);
 		}
 
-		if (Result->hitTime < Result->hitTimeMin)
+		if (hitTime < Result->hitTimeMin)
 		{
-			Result->hitTimeMin = Result->hitTime;
+			Result->hitTimeMin = hitTime;
+			Result->hitPoint = localResult.hitPoint;
+			Result->hitNormal = localResult.hitNormal;
+			Result->hitFaceIndex = localResult.hitFaceIndex;
+			Result->hitHandle = localResult.hitHandle;
 			Result->hitGeom = Geom;
 		}
 		return true;
@@ -79,17 +155,17 @@ bool DynamicAABBTree::RayCast(const Ray3& Ray, const RayCastOption* Option, RayC
 
 	float t1, t2;
 	const Node* p = &m_nodes[m_root];
-	if (p == nullptr || !Ray.IntersectAABB(p->aabb.Min, p->aabb.Max, &t1) || t1 >= Option->MaxDist)
+	if (p == nullptr || !Ray.IntersectAABB(p->aabb.Min, p->aabb.Max, &t1) || t1 > Option->MaxDist)
 	{
 		return false;
 	}
 
-	StaticStack<int, TREE_MAX_DEPTH> stack;
-	stack.push(m_root);
+	DynamicTreeStack<int, 256> stack;
+	stack.Push(m_root);
 
-	while (!stack.empty())
+	while (!stack.Empty())
 	{
-		p = &m_nodes[stack.pop()];
+		p = &m_nodes[stack.Pop()];
 		while (p)
 		{
 			if (p->IsLeaf())
@@ -116,21 +192,20 @@ bool DynamicAABBTree::RayCast(const Ray3& Ray, const RayCastOption* Option, RayC
 
 			if (Option->Type != RayCastOption::RAYCAST_PENETRATE)
 			{
-				hit1 = hit1 && t1 < Result->hitTimeMin && t1 < Option->MaxDist;
-				hit2 = hit2 && t2 < Result->hitTimeMin && t2 < Option->MaxDist;
+				hit1 = hit1 && t1 <= Result->hitTimeMin && t1 <= Option->MaxDist;
+				hit2 = hit2 && t2 <= Result->hitTimeMin && t2 <= Option->MaxDist;
 			}
 			
-			assert(!stack.full());
 			if (hit1 && hit2)
 			{
 				if (t1 < t2)
 				{
-					stack.push(p->child2);
+					stack.Push(p->child2);
 					p = child1;
 				}
 				else
 				{
-					stack.push(p->child1);
+					stack.Push(p->child1);
 					p = child2;
 				}
 				continue;
@@ -210,12 +285,12 @@ bool DynamicAABBTree::Intersect(const Geometry *intersect_geometry, const Inters
 		return false;
 	}
 
-	StaticStack<int, TREE_MAX_DEPTH> stack;
-	stack.push(m_root);
+	DynamicTreeStack<int, 256> stack;
+	stack.Push(m_root);
 
-	while (!stack.empty())
+	while (!stack.Empty())
 	{
-		const Node* p = &m_nodes[stack.pop()];
+		p = &m_nodes[stack.Pop()];
 		while (p)
 		{
 			if (p->IsLeaf())
@@ -240,10 +315,9 @@ bool DynamicAABBTree::Intersect(const Geometry *intersect_geometry, const Inters
 
 			Result->AddTestCount(2);
 			
-			assert(!stack.full());
 			if (intersect1 && intersect2)
 			{
-				stack.push(p->child2);
+				stack.Push(p->child2);
 				p = child1;
 				continue;
 			}
@@ -269,13 +343,22 @@ bool DynamicAABBTree::Intersect(const Geometry *intersect_geometry, const Inters
 static bool SweepGeometry(const Geometry *sweep_geometry, const Vector3& Direction, void* userData, const SweepOption* Option, SweepResult* Result, void* Context)
 {
 	(void)Context;
-	Geometry *canditate = static_cast<Geometry*>(userData);
-	
-	float t;
-	Vector3 position;
-	Vector3 normal;
+	Geometry* canditate = static_cast<Geometry*>(userData);
+	if (canditate == nullptr)
+	{
+		return false;
+	}
+
+	if (Option->Filter && !Option->Filter->IsCollidable(Option->FilterData, canditate->GetFilterData()))
+	{
+		return false;
+	}
+
+	float t = FLT_MAX;
+	Vector3 position = Vector3::Zero();
+	Vector3 normal = Vector3::Zero();
 	bool hit = sweep_geometry->Sweep(Direction, canditate, &position, &normal, &t);
-	if (hit)
+	if (hit && t <= Option->MaxDist)
 	{
 		Result->hit = true;
 		Result->hitTime = t;
@@ -303,10 +386,7 @@ bool DynamicAABBTree::Sweep(const Geometry *sweep_geometry, const Vector3& Direc
 
 bool DynamicAABBTree::Sweep(const Geometry *sweep_geometry, const Vector3& Direction, const SweepOption* Option, SweepResult *Result, DynamicSweepCallback Callback, void* Context) const
 {
-	Result->hit = false;
-	Result->hitTestCount = 0;
-	Result->hitTimeMin = FLT_MAX;
-	Result->hitGeom = nullptr;
+	Result->Reset();
 	
 	if (m_root == -1)
 	{
@@ -315,17 +395,21 @@ bool DynamicAABBTree::Sweep(const Geometry *sweep_geometry, const Vector3& Direc
 
 	float t1, t2;
 	const Node* p = &m_nodes[m_root];
-	if (p == nullptr || !sweep_geometry->SweepTestFast(Direction, p->aabb.Min, p->aabb.Max, &t1) || t1 >= Option->MaxDist)
+	if (p == nullptr || !sweep_geometry->SweepTestFast(Direction, p->aabb.Min, p->aabb.Max, &t1))
+	{
+		return false;
+	}
+	if (Option->Type != SweepOption::SWEEP_PENETRATE && t1 > Option->MaxDist)
 	{
 		return false;
 	}
 
-	StaticStack<int, TREE_MAX_DEPTH> stack;
-	stack.push(m_root);
+	DynamicTreeStack<int, 256> stack;
+	stack.Push(m_root);
 
-	while (!stack.empty())
+	while (!stack.Empty())
 	{
-		p = &m_nodes[stack.pop()];
+		p = &m_nodes[stack.Pop()];
 		while (p)
 		{
 			if (p->IsLeaf())
@@ -351,21 +435,20 @@ bool DynamicAABBTree::Sweep(const Geometry *sweep_geometry, const Vector3& Direc
 
 			if (Option->Type != SweepOption::SWEEP_PENETRATE)
 			{
-				hit1 = hit1 && t1 < Result->hitTimeMin && t1 < Option->MaxDist;
-				hit2 = hit2 && t2 < Result->hitTimeMin && t2 < Option->MaxDist;
+				hit1 = hit1 && t1 <= Result->hitTimeMin && t1 <= Option->MaxDist;
+				hit2 = hit2 && t2 <= Result->hitTimeMin && t2 <= Option->MaxDist;
 			}
 			
-			assert(!stack.full());
 			if (hit1 && hit2)
 			{
 				if (t1 < t2)
 				{
-					stack.push(p->child2);
+					stack.Push(p->child2);
 					p = child1;
 				}
 				else
 				{
-					stack.push(p->child1);
+					stack.Push(p->child1);
 					p = child2;
 				}
 				continue;
@@ -410,13 +493,13 @@ bool DynamicAABBTree::Query(const Box3& aabb, std::vector<void*> *Result) const
 		return false;
 	}
 
-	StaticStack<int, TREE_MAX_DEPTH> stack;
-	stack.push(m_root);
+	DynamicTreeStack<int, 256> stack;
+	stack.Push(m_root);
 
-	while (!stack.empty())
+	while (!stack.Empty())
 	{
-		int Id = stack.pop();
-		const Node* p = &m_nodes[Id];
+		int Id = stack.Pop();
+		p = &m_nodes[Id];
 		while (p)
 		{
 			if (p->IsLeaf())
@@ -432,10 +515,9 @@ bool DynamicAABBTree::Query(const Box3& aabb, std::vector<void*> *Result) const
 			bool intersect1 = aabb.Intersect(child1->aabb.Min, child1->aabb.Max);
 			bool intersect2 = aabb.Intersect(child2->aabb.Min, child2->aabb.Max);
 
-			assert(!stack.full());
 			if (intersect1 && intersect2)
 			{
-				stack.push(p->child2);
+				stack.Push(p->child2);
 				p = child1;
 				continue;
 			}
@@ -616,6 +698,81 @@ bool DynamicAABBTree::Widen(int nodeId, const Box3& aabb)
 	return true;
 }
 
+int DynamicAABBTree::RebuildRecursive(int* leafIds, int count)
+{
+	assert(count > 0);
+	if (count == 1)
+	{
+		const int leafId = leafIds[0];
+		m_nodes[leafId].parent = -1;
+		m_nodes[leafId].child1 = -1;
+		m_nodes[leafId].child2 = -1;
+		m_nodes[leafId].height = 0;
+		return leafId;
+	}
+
+	if (count == 2)
+	{
+		const int leftId = leafIds[0];
+		const int rightId = leafIds[1];
+		const int parentIndex = AllocNode();
+
+		m_nodes[leftId].parent = parentIndex;
+		m_nodes[leftId].height = 0;
+		m_nodes[rightId].parent = parentIndex;
+		m_nodes[rightId].height = 0;
+
+		Node& parent = m_nodes[parentIndex];
+		parent.child1 = leftId;
+		parent.child2 = rightId;
+		parent.height = 1;
+		parent.aabb = Box3(m_nodes[leftId].aabb, m_nodes[rightId].aabb);
+		parent.parent = -1;
+		return parentIndex;
+	}
+
+	Box3 centroidBounds = Box3::Empty();
+	for (int i = 0; i < count; ++i)
+	{
+		centroidBounds.Encapsulate(m_nodes[leafIds[i]].aabb.GetCenter());
+	}
+
+	const Vector3 span = centroidBounds.Max - centroidBounds.Min;
+	const int axis = span.LargestAxis();
+	const int mid = count / 2;
+	const std::vector<Node>& nodesRef = m_nodes;
+
+	std::nth_element(
+		leafIds,
+		leafIds + mid,
+		leafIds + count,
+		[&nodesRef, axis](int lhs, int rhs)
+		{
+			const float cl = nodesRef[lhs].aabb.GetCenter()[axis];
+			const float cr = nodesRef[rhs].aabb.GetCenter()[axis];
+			if (cl != cr)
+			{
+				return cl < cr;
+			}
+			return lhs < rhs;
+		});
+
+	const int leftId = RebuildRecursive(leafIds, mid);
+	const int rightId = RebuildRecursive(leafIds + mid, count - mid);
+	const int parentIndex = AllocNode();
+
+	m_nodes[leftId].parent = parentIndex;
+	m_nodes[rightId].parent = parentIndex;
+
+	Node& parent = m_nodes[parentIndex];
+	parent.child1 = leftId;
+	parent.child2 = rightId;
+	parent.height = 1 + std::max(m_nodes[leftId].height, m_nodes[rightId].height);
+	parent.aabb = Box3(m_nodes[leftId].aabb, m_nodes[rightId].aabb);
+	parent.parent = -1;
+	return parentIndex;
+}
+
 void DynamicAABBTree::Rebuild()
 {
 	if (m_nodeCount == 0 || m_root == -1)
@@ -623,22 +780,22 @@ void DynamicAABBTree::Rebuild()
 		m_root = -1;
 		return;
 	}
-	int* nodes = new int[m_nodeCount];
-	int count = 0;
+
+	std::vector<int> leaves;
+	leaves.reserve(static_cast<size_t>(m_nodeCount));
 
 	for (int i = 0; i < m_nodeCapacity; ++i)
 	{
 		if (m_nodes[i].height < 0)
 		{
-			// free node in pool
 			continue;
 		}
 
 		if (m_nodes[i].IsLeaf())
 		{
 			m_nodes[i].parent = -1;
-			nodes[count] = i;
-			++count;
+			m_nodes[i].height = 0;
+			leaves.push_back(i);
 		}
 		else
 		{
@@ -646,53 +803,16 @@ void DynamicAABBTree::Rebuild()
 		}
 	}
 
-	while (count > 1)
+	if (leaves.empty())
 	{
-		float minCost = FLT_MAX;
-		int iMin = -1, jMin = -1;
-		for (int i = 0; i < count; ++i)
-		{
-			Box3 aabbi = m_nodes[nodes[i]].aabb;
-
-			for (int j = i + 1; j < count; ++j)
-			{
-				Box3 aabbj = m_nodes[nodes[j]].aabb;
-				Box3 b = Box3(aabbi, aabbj);
-				float cost = b.GetVolume();
-				if (cost < minCost)
-				{
-					iMin = i;
-					jMin = j;
-					minCost = cost;
-				}
-			}
-		}
-
-		int nodeId1 = nodes[iMin];
-		int nodeId2 = nodes[jMin];
-		Node* child1 = &m_nodes[nodeId1];
-		Node* child2 = &m_nodes[nodeId2];
-
-		int parentIndex = AllocNode();
-		Node* parent = &m_nodes[parentIndex];
-		parent->child1 = nodeId1;
-		parent->child2 = nodeId2;
-		parent->height = 1 + std::max(child1->height, child2->height);
-		parent->aabb = Box3(child1->aabb, child2->aabb);
-		parent->parent = -1;
-
-		child1->parent = parentIndex;
-		child2->parent = parentIndex;
-
-		nodes[jMin] = nodes[count-1];
-		nodes[iMin] = parentIndex;
-		--count;
+		m_root = -1;
+		return;
 	}
 
-	m_root = nodes[0];
-	delete []nodes;
+	m_root = RebuildRecursive(leaves.data(), static_cast<int>(leaves.size()));
+	m_nodes[m_root].parent = -1;
 
-	Validate();
+	assert(Validate());
 }
 
 bool DynamicAABBTree::Validate() const
@@ -769,36 +889,36 @@ void DynamicAABBTree::InsertLeaf(int leaf)
 		return;
 	}
 
-	// Find the best node from bottom up
+	// Find the best sibling using surface area heuristic
 	Box3 leafAABB = m_nodes[leaf].aabb;
 	int nodeId = m_root;
 	while (m_nodes[nodeId].IsLeaf() == false)
 	{
-		float Vol = m_nodes[nodeId].aabb.GetVolume();
+		float area = ComputeBoxSurfaceArea(m_nodes[nodeId].aabb);
 		Box3 mergedAABB = Box3(m_nodes[nodeId].aabb, leafAABB);
-		float mergedVol = mergedAABB.GetVolume();
+		float mergedArea = ComputeBoxSurfaceArea(mergedAABB);
 
-		float cost = 2.0f * mergedVol;
-		float inheritanceCost = 2.0f * (mergedVol - Vol);
+		float cost = 2.0f * mergedArea;
+		float inheritanceCost = 2.0f * (mergedArea - area);
 
 		int child[2] = {m_nodes[nodeId].child1, m_nodes[nodeId].child2};
 		float costChild[2];
 		
 		for (int k = 0; k < 2; ++k)
 		{
-			float ccost;
+			float ccost = 0.0f;
 			int c = child[k];
 			if (m_nodes[c].IsLeaf())
 			{
 				Box3 aabb = Box3(leafAABB, m_nodes[c].aabb);
-				ccost = aabb.GetVolume() + inheritanceCost;
+				ccost = ComputeBoxSurfaceArea(aabb) + inheritanceCost;
 			}
 			else
 			{
 				Box3 aabb = Box3(leafAABB, m_nodes[c].aabb);
-				float oldVol = m_nodes[c].aabb.GetVolume();
-				float newVol = aabb.GetVolume();
-				ccost = (newVol - oldVol) + inheritanceCost;
+				float oldArea = ComputeBoxSurfaceArea(m_nodes[c].aabb);
+				float newArea = ComputeBoxSurfaceArea(aabb);
+				ccost = (newArea - oldArea) + inheritanceCost;
 			}
 			costChild[k] = ccost;
 		}
@@ -1091,9 +1211,13 @@ float DynamicAABBTree::CalculateVolumeRatio() const
 	}
 
 	const Node* root = &m_nodes[m_root];
-	float rootVol = root->aabb.GetVolume();
+	const float rootArea = ComputeBoxSurfaceArea(root->aabb);
+	if (rootArea <= 1e-12f)
+	{
+		return 0.0f;
+	}
 
-	float totalVol = 0.0f;
+	float totalArea = 0.0f;
 	for (int i = 0; i < m_nodeCapacity; ++i)
 	{
 		const Node* node = &m_nodes[i];
@@ -1102,10 +1226,10 @@ float DynamicAABBTree::CalculateVolumeRatio() const
 			continue;
 		}
 
-		totalVol += node->aabb.GetVolume();
+		totalArea += ComputeBoxSurfaceArea(node->aabb);
 	}
 
-	return totalVol / rootVol;
+	return totalArea / rootArea;
 }
 
 int DynamicAABBTree::GetMaxBalance() const

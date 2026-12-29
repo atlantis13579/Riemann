@@ -16,7 +16,12 @@ namespace Riemann
 {
 	static inline int fast_mod(const int i, const int c)
 	{
-		return i>= c ? i % c : i;
+		if (c <= 0)
+		{
+			return 0;
+		}
+		const int r = i % c;
+		return r < 0 ? r + c : r;
 	}
 
 	// Kahan and Babuska summation, Neumaier variant; accumulates less FP error
@@ -141,8 +146,13 @@ namespace Riemann
 	template<typename Scalar>
 	static inline Scalar pseudo_angle(const Scalar dx, const Scalar dy)
 	{
-		const Scalar p = dx / (std::abs(dx) + std::abs(dy));
-		return (dy> 0.0 ? 3.0f - p : 1.0f + p) / 4.0f; // [0..1)
+		const Scalar denom = std::abs(dx) + std::abs(dy);
+		if (denom <= std::numeric_limits<Scalar>::epsilon())
+		{
+			return Scalar(0);
+		}
+		const Scalar p = dx / denom;
+		return (dy > Scalar(0) ? Scalar(3) - p : Scalar(1) + p) / Scalar(4); // [0..1)
 	}
 
 	template<typename Scalar>
@@ -773,15 +783,23 @@ namespace Riemann
 
 		std::pair<Maths::TVector2<Scalar>, int> nearest(const Maths::TVector2<Scalar>& point, const std::vector<Maths::TVector2<Scalar>>& points) const
 		{
-			std::pair<Maths::TVector2<Scalar>, int> out;
-			int iTask = -1;
-			Scalar minDistSq = std::numeric_limits<Scalar>::max();
-			m_tasksStack[++iTask] =	NearestTask(m_root, m_min, m_max, m_rootDir, minDistSq);
-			while (iTask != -1)
+			std::pair<Maths::TVector2<Scalar>, int> out(Maths::TVector2<Scalar>(Scalar(0), Scalar(0)), -1);
+			if (m_size <= 0 || m_nodes.empty() || m_root < 0)
 			{
-				const NearestTask t = m_tasksStack[iTask--];
-				if (t.distSq> minDistSq)
+				return out;
+			}
+			std::vector<NearestTask> tasksStack;
+			tasksStack.reserve(InitialStackDepth);
+			Scalar minDistSq = std::numeric_limits<Scalar>::max();
+			tasksStack.push_back(NearestTask(m_root, m_min, m_max, m_rootDir, Scalar(0)));
+			while (!tasksStack.empty())
+			{
+				const NearestTask t = tasksStack.back();
+				tasksStack.pop_back();
+				if (t.distSq > minDistSq)
+				{
 					continue;
+				}
 				const Node& n = m_nodes[t.node];
 				if (n.isLeaf())
 				{
@@ -799,7 +817,7 @@ namespace Riemann
 				}
 				else
 				{
-					Scalar mid = 0.0f;
+					Scalar mid = Scalar(0);
 					NodeSplitDirection newDir;
 					Maths::TVector2<Scalar> newMin, newMax;
 					calcSplitInfo(t.min, t.max, t.dir, mid, newDir, newMin, newMax);
@@ -810,24 +828,19 @@ namespace Riemann
 					const Scalar toMidSq = distToMid * distToMid;
 
 					const std::size_t iChild = whichChild(point, mid, t.dir);
-					if (iTask + 2>= static_cast<int>(m_tasksStack.size()))
-					{
-						m_tasksStack.resize(
-							m_tasksStack.size() + StackDepthIncrement);
-					}
 					if (iChild == 0)
 					{
-						m_tasksStack[++iTask] = NearestTask(
-							n.children[1], newMin, t.max, newDir, toMidSq);
-						m_tasksStack[++iTask] = NearestTask(
-							n.children[0], t.min, newMax, newDir, toMidSq);
+						tasksStack.push_back(NearestTask(
+							n.children[1], newMin, t.max, newDir, toMidSq));
+						tasksStack.push_back(NearestTask(
+							n.children[0], t.min, newMax, newDir, Scalar(0)));
 					}
 					else
 					{
-						m_tasksStack[++iTask] = NearestTask(
-							n.children[0], t.min, newMax, newDir, toMidSq);
-						m_tasksStack[++iTask] = NearestTask(
-							n.children[1], newMin, t.max, newDir, toMidSq);
+						tasksStack.push_back(NearestTask(
+							n.children[0], t.min, newMax, newDir, toMidSq));
+						tasksStack.push_back(NearestTask(
+							n.children[1], newMin, t.max, newDir, Scalar(0)));
 					}
 				}
 			}

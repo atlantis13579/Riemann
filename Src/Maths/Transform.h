@@ -365,13 +365,16 @@ namespace Maths
 
 		Vector3			TransformScaleInv(const Vector3& Point) const
 		{
-			return quat * (Vector3(1.0f / scale.x, 1.0f / scale.y, 1.0f / scale.z) * (quat.Conjugate() * Point));
+			Vector3 inv_scale(
+				fabsf(scale.x) > 1e-12f ? 1.0f / scale.x : 0.0f,
+				fabsf(scale.y) > 1e-12f ? 1.0f / scale.y : 0.0f,
+				fabsf(scale.z) > 1e-12f ? 1.0f / scale.z : 0.0f);
+			return quat * (inv_scale * (quat.Conjugate() * Point));
 		}
 
 		Vector3			LocalToWorldEx(const Vector3& Point) const
 		{
-			Vector3 scaled_point = TransformScale(Point);
-			return quat * scaled_point + pos;
+			return pos + quat * (scale * Point);
 		}
 
 		Vector3			LocalToWorldDirection(const Vector3& Direction) const
@@ -388,8 +391,12 @@ namespace Maths
 
 		Vector3			WorldToLocalEx(const Vector3& Point) const
 		{
-			Vector3 scaled_point = TransformScaleInv(Point);
-			return quat.Conjugate() * (scaled_point - pos);
+			Vector3 unrotated = quat.Conjugate() * (Point - pos);
+			Vector3 inv_scale(
+				fabsf(scale.x) > 1e-12f ? 1.0f / scale.x : 0.0f,
+				fabsf(scale.y) > 1e-12f ? 1.0f / scale.y : 0.0f,
+				fabsf(scale.z) > 1e-12f ? 1.0f / scale.z : 0.0f);
+			return unrotated * inv_scale;
 		}
 
 		Vector3			WorldToLocalDirection(const Vector3& Direction) const
@@ -670,52 +677,63 @@ namespace Maths
 		static void			DecomposeNegativeScale(const Vector3& scale, Vector3& s, Quaternion &q, bool& mirror_x)
 		{
 			s = scale.Abs();
+			q = Quaternion::One();
 			mirror_x = false;
 
-			if (scale.x > 0 && scale.y > 0 && scale.z > 0)
+			if (scale.x > 0.0f && scale.y > 0.0f && scale.z > 0.0f)
 			{
-				q = Quaternion::One();
 				return;
 			}
 
-			if (scale.x * scale.y * scale.z > 0)
+			const float prod = scale.x * scale.y * scale.z;
+			if (fabsf(prod) <= 1e-12f)
 			{
-				if (scale.x < 0 && scale.y < 0)
+				return;
+			}
+
+			if (prod > 0.0f)
+			{
+				if (scale.x < 0.0f && scale.y < 0.0f)
 				{
 					q.FromRotationAxis(Vector3(0.0f, 0.0f, 1.0f), PI);
 				}
-				else if (scale.x < 0 && scale.z < 0)
+				else if (scale.x < 0.0f && scale.z < 0.0f)
 				{
 					q.FromRotationAxis(Vector3(0.0f, 1.0f, 0.0f), PI);
 				}
-				else if (scale.y < 0 && scale.z < 0)
+				else if (scale.y < 0.0f && scale.z < 0.0f)
 				{
 					q.FromRotationAxis(Vector3(1.0f, 0.0f, 0.0f), PI);
 				}
-
 				return;
 			}
 
 			mirror_x = true;
 
-			if (scale.x < 0 && scale.y < 0 && scale.z < 0)
+			Matrix3 rot = Matrix3::Identity();
+			if (scale.x < 0.0f && scale.y < 0.0f && scale.z < 0.0f)
 			{
-				q.FromRotationAxis(Vector3(1.0f, 0.0f, 0.0f), PI);
+				rot[0][0] = -1.0f;
+				rot[1][1] = -1.0f;
+				rot[2][2] = -1.0f;
 			}
-			else if (scale.x < 0)
+			else if (scale.x < 0.0f)
 			{
-
+				rot[0][0] = -1.0f;
 			}
-			else if (scale.y < 0)
+			else if (scale.y < 0.0f)
 			{
-				q.FromRotationAxis(Vector3(0.0f, 0.0f, 1.0f), PI);
+				rot[1][1] = -1.0f;
 			}
-			else if (scale.z < 0)
+			else if (scale.z < 0.0f)
 			{
-				q.FromRotationAxis(Vector3(00.0f, 1.0f, 0.0f), PI);
+				rot[2][2] = -1.0f;
 			}
-
-			return;
+			// Mirror across local X axis first so rot becomes a proper right-handed rotation
+			rot[0][0] = -rot[0][0];
+			rot[1][0] = -rot[1][0];
+			rot[2][0] = -rot[2][0];
+			q.FromRotationMatrix3(rot);
 		}
 
 		static Vector3		ForwardVector(const Quaternion& quat)

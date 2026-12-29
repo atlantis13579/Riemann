@@ -177,7 +177,7 @@ namespace Maths
 			return fabsf(d) > 1e-6;
 		}
 
-		Matrix4 Inverse()
+		Matrix4 Inverse() const
 		{
 			float result[4][4];
 			result[0][0] = -mat[2][3] * mat[3][2] * mat[1][1] + mat[2][2] * mat[3][3] * mat[1][1] + mat[2][3] * mat[3][1] * mat[1][2] - mat[2][2] * mat[3][1] * mat[1][3] - mat[3][3] * mat[1][2] * mat[2][1] + mat[3][2] * mat[1][3] * mat[2][1];
@@ -196,10 +196,19 @@ namespace Maths
 			result[3][1] = mat[0][1] * mat[2][2] * mat[3][0] - mat[0][0] * mat[2][2] * mat[3][1] - mat[0][1] * mat[3][2] * mat[2][0] + mat[3][1] * mat[0][2] * mat[2][0] + mat[0][0] * mat[3][2] * mat[2][1] - mat[3][0] * mat[0][2] * mat[2][1];
 			result[3][2] = mat[0][1] * mat[3][2] * mat[1][0] - mat[3][1] * mat[0][2] * mat[1][0] - mat[0][0] * mat[3][2] * mat[1][1] + mat[3][0] * mat[0][2] * mat[1][1] - mat[0][1] * mat[3][0] * mat[1][2] + mat[0][0] * mat[3][1] * mat[1][2];
 			result[3][3] = -mat[0][1] * mat[2][2] * mat[1][0] + mat[0][0] * mat[2][2] * mat[1][1] - mat[0][2] * mat[1][1] * mat[2][0] + mat[0][1] * mat[1][2] * mat[2][0] + mat[0][2] * mat[1][0] * mat[2][1] - mat[0][0] * mat[1][2] * mat[2][1];
-			float d = 1.0f / (mat[0][0] * result[0][0] + mat[0][1] * result[1][0] + mat[0][2] * result[2][0] + mat[0][3] * result[3][0]);
+			float det = mat[0][0] * result[0][0] + mat[0][1] * result[1][0] + mat[0][2] * result[2][0] + mat[0][3] * result[3][0];
+			if (fabsf(det) <= 1e-12f)
+			{
+				return Matrix4::Identity();
+			}
+			float d = 1.0f / det;
 			for (int i = 0; i < 4; i++)
-			for (int j = 0; j < 4; j++)
-				result[i][j] *= d;
+			{
+				for (int j = 0; j < 4; j++)
+				{
+					result[i][j] *= d;
+				}
+			}
 			return Matrix4(result);
 		}
 
@@ -222,7 +231,9 @@ namespace Maths
 			float l1_norm = 0.0f;
 			const float* p = (const float*)this;
 			for (int i = 0; i < 16; ++i)
+			{
 				l1_norm += fabsf(p[i]);
+			}
 			return l1_norm;
 		}
 
@@ -231,8 +242,10 @@ namespace Maths
 			float l2_norm = 0.0f;
 			const float* p = (const float*)this;
 			for (int i = 0; i < 16; ++i)
+			{
 				l2_norm += p[i] * p[i];
-			return l2_norm;
+			}
+			return sqrtf(l2_norm);
 		}
 
 		Matrix4 operator*(const Matrix4& mm) const

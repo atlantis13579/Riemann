@@ -1,0 +1,1047 @@
+R"HLSL(
+cbuffer Params : register(b0)
+{
+    uint4 C[16];
+};
+
+RWByteAddressBuffer B0 : register(u0);
+RWByteAddressBuffer B1 : register(u1);
+RWByteAddressBuffer B2 : register(u2);
+RWByteAddressBuffer B3 : register(u3);
+RWByteAddressBuffer B4 : register(u4);
+RWByteAddressBuffer B5 : register(u5);
+
+static const uint CELL_AIR = 0u;
+static const uint CELL_FLUID = 1u;
+static const uint CELL_SOLID = 2u;
+static const float FIXED_W = 65536.0f;
+static const float FIXED_V = 4096.0f;
+
+int GI(uint idx) { return asint(C[idx >> 2][idx & 3]); }
+uint GU(uint idx) { return C[idx >> 2][idx & 3]; }
+float GF(uint idx) { return asfloat(C[idx >> 2][idx & 3]); }
+
+float LoadF(RWByteAddressBuffer buf, uint idx) { return asfloat(buf.Load(idx * 4u)); }
+void StoreF(RWByteAddressBuffer buf, uint idx, float v) { buf.Store(idx * 4u, asuint(v)); }
+
+uint CellIdx(int x, int y, int z, int nx, int ny) { return (uint)(x + nx * (y + ny * z)); }
+uint UIdx(int x, int y, int z, int nx, int ny) { return (uint)(x + (nx + 1) * (y + ny * z)); }
+uint VIdx(int x, int y, int z, int nx, int ny, uint vOff) { return vOff + (uint)(x + nx * (y + (ny + 1) * z)); }
+uint WIdx(int x, int y, int z, int nx, int ny, uint wOff) { return wOff + (uint)(x + nx * (y + ny * z)); }
+
+float3 RotateByQuat(float4 q, float3 v)
+{
+    float3 t = 2.0f * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+float3 RotateByQuatConj(float4 q, float3 v)
+{
+    return RotateByQuat(float4(-q.xyz, q.w), v);
+}
+
+float EvalObstacle(RWByteAddressBuffer obsBuf, int obsIdx, float3 p, out float3 outNormal, out float3 outVel)
+{
+    uint base = (uint)obsIdx * 96u;
+    uint4 w0 = obsBuf.Load4(base + 0u);
+    float4 w1 = asfloat(obsBuf.Load4(base + 16u));
+    float4 w2 = asfloat(obsBuf.Load4(base + 32u));
+    float4 w3 = asfloat(obsBuf.Load4(base + 48u));
+    float4 w4 = asfloat(obsBuf.Load4(base + 64u));
+    float4 w5 = asfloat(obsBuf.Load4(base + 80u));
+    int type = asint(w0.x);
+    float radius = asfloat(w0.y);
+    float3 rel = p - w1.xyz;
+    outVel = w4.xyz + cross(w5.xyz, rel);
+    if (type == 1)
+    {
+        float dist = length(rel);
+        outNormal = dist > 1e-6f ? (rel / dist) : float3(0.0f, 1.0f, 0.0f);
+        return dist - radius;
+    }
+    float3 lp = RotateByQuatConj(w2, rel);
+    float3 q = abs(lp) - w3.xyz;
+    float3 outside = max(q, 0.0f);
+    float outDist = length(outside);
+    float inDist = min(max(q.x, max(q.y, q.z)), 0.0f);
+    float3 ln = float3(0.0f, 1.0f, 0.0f);
+    if (outDist > 1e-6f)
+    {
+        ln = float3(lp.x >= 0.0f ? outside.x : -outside.x,
+                    lp.y >= 0.0f ? outside.y : -outside.y,
+                    lp.z >= 0.0f ? outside.z : -outside.z) / outDist;
+    }
+    else if (q.x >= q.y && q.x >= q.z)
+    {
+        ln = float3(lp.x >= 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f);
+    }
+    else if (q.y >= q.z)
+    {
+        ln = float3(0.0f, lp.y >= 0.0f ? 1.0f : -1.0f, 0.0f);
+    }
+    else
+    {
+        ln = float3(0.0f, 0.0f, lp.z >= 0.0f ? 1.0f : -1.0f);
+    }
+    outNormal = RotateByQuat(w2, ln);
+    return outDist + inDist;
+}
+
+float SampleU(RWByteAddressBuffer faces, float3 p, float3 bmin, float3 invCell, int nx, int ny, int nz)
+{
+    float fx = clamp((p.x - bmin.x) * invCell.x, 0.0f, (float)nx - 1e-4f);
+    float fy = clamp((p.y - bmin.y) * invCell.y - 0.5f, 0.0f, (float)(ny - 1) - 1e-4f);
+    float fz = clamp((p.z - bmin.z) * invCell.z - 0.5f, 0.0f, (float)(nz - 1) - 1e-4f);
+    int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+    int x1 = min(x0 + 1, nx), y1 = min(y0 + 1, ny - 1), z1 = min(z0 + 1, nz - 1);
+    float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+    float c00 = lerp(LoadF(faces, UIdx(x0, y0, z0, nx, ny)), LoadF(faces, UIdx(x1, y0, z0, nx, ny)), tx);
+    float c10 = lerp(LoadF(faces, UIdx(x0, y1, z0, nx, ny)), LoadF(faces, UIdx(x1, y1, z0, nx, ny)), tx);
+    float c01 = lerp(LoadF(faces, UIdx(x0, y0, z1, nx, ny)), LoadF(faces, UIdx(x1, y0, z1, nx, ny)), tx);
+    float c11 = lerp(LoadF(faces, UIdx(x0, y1, z1, nx, ny)), LoadF(faces, UIdx(x1, y1, z1, nx, ny)), tx);
+    return lerp(lerp(c00, c10, ty), lerp(c01, c11, ty), tz);
+}
+
+float SampleV(RWByteAddressBuffer faces, float3 p, float3 bmin, float3 invCell, int nx, int ny, int nz, uint vOff)
+{
+    float fx = clamp((p.x - bmin.x) * invCell.x - 0.5f, 0.0f, (float)(nx - 1) - 1e-4f);
+    float fy = clamp((p.y - bmin.y) * invCell.y, 0.0f, (float)ny - 1e-4f);
+    float fz = clamp((p.z - bmin.z) * invCell.z - 0.5f, 0.0f, (float)(nz - 1) - 1e-4f);
+    int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+    int x1 = min(x0 + 1, nx - 1), y1 = min(y0 + 1, ny), z1 = min(z0 + 1, nz - 1);
+    float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+    float c00 = lerp(LoadF(faces, VIdx(x0, y0, z0, nx, ny, vOff)), LoadF(faces, VIdx(x1, y0, z0, nx, ny, vOff)), tx);
+    float c10 = lerp(LoadF(faces, VIdx(x0, y1, z0, nx, ny, vOff)), LoadF(faces, VIdx(x1, y1, z0, nx, ny, vOff)), tx);
+    float c01 = lerp(LoadF(faces, VIdx(x0, y0, z1, nx, ny, vOff)), LoadF(faces, VIdx(x1, y0, z1, nx, ny, vOff)), tx);
+    float c11 = lerp(LoadF(faces, VIdx(x0, y1, z1, nx, ny, vOff)), LoadF(faces, VIdx(x1, y1, z1, nx, ny, vOff)), tx);
+    return lerp(lerp(c00, c10, ty), lerp(c01, c11, ty), tz);
+}
+
+float SampleW(RWByteAddressBuffer faces, float3 p, float3 bmin, float3 invCell, int nx, int ny, int nz, uint wOff)
+{
+    float fx = clamp((p.x - bmin.x) * invCell.x - 0.5f, 0.0f, (float)(nx - 1) - 1e-4f);
+    float fy = clamp((p.y - bmin.y) * invCell.y - 0.5f, 0.0f, (float)(ny - 1) - 1e-4f);
+    float fz = clamp((p.z - bmin.z) * invCell.z, 0.0f, (float)nz - 1e-4f);
+    int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+    int x1 = min(x0 + 1, nx - 1), y1 = min(y0 + 1, ny - 1), z1 = min(z0 + 1, nz);
+    float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+    float c00 = lerp(LoadF(faces, WIdx(x0, y0, z0, nx, ny, wOff)), LoadF(faces, WIdx(x1, y0, z0, nx, ny, wOff)), tx);
+    float c10 = lerp(LoadF(faces, WIdx(x0, y1, z0, nx, ny, wOff)), LoadF(faces, WIdx(x1, y1, z0, nx, ny, wOff)), tx);
+    float c01 = lerp(LoadF(faces, WIdx(x0, y0, z1, nx, ny, wOff)), LoadF(faces, WIdx(x1, y0, z1, nx, ny, wOff)), tx);
+    float c11 = lerp(LoadF(faces, WIdx(x0, y1, z1, nx, ny, wOff)), LoadF(faces, WIdx(x1, y1, z1, nx, ny, wOff)), tx);
+    return lerp(lerp(c00, c10, ty), lerp(c01, c11, ty), tz);
+}
+
+float SampleCellF(RWByteAddressBuffer field, float3 p, float3 bmin, float3 invCell, int nx, int ny, int nz)
+{
+    float fx = clamp((p.x - bmin.x) * invCell.x - 0.5f, 0.0f, (float)(nx - 1) - 1e-4f);
+    float fy = clamp((p.y - bmin.y) * invCell.y - 0.5f, 0.0f, (float)(ny - 1) - 1e-4f);
+    float fz = clamp((p.z - bmin.z) * invCell.z - 0.5f, 0.0f, (float)(nz - 1) - 1e-4f);
+    int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+    int x1 = min(x0 + 1, nx - 1), y1 = min(y0 + 1, ny - 1), z1 = min(z0 + 1, nz - 1);
+    float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+    float c00 = lerp(LoadF(field, CellIdx(x0, y0, z0, nx, ny)), LoadF(field, CellIdx(x1, y0, z0, nx, ny)), tx);
+    float c10 = lerp(LoadF(field, CellIdx(x0, y1, z0, nx, ny)), LoadF(field, CellIdx(x1, y1, z0, nx, ny)), tx);
+    float c01 = lerp(LoadF(field, CellIdx(x0, y0, z1, nx, ny)), LoadF(field, CellIdx(x1, y0, z1, nx, ny)), tx);
+    float c11 = lerp(LoadF(field, CellIdx(x0, y1, z1, nx, ny)), LoadF(field, CellIdx(x1, y1, z1, nx, ny)), tx);
+    return lerp(lerp(c00, c10, ty), lerp(c01, c11, ty), tz);
+}
+
+[numthreads(256, 1, 1)]
+void FlipClearBuffer(uint3 tid : SV_DispatchThreadID)
+{
+    uint count = GU(0);
+    if (tid.x < count)
+    {
+        B0.Store(tid.x * 4u, 0u);
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipApplyImpulses(uint3 tid : SV_DispatchThreadID)
+{
+    uint count = GU(0);
+    if (tid.x >= count)
+    {
+        return;
+    }
+    uint base = tid.x * 32u;
+    float4 p0 = asfloat(B0.Load4(base));
+    float4 p1 = asfloat(B0.Load4(base + 16u));
+    float3 angVel = float3(GF(4), GF(5), GF(6));
+    float3 pivot = float3(GF(8), GF(9), GF(10));
+    if (dot(angVel, angVel) > 1e-8f)
+    {
+        p1.xyz += -cross(angVel, p0.xyz - pivot) * 0.65f;
+    }
+    int impCount = GI(1);
+    for (int i = 0; i < impCount; ++i)
+    {
+        uint ib = (uint)i * 32u;
+        float4 impPos = asfloat(B1.Load4(ib));
+        float4 impVel = asfloat(B1.Load4(ib + 16u));
+        float3 diff = p0.xyz - impPos.xyz;
+        float distSq = dot(diff, diff);
+        float radSq = impPos.w * impPos.w;
+        if (distSq < radSq)
+        {
+            float w = 1.0f - sqrt(distSq) / impPos.w;
+            float sw = w * w * (3.0f - 2.0f * w);
+            p1.xyz += impVel.xyz * sw;
+            float impSpeedSq = dot(impVel.xyz, impVel.xyz);
+            if (sw > 0.25f && impSpeedSq > 6.25f)
+            {
+                float foamKick = min(0.75f, (sqrt(impSpeedSq) - 2.5f) * 0.20f);
+                p0.w = min(1.0f, p0.w + sw * foamKick);
+            }
+        }
+    }
+    B0.Store4(base, asuint(p0));
+    B0.Store4(base + 16u, asuint(p1));
+}
+
+[numthreads(256, 1, 1)]
+void FlipP2G(uint3 tid : SV_DispatchThreadID)
+{
+    uint count = GU(0);
+    if (tid.x >= count)
+    {
+        return;
+    }
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    float3 bmin = float3(GF(4), GF(5), GF(6));
+    float3 invCell = float3(GF(8), GF(9), GF(10));
+    uint vOff = GU(12), wOff = GU(13);
+
+    uint base = tid.x * 32u;
+    float4 p0 = asfloat(B0.Load4(base));
+    float4 p1 = asfloat(B0.Load4(base + 16u));
+    float3 g = (p0.xyz - bmin) * invCell;
+    int cx = clamp((int)floor(g.x), 0, nx - 1);
+    int cy = clamp((int)floor(g.y), 0, ny - 1);
+    int cz = clamp((int)floor(g.z), 0, nz - 1);
+    B4.Store(CellIdx(cx, cy, cz, nx, ny) * 4u, CELL_FLUID);
+
+    // Cell density fixed-point scatter
+    {
+        float fx = clamp(g.x - 0.5f, 0.0f, (float)(nx - 1) - 1e-4f);
+        float fy = clamp(g.y - 0.5f, 0.0f, (float)(ny - 1) - 1e-4f);
+        float fz = clamp(g.z - 0.5f, 0.0f, (float)(nz - 1) - 1e-4f);
+        int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+        int x1 = min(x0 + 1, nx - 1), y1 = min(y0 + 1, ny - 1), z1 = min(z0 + 1, nz - 1);
+        float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        for (int dz = 0; dz <= 1; ++dz)
+        {
+            int zz = dz == 0 ? z0 : z1;
+            float wz = dz == 0 ? (1.0f - tz) : tz;
+            for (int dy = 0; dy <= 1; ++dy)
+            {
+                int yy = dy == 0 ? y0 : y1;
+                float wyz = wz * (dy == 0 ? (1.0f - ty) : ty);
+                int q0 = (int)round(wyz * (1.0f - tx) * FIXED_W);
+                int q1 = (int)round(wyz * tx * FIXED_W);
+                B3.InterlockedAdd(CellIdx(x0, yy, zz, nx, ny) * 4u, q0);
+                B3.InterlockedAdd(CellIdx(x1, yy, zz, nx, ny) * 4u, q1);
+            }
+        }
+    }
+
+    // U scatter
+    {
+        float fx = clamp(g.x, 0.0f, (float)nx - 1e-4f);
+        float fy = clamp(g.y - 0.5f, 0.0f, (float)(ny - 1) - 1e-4f);
+        float fz = clamp(g.z - 0.5f, 0.0f, (float)(nz - 1) - 1e-4f);
+        int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+        int x1 = min(x0 + 1, nx), y1 = min(y0 + 1, ny - 1), z1 = min(z0 + 1, nz - 1);
+        float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        for (int dz = 0; dz <= 1; ++dz)
+        {
+            int zz = dz == 0 ? z0 : z1;
+            float wz = dz == 0 ? (1.0f - tz) : tz;
+            for (int dy = 0; dy <= 1; ++dy)
+            {
+                int yy = dy == 0 ? y0 : y1;
+                float wyz = wz * (dy == 0 ? (1.0f - ty) : ty);
+                float w0 = wyz * (1.0f - tx);
+                float w1 = wyz * tx;
+                uint i0 = UIdx(x0, yy, zz, nx, ny) * 4u;
+                uint i1 = UIdx(x1, yy, zz, nx, ny) * 4u;
+                B1.InterlockedAdd(i0, (int)round(p1.x * w0 * FIXED_V));
+                B2.InterlockedAdd(i0, (int)round(w0 * FIXED_W));
+                B1.InterlockedAdd(i1, (int)round(p1.x * w1 * FIXED_V));
+                B2.InterlockedAdd(i1, (int)round(w1 * FIXED_W));
+            }
+        }
+    }
+
+    // V scatter
+    {
+        float fx = clamp(g.x - 0.5f, 0.0f, (float)(nx - 1) - 1e-4f);
+        float fy = clamp(g.y, 0.0f, (float)ny - 1e-4f);
+        float fz = clamp(g.z - 0.5f, 0.0f, (float)(nz - 1) - 1e-4f);
+        int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+        int x1 = min(x0 + 1, nx - 1), y1 = min(y0 + 1, ny), z1 = min(z0 + 1, nz - 1);
+        float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        for (int dz = 0; dz <= 1; ++dz)
+        {
+            int zz = dz == 0 ? z0 : z1;
+            float wz = dz == 0 ? (1.0f - tz) : tz;
+            for (int dy = 0; dy <= 1; ++dy)
+            {
+                int yy = dy == 0 ? y0 : y1;
+                float wyz = wz * (dy == 0 ? (1.0f - ty) : ty);
+                float w0 = wyz * (1.0f - tx);
+                float w1 = wyz * tx;
+                uint i0 = VIdx(x0, yy, zz, nx, ny, vOff) * 4u;
+                uint i1 = VIdx(x1, yy, zz, nx, ny, vOff) * 4u;
+                B1.InterlockedAdd(i0, (int)round(p1.y * w0 * FIXED_V));
+                B2.InterlockedAdd(i0, (int)round(w0 * FIXED_W));
+                B1.InterlockedAdd(i1, (int)round(p1.y * w1 * FIXED_V));
+                B2.InterlockedAdd(i1, (int)round(w1 * FIXED_W));
+            }
+        }
+    }
+
+    // W scatter
+    {
+        float fx = clamp(g.x - 0.5f, 0.0f, (float)(nx - 1) - 1e-4f);
+        float fy = clamp(g.y - 0.5f, 0.0f, (float)(ny - 1) - 1e-4f);
+        float fz = clamp(g.z, 0.0f, (float)nz - 1e-4f);
+        int x0 = (int)floor(fx), y0 = (int)floor(fy), z0 = (int)floor(fz);
+        int x1 = min(x0 + 1, nx - 1), y1 = min(y0 + 1, ny - 1), z1 = min(z0 + 1, nz);
+        float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        for (int dz = 0; dz <= 1; ++dz)
+        {
+            int zz = dz == 0 ? z0 : z1;
+            float wz = dz == 0 ? (1.0f - tz) : tz;
+            for (int dy = 0; dy <= 1; ++dy)
+            {
+                int yy = dy == 0 ? y0 : y1;
+                float wyz = wz * (dy == 0 ? (1.0f - ty) : ty);
+                float w0 = wyz * (1.0f - tx);
+                float w1 = wyz * tx;
+                uint i0 = WIdx(x0, yy, zz, nx, ny, wOff) * 4u;
+                uint i1 = WIdx(x1, yy, zz, nx, ny, wOff) * 4u;
+                B1.InterlockedAdd(i0, (int)round(p1.z * w0 * FIXED_V));
+                B2.InterlockedAdd(i0, (int)round(w0 * FIXED_W));
+                B1.InterlockedAdd(i1, (int)round(p1.z * w1 * FIXED_V));
+                B2.InterlockedAdd(i1, (int)round(w1 * FIXED_W));
+            }
+        }
+    }
+}
+)HLSL",
+R"HLSL(
+[numthreads(256, 1, 1)]
+void FlipFinalizeDensityAndSolids(uint3 tid : SV_DispatchThreadID)
+{
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    uint count = (uint)(nx * ny * nz);
+    if (tid.x >= count)
+    {
+        return;
+    }
+    int rawD = asint(B0.Load(tid.x * 4u));
+    StoreF(B0, tid.x, (float)rawD / FIXED_W);
+
+    int obsCount = GI(0);
+    if (obsCount <= 0)
+    {
+        return;
+    }
+    float3 bmin = float3(GF(4), GF(5), GF(6));
+    float3 cell = float3(GF(8), GF(9), GF(10));
+    int x = (int)(tid.x % (uint)nx);
+    int y = (int)((tid.x / (uint)nx) % (uint)ny);
+    int z = (int)(tid.x / (uint)(nx * ny));
+    float3 pos = bmin + (float3((float)x + 0.5f, (float)y + 0.5f, (float)z + 0.5f)) * cell;
+    for (int i = 0; i < obsCount; ++i)
+    {
+        float3 n, sv;
+        if (EvalObstacle(B2, i, pos, n, sv) < 0.0f)
+        {
+            B1.Store(tid.x * 4u, CELL_SOLID);
+            return;
+        }
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipNormalizeForces(uint3 tid : SV_DispatchThreadID)
+{
+    uint totalFaces = GU(0);
+    if (tid.x >= totalFaces)
+    {
+        return;
+    }
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    float3 bmin = float3(GF(4), GF(5), GF(6));
+    float3 cell = float3(GF(8), GF(9), GF(10));
+    uint vOff = GU(12), wOff = GU(13);
+    float3 gravDt = float3(GF(16), GF(17), GF(18));
+    int openTop = GI(19);
+    int obsCount = GI(14);
+
+    int rawMom = asint(B0.Load(tid.x * 4u));
+    int rawW = asint(B2.Load(tid.x * 4u));
+    float vel = 0.0f;
+    uint valid = 0u;
+    if (rawW > 0)
+    {
+        vel = ((float)rawMom / FIXED_V) / ((float)rawW / FIXED_W);
+        valid = 1u;
+    }
+    StoreF(B1, tid.x, vel);
+
+    if (tid.x < vOff)
+    {
+        uint id = tid.x;
+        int x = (int)(id % (uint)(nx + 1));
+        int y = (int)((id / (uint)(nx + 1)) % (uint)ny);
+        int z = (int)(id / (uint)((nx + 1) * ny));
+        if (x == 0 || x == nx)
+        {
+            StoreF(B0, tid.x, 0.0f);
+            B3.Store(tid.x * 4u, 1u);
+            return;
+        }
+        uint lt = B4.Load(CellIdx(x - 1, y, z, nx, ny) * 4u);
+        uint rt = B4.Load(CellIdx(x, y, z, nx, ny) * 4u);
+        if (lt == CELL_SOLID || rt == CELL_SOLID)
+        {
+            if (lt != CELL_FLUID && rt != CELL_FLUID)
+            {
+                StoreF(B0, tid.x, 0.0f);
+                B3.Store(tid.x * 4u, 0u);
+                return;
+            }
+            float3 fp = bmin + float3((float)x * cell.x, ((float)y + 0.5f) * cell.y, ((float)z + 0.5f) * cell.z);
+            float best = 1e9f;
+            float su = 0.0f;
+            for (int i = 0; i < obsCount; ++i)
+            {
+                float3 n, sv;
+                float d = EvalObstacle(B5, i, fp, n, sv);
+                if (d < best) { best = d; su = sv.x; }
+            }
+            float freeU = valid != 0u ? (vel + gravDt.x) : su;
+            StoreF(B0, tid.x, lt == CELL_SOLID ? max(freeU, su) : min(freeU, su));
+            B3.Store(tid.x * 4u, 1u);
+            return;
+        }
+        StoreF(B0, tid.x, valid != 0u ? (vel + gravDt.x) : 0.0f);
+        B3.Store(tid.x * 4u, valid);
+    }
+    else if (tid.x < wOff)
+    {
+        uint id = tid.x - vOff;
+        int x = (int)(id % (uint)nx);
+        int y = (int)((id / (uint)nx) % (uint)(ny + 1));
+        int z = (int)(id / (uint)(nx * (ny + 1)));
+        if (y == 0 || (openTop == 0 && y == ny))
+        {
+            StoreF(B0, tid.x, 0.0f);
+            B3.Store(tid.x * 4u, 1u);
+            return;
+        }
+        if (y == ny)
+        {
+            StoreF(B0, tid.x, valid != 0u ? (vel + gravDt.y) : 0.0f);
+            B3.Store(tid.x * 4u, valid);
+            return;
+        }
+        uint bt = B4.Load(CellIdx(x, y - 1, z, nx, ny) * 4u);
+        uint tt = B4.Load(CellIdx(x, y, z, nx, ny) * 4u);
+        if (bt == CELL_SOLID || tt == CELL_SOLID)
+        {
+            if (bt != CELL_FLUID && tt != CELL_FLUID)
+            {
+                StoreF(B0, tid.x, 0.0f);
+                B3.Store(tid.x * 4u, 0u);
+                return;
+            }
+            float3 fp = bmin + float3(((float)x + 0.5f) * cell.x, (float)y * cell.y, ((float)z + 0.5f) * cell.z);
+            float best = 1e9f;
+            float svY = 0.0f;
+            for (int i = 0; i < obsCount; ++i)
+            {
+                float3 n, sv;
+                float d = EvalObstacle(B5, i, fp, n, sv);
+                if (d < best) { best = d; svY = sv.y; }
+            }
+            float freeV = valid != 0u ? (vel + gravDt.y) : svY;
+            StoreF(B0, tid.x, bt == CELL_SOLID ? max(freeV, svY) : min(freeV, svY));
+            B3.Store(tid.x * 4u, 1u);
+            return;
+        }
+        StoreF(B0, tid.x, valid != 0u ? (vel + gravDt.y) : 0.0f);
+        B3.Store(tid.x * 4u, valid);
+    }
+    else
+    {
+        uint id = tid.x - wOff;
+        int x = (int)(id % (uint)nx);
+        int y = (int)((id / (uint)nx) % (uint)ny);
+        int z = (int)(id / (uint)(nx * ny));
+        if (z == 0 || z == nz)
+        {
+            StoreF(B0, tid.x, 0.0f);
+            B3.Store(tid.x * 4u, 1u);
+            return;
+        }
+        uint bt = B4.Load(CellIdx(x, y, z - 1, nx, ny) * 4u);
+        uint ft = B4.Load(CellIdx(x, y, z, nx, ny) * 4u);
+        if (bt == CELL_SOLID || ft == CELL_SOLID)
+        {
+            if (bt != CELL_FLUID && ft != CELL_FLUID)
+            {
+                StoreF(B0, tid.x, 0.0f);
+                B3.Store(tid.x * 4u, 0u);
+                return;
+            }
+            float3 fp = bmin + float3(((float)x + 0.5f) * cell.x, ((float)y + 0.5f) * cell.y, (float)z * cell.z);
+            float best = 1e9f;
+            float swZ = 0.0f;
+            for (int i = 0; i < obsCount; ++i)
+            {
+                float3 n, sv;
+                float d = EvalObstacle(B5, i, fp, n, sv);
+                if (d < best) { best = d; swZ = sv.z; }
+            }
+            float freeW = valid != 0u ? (vel + gravDt.z) : swZ;
+            StoreF(B0, tid.x, bt == CELL_SOLID ? max(freeW, swZ) : min(freeW, swZ));
+            B3.Store(tid.x * 4u, 1u);
+            return;
+        }
+        StoreF(B0, tid.x, valid != 0u ? (vel + gravDt.z) : 0.0f);
+        B3.Store(tid.x * 4u, valid);
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipDivergence(uint3 tid : SV_DispatchThreadID)
+{
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    if (tid.x >= (uint)(nx * ny * nz))
+    {
+        return;
+    }
+    StoreF(B4, tid.x, 0.0f);
+    if (B2.Load(tid.x * 4u) != CELL_FLUID)
+    {
+        StoreF(B3, tid.x, 0.0f);
+        return;
+    }
+    uint vOff = GU(12), wOff = GU(13);
+    float3 invCell = float3(GF(8), GF(9), GF(10));
+    float invTarget = GF(14);
+    float stiffInvDt = GF(15);
+    int x = (int)(tid.x % (uint)nx);
+    int y = (int)((tid.x / (uint)nx) % (uint)ny);
+    int z = (int)(tid.x / (uint)(nx * ny));
+    float div = (LoadF(B0, UIdx(x + 1, y, z, nx, ny)) - LoadF(B0, UIdx(x, y, z, nx, ny))) * invCell.x
+              + (LoadF(B0, VIdx(x, y + 1, z, nx, ny, vOff)) - LoadF(B0, VIdx(x, y, z, nx, ny, vOff))) * invCell.y
+              + (LoadF(B0, WIdx(x, y, z + 1, nx, ny, wOff)) - LoadF(B0, WIdx(x, y, z, nx, ny, wOff))) * invCell.z;
+    if (stiffInvDt > 0.0f)
+    {
+        float dNorm = LoadF(B1, tid.x) * invTarget;
+        uint slice = (uint)(nx * ny);
+        bool air = (x > 0 && B2.Load((tid.x - 1u) * 4u) == CELL_AIR)
+                || (x + 1 < nx && B2.Load((tid.x + 1u) * 4u) == CELL_AIR)
+                || (y > 0 && B2.Load((tid.x - (uint)nx) * 4u) == CELL_AIR)
+                || (y + 1 < ny && B2.Load((tid.x + (uint)nx) * 4u) == CELL_AIR)
+                || (z > 0 && B2.Load((tid.x - slice) * 4u) == CELL_AIR)
+                || (z + 1 < nz && B2.Load((tid.x + slice) * 4u) == CELL_AIR);
+        float err = air ? clamp(dNorm - 1.05f, 0.0f, 0.45f) : clamp(dNorm - 1.0f, -0.25f, 0.55f);
+        div -= err * stiffInvDt;
+    }
+    StoreF(B3, tid.x, -div);
+}
+
+[numthreads(256, 1, 1)]
+void FlipCoarsenType(uint3 tid : SV_DispatchThreadID)
+{
+    int fx = GI(0), fy = GI(1), cx = GI(2), cy = GI(3), cz = GI(4);
+    if (tid.x >= (uint)(cx * cy * cz))
+    {
+        return;
+    }
+    int x = (int)(tid.x % (uint)cx);
+    int y = (int)((tid.x / (uint)cx) % (uint)cy);
+    int z = (int)(tid.x / (uint)(cx * cy));
+    bool hasAir = false, hasFluid = false;
+    for (int dz = 0; dz < 2; ++dz)
+    for (int dy = 0; dy < 2; ++dy)
+    for (int dx = 0; dx < 2; ++dx)
+    {
+        uint t = B0.Load(CellIdx(x * 2 + dx, y * 2 + dy, z * 2 + dz, fx, fy) * 4u);
+        if (t == CELL_AIR) hasAir = true;
+        else if (t == CELL_FLUID) hasFluid = true;
+    }
+    B1.Store(tid.x * 4u, hasAir ? CELL_AIR : (hasFluid ? CELL_FLUID : CELL_SOLID));
+}
+
+[numthreads(256, 1, 1)]
+void FlipSmoothRB(uint3 tid : SV_DispatchThreadID)
+{
+    int nx = GI(0), ny = GI(1), nz = GI(2);
+    if (tid.x >= (uint)(nx * ny * nz))
+    {
+        return;
+    }
+    if (B0.Load(tid.x * 4u) != CELL_FLUID)
+    {
+        return;
+    }
+    uint slice = (uint)(nx * ny);
+    int x = (int)(tid.x % (uint)nx);
+    int y = (int)((tid.x / (uint)nx) % (uint)ny);
+    int z = (int)(tid.x / slice);
+    if (((x + y + z) & 1) != GI(7))
+    {
+        return;
+    }
+    float wx = GF(3), wy = GF(4), wz = GF(5);
+    int openTop = GI(6);
+    float diag = 0.0f, sum = 0.0f;
+    if (x > 0) { uint t = B0.Load((tid.x - 1u) * 4u); if (t != CELL_SOLID) { diag += wx; if (t == CELL_FLUID) sum += wx * LoadF(B2, tid.x - 1u); } }
+    if (x + 1 < nx) { uint t = B0.Load((tid.x + 1u) * 4u); if (t != CELL_SOLID) { diag += wx; if (t == CELL_FLUID) sum += wx * LoadF(B2, tid.x + 1u); } }
+    if (y > 0) { uint t = B0.Load((tid.x - (uint)nx) * 4u); if (t != CELL_SOLID) { diag += wy; if (t == CELL_FLUID) sum += wy * LoadF(B2, tid.x - (uint)nx); } }
+    if (y + 1 < ny) { uint t = B0.Load((tid.x + (uint)nx) * 4u); if (t != CELL_SOLID) { diag += wy; if (t == CELL_FLUID) sum += wy * LoadF(B2, tid.x + (uint)nx); } }
+    else if (openTop != 0) { diag += wy; }
+    if (z > 0) { uint t = B0.Load((tid.x - slice) * 4u); if (t != CELL_SOLID) { diag += wz; if (t == CELL_FLUID) sum += wz * LoadF(B2, tid.x - slice); } }
+    if (z + 1 < nz) { uint t = B0.Load((tid.x + slice) * 4u); if (t != CELL_SOLID) { diag += wz; if (t == CELL_FLUID) sum += wz * LoadF(B2, tid.x + slice); } }
+    if (diag > 1e-12f)
+    {
+        StoreF(B2, tid.x, (LoadF(B1, tid.x) + sum) / diag);
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipRestrict(uint3 tid : SV_DispatchThreadID)
+{
+    int fx = GI(0), fy = GI(1), fz = GI(2), cx = GI(3), cy = GI(4), cz = GI(5);
+    if (tid.x >= (uint)(cx * cy * cz))
+    {
+        return;
+    }
+    StoreF(B5, tid.x, 0.0f);
+    if (B3.Load(tid.x * 4u) != CELL_FLUID)
+    {
+        StoreF(B4, tid.x, 0.0f);
+        return;
+    }
+    float wx = GF(6), wy = GF(7), wz = GF(8);
+    int openTop = GI(9);
+    int x = (int)(tid.x % (uint)cx);
+    int y = (int)((tid.x / (uint)cx) % (uint)cy);
+    int z = (int)(tid.x / (uint)(cx * cy));
+    uint fSlice = (uint)(fx * fy);
+    float sumRes = 0.0f;
+    for (int dz = 0; dz < 2; ++dz)
+    for (int dy = 0; dy < 2; ++dy)
+    for (int dx = 0; dx < 2; ++dx)
+    {
+        int fxc = x * 2 + dx, fyc = y * 2 + dy, fzc = z * 2 + dz;
+        uint fid = CellIdx(fxc, fyc, fzc, fx, fy);
+        if (B0.Load(fid * 4u) != CELL_FLUID) continue;
+        float diag = 0.0f, sum = 0.0f;
+        if (fxc > 0) { uint t = B0.Load((fid - 1u) * 4u); if (t != CELL_SOLID) { diag += wx; if (t == CELL_FLUID) sum += wx * LoadF(B2, fid - 1u); } }
+        if (fxc + 1 < fx) { uint t = B0.Load((fid + 1u) * 4u); if (t != CELL_SOLID) { diag += wx; if (t == CELL_FLUID) sum += wx * LoadF(B2, fid + 1u); } }
+        if (fyc > 0) { uint t = B0.Load((fid - (uint)fx) * 4u); if (t != CELL_SOLID) { diag += wy; if (t == CELL_FLUID) sum += wy * LoadF(B2, fid - (uint)fx); } }
+        if (fyc + 1 < fy) { uint t = B0.Load((fid + (uint)fx) * 4u); if (t != CELL_SOLID) { diag += wy; if (t == CELL_FLUID) sum += wy * LoadF(B2, fid + (uint)fx); } }
+        else if (openTop != 0) { diag += wy; }
+        if (fzc > 0) { uint t = B0.Load((fid - fSlice) * 4u); if (t != CELL_SOLID) { diag += wz; if (t == CELL_FLUID) sum += wz * LoadF(B2, fid - fSlice); } }
+        if (fzc + 1 < fz) { uint t = B0.Load((fid + fSlice) * 4u); if (t != CELL_SOLID) { diag += wz; if (t == CELL_FLUID) sum += wz * LoadF(B2, fid + fSlice); } }
+        sumRes += LoadF(B1, fid) - (diag * LoadF(B2, fid) - sum);
+    }
+    StoreF(B4, tid.x, sumRes * 0.125f);
+}
+
+[numthreads(256, 1, 1)]
+void FlipProlongate(uint3 tid : SV_DispatchThreadID)
+{
+    int fx = GI(0), fy = GI(1), fz = GI(2), cx = GI(3), cy = GI(4);
+    if (tid.x >= (uint)(fx * fy * fz))
+    {
+        return;
+    }
+    if (B0.Load(tid.x * 4u) != CELL_FLUID)
+    {
+        return;
+    }
+    int x = (int)(tid.x % (uint)fx);
+    int y = (int)((tid.x / (uint)fx) % (uint)fy);
+    int z = (int)(tid.x / (uint)(fx * fy));
+    uint cid = CellIdx(x >> 1, y >> 1, z >> 1, cx, cy);
+    if (B2.Load(cid * 4u) == CELL_FLUID)
+    {
+        StoreF(B1, tid.x, LoadF(B1, tid.x) + LoadF(B3, cid));
+    }
+}
+)HLSL",
+R"HLSL(
+[numthreads(256, 1, 1)]
+void FlipProject(uint3 tid : SV_DispatchThreadID)
+{
+    uint totalFaces = GU(0);
+    if (tid.x >= totalFaces)
+    {
+        return;
+    }
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    float3 invCell = float3(GF(8), GF(9), GF(10));
+    uint vOff = GU(12), wOff = GU(13);
+    int openTop = GI(19);
+    if (tid.x < vOff)
+    {
+        uint id = tid.x;
+        int x = (int)(id % (uint)(nx + 1));
+        int y = (int)((id / (uint)(nx + 1)) % (uint)ny);
+        int z = (int)(id / (uint)((nx + 1) * ny));
+        if (x == 0 || x == nx) { B1.Store(tid.x * 4u, 1u); return; }
+        uint l = CellIdx(x - 1, y, z, nx, ny), r = CellIdx(x, y, z, nx, ny);
+        uint lt = B3.Load(l * 4u), rt = B3.Load(r * 4u);
+        if (lt == CELL_SOLID || rt == CELL_SOLID) { B1.Store(tid.x * 4u, (lt == CELL_FLUID || rt == CELL_FLUID) ? 1u : 0u); return; }
+        if (lt == CELL_FLUID || rt == CELL_FLUID)
+        {
+            float pl = lt == CELL_FLUID ? LoadF(B2, l) : 0.0f;
+            float pr = rt == CELL_FLUID ? LoadF(B2, r) : 0.0f;
+            StoreF(B0, tid.x, LoadF(B0, tid.x) - (pr - pl) * invCell.x);
+            B1.Store(tid.x * 4u, 1u);
+        }
+        else { B1.Store(tid.x * 4u, 0u); }
+    }
+    else if (tid.x < wOff)
+    {
+        uint id = tid.x - vOff;
+        int x = (int)(id % (uint)nx);
+        int y = (int)((id / (uint)nx) % (uint)(ny + 1));
+        int z = (int)(id / (uint)(nx * (ny + 1)));
+        if (y == 0 || (openTop == 0 && y == ny)) { B1.Store(tid.x * 4u, 1u); return; }
+        if (y == ny)
+        {
+            uint b = CellIdx(x, ny - 1, z, nx, ny);
+            if (B3.Load(b * 4u) == CELL_FLUID)
+            {
+                StoreF(B0, tid.x, LoadF(B0, tid.x) + LoadF(B2, b) * invCell.y);
+                B1.Store(tid.x * 4u, 1u);
+            }
+            return;
+        }
+        uint b = CellIdx(x, y - 1, z, nx, ny), t = CellIdx(x, y, z, nx, ny);
+        uint bt = B3.Load(b * 4u), tt = B3.Load(t * 4u);
+        if (bt == CELL_SOLID || tt == CELL_SOLID) { B1.Store(tid.x * 4u, (bt == CELL_FLUID || tt == CELL_FLUID) ? 1u : 0u); return; }
+        if (bt == CELL_FLUID || tt == CELL_FLUID)
+        {
+            float pb = bt == CELL_FLUID ? LoadF(B2, b) : 0.0f;
+            float pt = tt == CELL_FLUID ? LoadF(B2, t) : 0.0f;
+            StoreF(B0, tid.x, LoadF(B0, tid.x) - (pt - pb) * invCell.y);
+            B1.Store(tid.x * 4u, 1u);
+        }
+        else { B1.Store(tid.x * 4u, 0u); }
+    }
+    else
+    {
+        uint id = tid.x - wOff;
+        int x = (int)(id % (uint)nx);
+        int y = (int)((id / (uint)nx) % (uint)ny);
+        int z = (int)(id / (uint)(nx * ny));
+        if (z == 0 || z == nz) { B1.Store(tid.x * 4u, 1u); return; }
+        uint b = CellIdx(x, y, z - 1, nx, ny), f = CellIdx(x, y, z, nx, ny);
+        uint bt = B3.Load(b * 4u), ft = B3.Load(f * 4u);
+        if (bt == CELL_SOLID || ft == CELL_SOLID) { B1.Store(tid.x * 4u, (bt == CELL_FLUID || ft == CELL_FLUID) ? 1u : 0u); return; }
+        if (bt == CELL_FLUID || ft == CELL_FLUID)
+        {
+            float pb = bt == CELL_FLUID ? LoadF(B2, b) : 0.0f;
+            float pf = ft == CELL_FLUID ? LoadF(B2, f) : 0.0f;
+            StoreF(B0, tid.x, LoadF(B0, tid.x) - (pf - pb) * invCell.z);
+            B1.Store(tid.x * 4u, 1u);
+        }
+        else { B1.Store(tid.x * 4u, 0u); }
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipExtrapolate(uint3 tid : SV_DispatchThreadID)
+{
+    uint totalFaces = GU(0);
+    if (tid.x >= totalFaces)
+    {
+        return;
+    }
+    if (B1.Load(tid.x * 4u) != 0u)
+    {
+        B2.Store(tid.x * 4u, B0.Load(tid.x * 4u));
+        B3.Store(tid.x * 4u, 1u);
+        return;
+    }
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    uint vOff = GU(12), wOff = GU(13);
+    uint baseOff = 0u;
+    int dx = nx + 1, dy = ny, dz = nz;
+    if (tid.x >= wOff) { baseOff = wOff; dx = nx; dy = ny; dz = nz + 1; }
+    else if (tid.x >= vOff) { baseOff = vOff; dx = nx; dy = ny + 1; dz = nz; }
+    uint id = tid.x - baseOff;
+    uint slice = (uint)(dx * dy);
+    int x = (int)(id % (uint)dx);
+    int y = (int)((id / (uint)dx) % (uint)dy);
+    int z = (int)(id / slice);
+    float sum = 0.0f;
+    int nbr = 0;
+    if (x > 0 && B1.Load((tid.x - 1u) * 4u) != 0u) { sum += LoadF(B0, tid.x - 1u); ++nbr; }
+    if (x + 1 < dx && B1.Load((tid.x + 1u) * 4u) != 0u) { sum += LoadF(B0, tid.x + 1u); ++nbr; }
+    if (y > 0 && B1.Load((tid.x - (uint)dx) * 4u) != 0u) { sum += LoadF(B0, tid.x - (uint)dx); ++nbr; }
+    if (y + 1 < dy && B1.Load((tid.x + (uint)dx) * 4u) != 0u) { sum += LoadF(B0, tid.x + (uint)dx); ++nbr; }
+    if (z > 0 && B1.Load((tid.x - slice) * 4u) != 0u) { sum += LoadF(B0, tid.x - slice); ++nbr; }
+    if (z + 1 < dz && B1.Load((tid.x + slice) * 4u) != 0u) { sum += LoadF(B0, tid.x + slice); ++nbr; }
+    if (nbr > 0)
+    {
+        StoreF(B2, tid.x, sum / (float)nbr);
+        B3.Store(tid.x * 4u, 1u);
+    }
+    else
+    {
+        StoreF(B2, tid.x, 0.0f);
+        B3.Store(tid.x * 4u, 0u);
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipG2PAdvect(uint3 tid : SV_DispatchThreadID)
+{
+    uint count = GU(0);
+    if (tid.x >= count)
+    {
+        return;
+    }
+    int nx = GI(1), ny = GI(2), nz = GI(3);
+    float3 bmin = float3(GF(4), GF(5), GF(6));
+    float3 bmax = float3(GF(20), GF(21), GF(22));
+    float3 invCell = float3(GF(8), GF(9), GF(10));
+    uint vOff = GU(12), wOff = GU(13);
+    int obsCount = GI(14);
+    int writeRender = GI(15);
+    float3 grav = float3(GF(16), GF(17), GF(18));
+    float dt = GF(19);
+    float flipRatio = GF(23);
+    float invTarget = GF(24);
+    float foamDecay = GF(25);
+    float wallMargin = GF(26);
+    float obsMargin = GF(27);
+    float restitution = GF(28);
+    float tangKeep = GF(29);
+    float wallFilmDrag = GF(30);
+    float viscDamp = GF(31);
+    int openTop = GI(32);
+
+    uint base = tid.x * 32u;
+    float4 p0 = asfloat(B0.Load4(base));
+    float4 p1 = asfloat(B0.Load4(base + 16u));
+    float3 pos = p0.xyz;
+    float3 vel = p1.xyz;
+
+    float3 newG = float3(
+        SampleU(B2, pos, bmin, invCell, nx, ny, nz),
+        SampleV(B2, pos, bmin, invCell, nx, ny, nz, vOff),
+        SampleW(B2, pos, bmin, invCell, nx, ny, nz, wOff));
+    float3 oldG = float3(
+        SampleU(B3, pos, bmin, invCell, nx, ny, nz),
+        SampleV(B3, pos, bmin, invCell, nx, ny, nz, vOff),
+        SampleW(B3, pos, bmin, invCell, nx, ny, nz, wOff));
+    float dRatio = SampleCellF(B4, pos, bmin, invCell, nx, ny, nz) * invTarget;
+
+    bool airborne = dRatio < 0.14f;
+    float3 nextVel = airborne ? (vel + grav * dt) : lerp(newG, vel + (newG - oldG), flipRatio);
+    if (!airborne && viscDamp < 1.0f)
+    {
+        nextVel = newG + (nextVel - newG) * viscDamp;
+    }
+    float speedSq = dot(nextVel, nextVel);
+    if (speedSq > 784.0f)
+    {
+        nextVel *= (28.0f / sqrt(speedSq));
+        speedSq = 784.0f;
+    }
+    float speed = sqrt(speedSq);
+    float surfW = saturate((0.74f - dRatio) * 2.2f);
+    float velDiff = length(nextVel - newG);
+    float genFoam = surfW * saturate((speed - 2.45f) * 0.36f)
+                  + clamp((velDiff - 1.35f) * 0.45f, 0.0f, 0.85f) * (0.30f + 0.70f * surfW);
+    if (airborne && speed > 1.2f)
+    {
+        genFoam = max(genFoam, 0.72f);
+    }
+    float foam = saturate(max(p0.w * foamDecay, genFoam));
+
+    float3 advVel = nextVel;
+    if (!airborne)
+    {
+        float3 midPos = pos + newG * (0.5f * dt);
+        float3 midVel = float3(
+            SampleU(B2, midPos, bmin, invCell, nx, ny, nz),
+            SampleV(B2, midPos, bmin, invCell, nx, ny, nz, vOff),
+            SampleW(B2, midPos, bmin, invCell, nx, ny, nz, wOff));
+        advVel = midVel * 0.70f + nextVel * 0.30f;
+    }
+    pos += advVel * dt;
+
+    for (int i = 0; i < obsCount; ++i)
+    {
+        float3 n, sv;
+        float sdf = EvalObstacle(B5, i, pos, n, sv);
+        if (sdf < obsMargin)
+        {
+            pos += n * (obsMargin - sdf);
+            float relVn = dot(nextVel - sv, n);
+            if (relVn < 0.0f)
+            {
+                nextVel -= n * ((1.0f + restitution) * relVn);
+                if (-relVn > 2.4f)
+                {
+                    foam = min(1.0f, foam + clamp((-relVn - 2.4f) * 0.22f, 0.0f, 0.65f));
+                }
+            }
+        }
+    }
+
+    float3 minB = bmin + wallMargin;
+    float3 maxB = bmax - wallMargin;
+    bool touchedSide = false;
+    if (pos.x < minB.x) { pos.x = minB.x; if (nextVel.x < 0.0f) nextVel.x *= -restitution; nextVel.yz *= tangKeep; touchedSide = true; }
+    else if (pos.x > maxB.x) { pos.x = maxB.x; if (nextVel.x > 0.0f) nextVel.x *= -restitution; nextVel.yz *= tangKeep; touchedSide = true; }
+    if (pos.y < minB.y) { pos.y = minB.y; if (nextVel.y < 0.0f) nextVel.y *= -restitution; nextVel.xz *= tangKeep; }
+    else if (openTop == 0 && pos.y > maxB.y) { pos.y = maxB.y; if (nextVel.y > 0.0f) nextVel.y *= -restitution; nextVel.xz *= tangKeep; }
+    if (pos.z < minB.z) { pos.z = minB.z; if (nextVel.z < 0.0f) nextVel.z *= -restitution; nextVel.xy *= tangKeep; touchedSide = true; }
+    else if (pos.z > maxB.z) { pos.z = maxB.z; if (nextVel.z > 0.0f) nextVel.z *= -restitution; nextVel.xy *= tangKeep; touchedSide = true; }
+    if (touchedSide && dRatio < 0.22f)
+    {
+        nextVel.y *= wallFilmDrag;
+    }
+
+    B0.Store4(base, asuint(float4(pos, foam)));
+    B0.Store4(base + 16u, asuint(float4(nextVel, dRatio)));
+    if (writeRender != 0)
+    {
+        uint foamBits = (uint)clamp(foam * 65535.0f, 0.0f, 65535.0f);
+        uint densBits = (uint)clamp(dRatio * 0.5f * 65535.0f, 0.0f, 65535.0f);
+        uint packed = (foamBits & 0xffffu) | ((densBits & 0xffffu) << 16u);
+        B1.Store4(tid.x * 16u, uint4(asuint(pos.x), asuint(pos.y), asuint(pos.z), packed));
+    }
+}
+
+)HLSL",
+R"HLSL(
+[numthreads(256, 1, 1)]
+void FlipInitCouplingFill(uint3 tid : SV_DispatchThreadID)
+{
+    uint count = GU(0);
+    if (tid.x >= count)
+    {
+        return;
+    }
+    float invTarget = GF(1);
+    uint t = B1.Load(tid.x * 4u);
+    if (t == CELL_FLUID)
+    {
+        StoreF(B2, tid.x, saturate((LoadF(B0, tid.x) * invTarget - 0.30f) / 0.65f));
+        B3.Store(tid.x * 4u, 1u);
+    }
+    else if (t == CELL_AIR)
+    {
+        StoreF(B2, tid.x, 0.0f);
+        B3.Store(tid.x * 4u, 1u);
+    }
+    else
+    {
+        StoreF(B2, tid.x, 0.0f);
+        B3.Store(tid.x * 4u, 0u);
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipFloodSolidFill(uint3 tid : SV_DispatchThreadID)
+{
+    int nx = GI(0), ny = GI(1), nz = GI(2);
+    if (tid.x >= (uint)(nx * ny * nz))
+    {
+        return;
+    }
+    if (B0.Load(tid.x * 4u) != CELL_SOLID)
+    {
+        B3.Store(tid.x * 4u, B1.Load(tid.x * 4u));
+        B4.Store(tid.x * 4u, 1u);
+        return;
+    }
+    uint slice = (uint)(nx * ny);
+    int x = (int)(tid.x % (uint)nx);
+    int y = (int)((tid.x / (uint)nx) % (uint)ny);
+    int z = (int)(tid.x / slice);
+    float sum = 0.0f;
+    int nbr = 0;
+    if (x > 0 && B2.Load((tid.x - 1u) * 4u) != 0u) { sum += LoadF(B1, tid.x - 1u); ++nbr; }
+    if (x + 1 < nx && B2.Load((tid.x + 1u) * 4u) != 0u) { sum += LoadF(B1, tid.x + 1u); ++nbr; }
+    if (z > 0 && B2.Load((tid.x - slice) * 4u) != 0u) { sum += LoadF(B1, tid.x - slice); ++nbr; }
+    if (z + 1 < nz && B2.Load((tid.x + slice) * 4u) != 0u) { sum += LoadF(B1, tid.x + slice); ++nbr; }
+    if (nbr == 0)
+    {
+        if (y + 1 < ny && B2.Load((tid.x + (uint)nx) * 4u) != 0u) { sum += LoadF(B1, tid.x + (uint)nx); ++nbr; }
+        else if (y > 0 && B2.Load((tid.x - (uint)nx) * 4u) != 0u) { sum += LoadF(B1, tid.x - (uint)nx); ++nbr; }
+    }
+    if (nbr > 0)
+    {
+        StoreF(B3, tid.x, sum / (float)nbr);
+        B4.Store(tid.x * 4u, 1u);
+    }
+    else
+    {
+        StoreF(B3, tid.x, 0.0f);
+        B4.Store(tid.x * 4u, 0u);
+    }
+}
+
+[numthreads(256, 1, 1)]
+void FlipDownsampleCoupling(uint3 tid : SV_DispatchThreadID)
+{
+    int nx = GI(0), ny = GI(1), nz = GI(2), cx = GI(3), cy = GI(4), cz = GI(5);
+    if (tid.x >= (uint)(cx * cy * cz))
+    {
+        return;
+    }
+    uint vOff = GU(6), wOff = GU(7);
+    float restDensity = GF(9);
+    int x = (int)(tid.x % (uint)cx);
+    int y = (int)((tid.x / (uint)cx) % (uint)cy);
+    int z = (int)(tid.x / (uint)(cx * cy));
+    float sumD = 0.0f;
+    float3 sumV = float3(0.0f, 0.0f, 0.0f);
+    float velWeight = 0.0f;
+    int samples = 0;
+    for (int dz = 0; dz < 2; ++dz)
+    {
+        int fz = min(z * 2 + dz, nz - 1);
+        for (int dy = 0; dy < 2; ++dy)
+        {
+            int fy = min(y * 2 + dy, ny - 1);
+            for (int dx = 0; dx < 2; ++dx)
+            {
+                int fx = min(x * 2 + dx, nx - 1);
+                uint cid = CellIdx(fx, fy, fz, nx, ny);
+                float fill = saturate(LoadF(B0, cid));
+                sumD += fill * restDensity;
+                float vw = B4.Load(cid * 4u) == CELL_SOLID ? 0.2f : 1.0f;
+                sumV.x += vw * 0.5f * (LoadF(B1, UIdx(fx, fy, fz, nx, ny)) + LoadF(B1, UIdx(fx + 1, fy, fz, nx, ny)));
+                sumV.y += vw * 0.5f * (LoadF(B1, VIdx(fx, fy, fz, nx, ny, vOff)) + LoadF(B1, VIdx(fx, fy + 1, fz, nx, ny, vOff)));
+                sumV.z += vw * 0.5f * (LoadF(B1, WIdx(fx, fy, fz, nx, ny, wOff)) + LoadF(B1, WIdx(fx, fy, fz + 1, nx, ny, wOff)));
+                velWeight += vw;
+                ++samples;
+            }
+        }
+    }
+    float invS = samples > 0 ? (1.0f / (float)samples) : 0.0f;
+    float invV = velWeight > 1e-6f ? (1.0f / velWeight) : 0.0f;
+    StoreF(B2, tid.x, sumD * invS);
+    float3 avgV = sumV * invV;
+    B3.Store3(tid.x * 12u, asuint(avgV));
+}
+)HLSL"

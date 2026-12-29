@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 #include "../Maths/Tensor.h"
 #include "../Maths/Box3.h"
 #include "../Maths/Vector2.h"
@@ -20,26 +22,31 @@ namespace Riemann
 	class DenseTensorField2
 	{
 	public:
-		DenseTensorField2(const Vector2& Bmin, const Vector2& Bmax, int nX, int nY) : m_Fields({ nX, nY })
+		DenseTensorField2(const Vector2& Bmin, const Vector2& Bmax, int nX, int nY)
+			: m_Fields({ std::max(1, nX), std::max(1, nY) })
 		{
 			m_ConstTensor = ScalerType::Zero();
 
 			m_Bmin = Bmin;
 			m_Bmax = Bmax;
-			m_Size = Index2(nX, nY);
+			m_Size = Index2(std::max(1, nX), std::max(1, nY));
 			m_CellSize = (m_Bmax - m_Bmin);
-			m_CellSize.x /= m_Size.a;
-			m_CellSize.y /= m_Size.b;
-			m_InvCellSize = Vector2(1.0f / m_CellSize.x, 1.0f / m_CellSize.y);
+			m_CellSize.x /= (float)m_Size.a;
+			m_CellSize.y /= (float)m_Size.b;
+			m_InvCellSize = Vector2(
+				fabsf(m_CellSize.x) > 1.0e-12f ? 1.0f / m_CellSize.x : 0.0f,
+				fabsf(m_CellSize.y) > 1.0e-12f ? 1.0f / m_CellSize.y : 0.0f);
 			m_InterpMethod = InterpMethod::BILINEAR;
 		}
 
 		DenseTensorField2() : m_Fields({ 1, 1 })
 		{
+			m_ConstTensor = ScalerType::Zero();
 			m_Bmin = Vector2::Zero();
 			m_Bmax = Vector2::One();
 			m_Size = Index2(1, 1);
 			m_CellSize = m_InvCellSize = Vector2::One();
+			m_InterpMethod = InterpMethod::BILINEAR;
 		}
 
 		~DenseTensorField2()
@@ -51,8 +58,8 @@ namespace Riemann
 		{
 			const float fx = (pos.x - m_Bmin.x) * m_InvCellSize.x - 0.5f;
 			const float fy = (pos.y - m_Bmin.y) * m_InvCellSize.y - 0.5f;
-			const int nx = (int)(fx);
-			const int ny = (int)(fy);
+			const int nx = static_cast<int>(std::floor(fx));
+			const int ny = static_cast<int>(std::floor(fy));
 			if (nx < 0 || nx >= m_Size.a || ny < 0 || ny >= m_Size.b)
 			{
 				return m_ConstTensor;
@@ -88,25 +95,31 @@ namespace Riemann
 	class DenseTensorField3
 	{
 	public:
-		DenseTensorField3(const Box3& BV, int nX, int nY, int nZ) : m_Fields({ nX, nY, nZ })
+		DenseTensorField3(const Box3& BV, int nX, int nY, int nZ)
+			: m_Fields({ std::max(1, nX), std::max(1, nY), std::max(1, nZ) })
 		{
 			m_ConstTensor = ScalerType::Zero();
 
 			m_BV = BV;
-			m_Size = Index3(nX, nY, nZ);
+			m_Size = Index3(std::max(1, nX), std::max(1, nY), std::max(1, nZ));
 			m_CellSize = (BV.Max - BV.Min);
-			m_CellSize.x /= m_Size.a;
-			m_CellSize.y /= m_Size.b;
-			m_CellSize.z /= m_Size.c;
-			m_InvCellSize = Vector3(1.0f / m_CellSize.x, 1.0f / m_CellSize.y, 1.0f / m_CellSize.z);
+			m_CellSize.x /= (float)m_Size.a;
+			m_CellSize.y /= (float)m_Size.b;
+			m_CellSize.z /= (float)m_Size.c;
+			m_InvCellSize = Vector3(
+				fabsf(m_CellSize.x) > 1.0e-12f ? 1.0f / m_CellSize.x : 0.0f,
+				fabsf(m_CellSize.y) > 1.0e-12f ? 1.0f / m_CellSize.y : 0.0f,
+				fabsf(m_CellSize.z) > 1.0e-12f ? 1.0f / m_CellSize.z : 0.0f);
 			m_InterpMethod = InterpMethod::BILINEAR;
 		}
 
 		DenseTensorField3() : m_Fields({ 1, 1, 1 })
 		{
+			m_ConstTensor = ScalerType::Zero();
 			m_BV = Box3::Unit();
 			m_Size = Index3(1, 1, 1);
 			m_CellSize = m_InvCellSize = Vector3::One();
+			m_InterpMethod = InterpMethod::BILINEAR;
 		}
 
 		~DenseTensorField3()
@@ -119,9 +132,9 @@ namespace Riemann
 			const float fx = (pos.x - m_BV.Min.x) * m_InvCellSize.x - 0.5f;
 			const float fy = (pos.y - m_BV.Min.y) * m_InvCellSize.y - 0.5f;
 			const float fz = (pos.z - m_BV.Min.z) * m_InvCellSize.z - 0.5f;
-			const int nx = (int)(fx);
-			const int ny = (int)(fy);
-			const int nz = (int)(fz);
+			const int nx = static_cast<int>(std::floor(fx));
+			const int ny = static_cast<int>(std::floor(fy));
+			const int nz = static_cast<int>(std::floor(fz));
 			if (nx < 0 || nx >= m_Size.a || ny < 0 || ny >= m_Size.b || nz < 0 || nz >= m_Size.c)
 			{
 				return m_ConstTensor;

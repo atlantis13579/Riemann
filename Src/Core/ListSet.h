@@ -645,7 +645,29 @@ namespace Riemann
 
 		void resize(int new_size)
 		{
+			if (new_size < 0)
+			{
+				new_size = 0;
+			}
 			int old_size = (int)m_headers.size();
+			if (new_size < old_size)
+			{
+				for (int i = new_size; i < old_size; ++i)
+				{
+					int block_index = m_headers[i].first_block;
+					while (block_index >= 0)
+					{
+						Block* block = get_block(block_index);
+						if (block == nullptr)
+						{
+							break;
+						}
+						int next = block->next_block;
+						release(block_index);
+						block_index = next;
+					}
+				}
+			}
 			m_headers.resize(new_size);
 			if (new_size > old_size)
 			{

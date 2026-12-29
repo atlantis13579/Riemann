@@ -30,15 +30,32 @@ namespace Riemann
 			edges.emplace_back(s, e);
 		}
 
-		// Kahn’s Algorithm for Topological Sort
+		// Kahn's Algorithm for Topological Sort
 		bool HasCycle() const
 		{
-			std::vector<bool> adjs;
-			std::vector<int> degree;
-			BuildAdjacencyMatrix(adjs);
-			BuildDegreeMatrix(degree);
-		
 			int n = (int)nodes.size();
+			if (n <= 0)
+			{
+				return false;
+			}
+
+			std::vector<std::vector<int>> adjs(n);
+			std::vector<int> degree(n, 0);
+			for (size_t i = 0; i < edges.size(); ++i)
+			{
+				Edge e = edges[i];
+				if (e.n0 < 0 || e.n0 >= n || e.n1 < 0 || e.n1 >= n)
+				{
+					continue;
+				}
+				if (e.n0 == e.n1)
+				{
+					return true;
+				}
+				adjs[e.n0].push_back(e.n1);
+				degree[e.n1] += 1;
+			}
+
 			std::queue<int> qu;
 			for (int i = 0; i < n; ++i)
 			{
@@ -47,36 +64,28 @@ namespace Riemann
 					qu.push(i);
 				}
 			}
-		
+
+			int visited = 0;
 			while (!qu.empty())
 			{
 				int c = qu.front();
 				qu.pop();
-			
-				for (int i = 0; i < n; ++i)
-				{
-					if (adjs[c*n+i] == false)
-						continue;
+				++visited;
 
-					assert(degree[i] > 0);
-					degree[i] -= 1;
-					if (degree[i] == 0)
+				const std::vector<int>& neighbors = adjs[c];
+				for (size_t i = 0; i < neighbors.size(); ++i)
+				{
+					int next = neighbors[i];
+					assert(degree[next] > 0);
+					degree[next] -= 1;
+					if (degree[next] == 0)
 					{
-						qu.push(i);
+						qu.push(next);
 					}
 				}
 			}
-		
-			bool has_cycle = false;
-			for (int i = 0; i < n; ++i)
-			{
-				if (degree[i] != 0)
-				{
-					has_cycle = true;
-					break;
-				}
-			}
-			return has_cycle;
+
+			return visited != n;
 		}
 
 		void BuildAdjacencyMatrix(std::vector<bool>& adjs) const
@@ -163,7 +172,10 @@ namespace Riemann
 			
 				while (pivot1 < edges1.size() && edges1[pivot1].n0 == i)
 				{
-					adjs.push_back(edges1[pivot1].n1);
+					if (edges1[pivot1].n0 != edges1[pivot1].n1)
+					{
+						adjs.push_back(edges1[pivot1].n1);
+					}
 					pivot1++;
 				}
 			
@@ -202,16 +214,18 @@ namespace Riemann
 	{
 		struct Edge
 		{
-			Edge(int _n0, int _n1, const E& _obj) : n0(_n0), n1(_n1), obj(_obj) {}
+			Edge(int _n0, int _n1, const E& _obj, int _edge_idx = -1) : n0(_n0), n1(_n1), obj(_obj), edge_idx(_edge_idx) {}
 			int n0;
 			int n1;
 			E   obj;
+			int edge_idx;
 		};
 		struct EdgeAdj
 		{
-			EdgeAdj(int _n1, const E& _obj) : n1(_n1), obj(_obj) {}
+			EdgeAdj(int _n1, const E& _obj, int _edge_idx = -1) : n1(_n1), obj(_obj), edge_idx(_edge_idx) {}
 			int n1;
 			E   obj;
+			int edge_idx;
 		};
 		std::vector<N>		nodes;
 		std::vector<Edge>	edges;
@@ -235,6 +249,7 @@ namespace Riemann
 			for (size_t i = 0; i < edges1.size(); ++i)
 			{
 				Edge& a = edges1[i];
+				a.edge_idx = (int)i;
 				if (a.n0 > a.n1)
 				{
 					std::swap(a.n0, a.n1);
@@ -246,7 +261,9 @@ namespace Riemann
 				bool operator()(const Edge& a, const Edge& b) const
 				{
 					if (a.n0 == b.n0)
+					{
 						return a.n1 < b.n1;
+					}
 					return a.n0 < b.n0;
 				}
 			};
@@ -258,6 +275,7 @@ namespace Riemann
 			for (size_t i = 0; i < edges2.size(); ++i)
 			{
 				Edge& a = edges2[i];
+				a.edge_idx = (int)i;
 				if (a.n0 < a.n1)
 				{
 					std::swap(a.n0, a.n1);
@@ -282,13 +300,16 @@ namespace Riemann
 
 				while (pivot2 < edges2.size() && edges2[pivot2].n0 == i)
 				{
-					adjs.emplace_back(edges2[pivot2].n1, edges2[pivot2].obj);
+					adjs.emplace_back(edges2[pivot2].n1, edges2[pivot2].obj, edges2[pivot2].edge_idx);
 					pivot2++;
 				}
 
 				while (pivot1 < edges1.size() && edges1[pivot1].n0 == i)
 				{
-					adjs.emplace_back(edges1[pivot1].n1, edges1[pivot1].obj);
+					if (edges1[pivot1].n0 != edges1[pivot1].n1)
+					{
+						adjs.emplace_back(edges1[pivot1].n1, edges1[pivot1].obj, edges1[pivot1].edge_idx);
+					}
 					pivot1++;
 				}
 
@@ -370,6 +391,7 @@ namespace Riemann
 			BuildSparseAdjacencyMatrix(entry, adjs);
 		
 			int n = (int)nodes.size();
+			std::vector<bool> visited_edge(edges.size(), false);
 
 			in_island.resize(n);
 			for (int i = 0; i < n; ++i)
@@ -388,8 +410,9 @@ namespace Riemann
 
 				// BFS
 				std::queue<int> qu;
-				std::set<E> in_queue;
+				std::vector<bool> in_queue(n, false);
 				qu.push(i);
+				in_queue[i] = true;
 				while (!qu.empty())
 				{
 					int curr = qu.front();
@@ -402,17 +425,29 @@ namespace Riemann
 						continue;
 					}
 
-					int j0, j1;
+					int j0 = 0;
+					int j1 = 0;
 					Graph<N>::GetAdjacencyList(entry, (int)adjs.size(), curr, &j0, &j1);
 					assert(j0 <= j1);
 
 					for (int j = j0; j <= j1; ++j)
 					{
-						if (in_queue.count(adjs[j].obj) != 0)
-							continue;
-						qu.push(adjs[j].n1);
-						in_queue.insert(adjs[j].obj);
+						const int edge_idx = adjs[j].edge_idx;
+						if (edge_idx >= 0 && (size_t)edge_idx < visited_edge.size())
+						{
+							if (visited_edge[edge_idx])
+							{
+								continue;
+							}
+							visited_edge[edge_idx] = true;
+						}
 						island.push_back(adjs[j].obj);
+						const int neighbor = adjs[j].n1;
+						if (neighbor >= 0 && neighbor < n && !in_queue[neighbor])
+						{
+							qu.push(neighbor);
+							in_queue[neighbor] = true;
+						}
 					}
 				}
 

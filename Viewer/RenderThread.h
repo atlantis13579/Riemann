@@ -24,8 +24,10 @@ namespace Riemann
 		void SetActive(bool active) { m_Active.store(active); }
 		bool IsActive() const { return m_Active.load(); }
 		void Submit(Command command);
+		void SubmitAndWait(Command command);
 		double GetRenderFps() const;
 		bool SupportsDensityVolume() const;
+		bool SupportsFluidParticles() const;
 
 	private:
 		void ThreadMain();

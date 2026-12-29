@@ -15,6 +15,9 @@
 #include <vector>
 #include "../Src/Solver/PBDBackend.h"
 #include "../Src/Solver/XPBDSolver.h"
+#include "../Src/Solver/NumericalODESolver.h"
+#include "../Src/Solver/NewtonRaphsonIteration.h"
+#include <cmath>
 #include <limits>
 
 using namespace Riemann;
@@ -281,6 +284,80 @@ namespace
 		return settings;
 	}
 
+	void TestPBDPostSolveDepthAndSleeping()
+	{
+		{
+			XPBDContactFixture fixture(0.1f);
+			XPBDSolverSettings settings;
+			settings.PenetrationSlop = 0.0f;
+			settings.ContactCompliance = 0.0f;
+			XPBDSolver solver(settings);
+			fixture.Begin(solver, 0.1f);
+			for (int iteration = 0; iteration < 10; ++iteration)
+			{
+				solver.SolvePositions(0.1f);
+			}
+			solver.ReconstructVelocities(0.1f);
+			solver.SolveVelocities(0.1f);
+			solver.EndStep(0.1f);
+			EXPECT(!solver.GetContactManifolds().empty());
+			EXPECT_NEAR(solver.GetContactManifolds()[0]->ContactPoints[0].PenetrationDepth, 0.0f, 1.0e-5f);
+		}
+
+		{
+			PhysicsWorld world{ PhysicsWorldParam() };
+			RigidBodyDynamic* body = XPBDBody(world, Vector3(0.0f, 2.0f, 0.0f), RigidType::Dynamic, false)->CastDynamic();
+			body->SleepThreshold = 0.01f;
+			body->V = Vector3::Zero();
+			body->W = Vector3::Zero();
+			PBDSolverSettings settings;
+			settings.SleepTimeThreshold = 0.25f;
+			PBDSolver solver(settings);
+			const float dt = 1.0f / 60.0f;
+			solver.BeginStep({ body }, dt);
+			solver.PredictPoses(dt);
+			solver.ReconstructVelocities(dt);
+			solver.EndStep(dt);
+			EXPECT(!solver.CanSleep(body));
+
+			for (int step = 0; step < 20; ++step)
+			{
+				solver.BeginStep({ body }, dt);
+				solver.PredictPoses(dt);
+				solver.ReconstructVelocities(dt);
+				solver.EndStep(dt);
+			}
+			EXPECT(solver.CanSleep(body));
+
+			body->SleepThreshold = 0.0f;
+			EXPECT(!solver.CanSleep(body));
+		}
+	}
+
+	void TestRungeKutta4AndNewtonGuards()
+	{
+		NumericalODESolver::RungeKutta4 rk4(
+			[](const float*, int nDof, float t, float* dv)
+			{
+				for (int i = 0; i < nDof; ++i)
+				{
+					dv[i] = t * t * t;
+				}
+			},
+			0.0f);
+		float state = 0.0f;
+		rk4.Integrate(1.0f, 1, &state);
+		EXPECT_NEAR(state, 0.25f, 1.0e-6f);
+
+		const float guardedRoot = NewtonRaphson::FindRoot(
+			[](float x) { return x * x + 1.0f; },
+			[](float x) { return 2.0f * x; },
+			0.0f,
+			16);
+		EXPECT(std::isfinite(guardedRoot));
+		EXPECT_NEAR(guardedRoot, 0.0f, 1.0e-6f);
+	}
+
 }
 
 void TestXPBDRigidSolver()
@@ -289,6 +366,8 @@ void TestXPBDRigidSolver()
 	TestXPBDPointCompliance();
 	TestXPBDDistanceLimits();
 	TestXPBDAngularAndMixedJoints();
+	TestPBDPostSolveDepthAndSleeping();
+	TestRungeKutta4AndNewtonGuards();
 }
 }
 

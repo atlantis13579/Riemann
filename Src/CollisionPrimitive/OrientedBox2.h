@@ -19,11 +19,10 @@ public:
 public:
 	Vector2 Support(const Vector2& Dir) const
 	{
-		Vector2 DirLocal = Dir.Rotate(-Rot);
-		Vector2 SupportLocal = Vector2(
-			DirLocal.x > 0 ? Center.x + HalfExtent.x : Center.x - HalfExtent.x,
-			DirLocal.y > 0 ? Center.y + HalfExtent.y : Center.y - HalfExtent.y
-		);
-		return SupportLocal.Rotate(Rot);
+		const Vector2 DirLocal = Dir.Rotate(-Rot);
+		const Vector2 OffsetLocal(
+			DirLocal.x >= 0.0f ? HalfExtent.x : -HalfExtent.x,
+			DirLocal.y >= 0.0f ? HalfExtent.y : -HalfExtent.y);
+		return Center + OffsetLocal.Rotate(Rot);
 	}
 };

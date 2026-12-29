@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstring>
 #include <stdint.h>
 
 // https://en.wikipedia.org/wiki/Half-precision_floating-point_format
@@ -29,66 +30,56 @@ namespace Maths
 
 		static Float16 FromFloat32(float src)
 		{
-			Float32 f;
-			f.Val = src;
+			uint32_t fbits = 0;
+			std::memcpy(&fbits, &src, sizeof(fbits));
+			const uint32_t sign = (fbits >> 31) & 0x1u;
+			const uint32_t exp = (fbits >> 23) & 0xffu;
+			const uint32_t frac = fbits & 0x7fffffu;
 
-			Float16	dst;
+			Float16 dst;
+			uint16_t out_sign = static_cast<uint16_t>(sign << 15);
 
-			dst.IEEE.Sign = f.IEEE.Sign;
-
-			if (!f.IEEE.Exp)
+			if (exp == 0)
 			{
-				dst.IEEE.Frac = 0;
-				dst.IEEE.Exp = 0;
+				dst.Bits = out_sign;
 			}
-			else if (f.IEEE.Exp == 0xff)
+			else if (exp == 0xffu)
 			{
-				// NaN or INF
-				dst.IEEE.Frac = (f.IEEE.Frac != 0) ? 1 : 0;
-				dst.IEEE.Exp = 31;
-			}
-			else
-			{
-				// regular number
-				int new_exp = f.IEEE.Exp - 127;
-
-				if (new_exp < -24)
-				{ // this maps to 0
-					dst.IEEE.Frac = 0;
-					dst.IEEE.Exp = 0;
-				}
-
-				else if (new_exp < -14)
+				// Emit quiet NaN (0x7e00) for NaN inputs, or infinity (0x7c00) for INF
+				if (frac != 0)
 				{
-					// this maps to a denorm
-					dst.IEEE.Exp = 0;
-					unsigned int exp_val = (unsigned int)(-14 - new_exp);  // 2^-exp_val
-					switch (exp_val)
-					{
-					case 0:
-						dst.IEEE.Frac = 0;
-						break;
-					case 1: dst.IEEE.Frac = 512 + (f.IEEE.Frac >> 14); break;
-					case 2: dst.IEEE.Frac = 256 + (f.IEEE.Frac >> 15); break;
-					case 3: dst.IEEE.Frac = 128 + (f.IEEE.Frac >> 16); break;
-					case 4: dst.IEEE.Frac = 64 + (f.IEEE.Frac >> 17); break;
-					case 5: dst.IEEE.Frac = 32 + (f.IEEE.Frac >> 18); break;
-					case 6: dst.IEEE.Frac = 16 + (f.IEEE.Frac >> 19); break;
-					case 7: dst.IEEE.Frac = 8 + (f.IEEE.Frac >> 20); break;
-					case 8: dst.IEEE.Frac = 4 + (f.IEEE.Frac >> 21); break;
-					case 9: dst.IEEE.Frac = 2 + (f.IEEE.Frac >> 22); break;
-					case 10: dst.IEEE.Frac = 1; break;
-					}
-				}
-				else if (new_exp > 15)
-				{ // map this value to infinity
-					dst.IEEE.Frac = 0;
-					dst.IEEE.Exp = 31;
+					uint16_t payload = static_cast<uint16_t>(frac >> 13);
+					dst.Bits = static_cast<uint16_t>(out_sign | 0x7e00u | payload);
 				}
 				else
 				{
-					dst.IEEE.Exp = new_exp + 15;
-					dst.IEEE.Frac = (f.IEEE.Frac >> 13);
+					dst.Bits = static_cast<uint16_t>(out_sign | 0x7c00u);
+				}
+			}
+			else
+			{
+				int new_exp = static_cast<int>(exp) - 127;
+
+				if (new_exp < -24)
+				{
+					dst.Bits = out_sign;
+				}
+				else if (new_exp < -14)
+				{
+					unsigned int shift = static_cast<unsigned int>(-1 - new_exp);
+					uint32_t mantissa = 0x800000u | frac;
+					uint16_t denorm_frac = static_cast<uint16_t>(mantissa >> shift);
+					dst.Bits = static_cast<uint16_t>(out_sign | (denorm_frac & 0x3ffu));
+				}
+				else if (new_exp > 15)
+				{
+					dst.Bits = static_cast<uint16_t>(out_sign | 0x7c00u);
+				}
+				else
+				{
+					uint16_t half_exp = static_cast<uint16_t>((new_exp + 15) << 10);
+					uint16_t half_frac = static_cast<uint16_t>(frac >> 13);
+					dst.Bits = static_cast<uint16_t>(out_sign | half_exp | half_frac);
 				}
 			}
 
@@ -102,35 +93,40 @@ namespace Maths
 
 		float ToFloat() const
 		{
-			Float32 dst;
-			dst.IEEE.Sign = IEEE.Sign;
+			const uint32_t sign = (static_cast<uint32_t>(Bits) >> 15) & 0x1u;
+			const uint32_t exp = (static_cast<uint32_t>(Bits) >> 10) & 0x1fu;
+			const uint32_t frac = static_cast<uint32_t>(Bits) & 0x3ffu;
 
-			if (!IEEE.Exp)
+			uint32_t out_bits = sign << 31;
+			if (exp == 0)
 			{
-				if (!IEEE.Frac)
+				if (frac != 0)
 				{
-					dst.IEEE.Frac = 0;
-					dst.IEEE.Exp = 0;
+					const float half_denorm = (1.0f / 16384.0f);
+					const float mantissa = static_cast<float>(frac) / 1024.0f;
+					const float sgn = (sign != 0) ? -1.0f : 1.0f;
+					return sgn * mantissa * half_denorm;
+				}
+			}
+			else if (exp == 31u)
+			{
+				if (frac != 0)
+				{
+					out_bits |= 0x7fc00000u | (frac << 13);
 				}
 				else
 				{
-					const float half_denorm = (1.0f / 16384.0f);
-					float mantissa = ((float)(IEEE.Frac)) / 1024.0f;
-					float sgn = (IEEE.Sign) ? -1.0f : 1.0f;
-					dst.Val = sgn * mantissa * half_denorm;
+					out_bits |= 0x7f800000u;
 				}
-			}
-			else if (31 == IEEE.Exp)
-			{
-				dst.IEEE.Exp = 0xff;
-				dst.IEEE.Frac = (IEEE.Frac != 0) ? 1 : 0;
 			}
 			else
 			{
-				dst.IEEE.Exp = IEEE.Exp + 112;
-				dst.IEEE.Frac = (IEEE.Frac << 13);
+				out_bits |= ((exp + 112u) << 23) | (frac << 13);
 			}
-			return dst.Val;
+
+			float result = 0.0f;
+			std::memcpy(&result, &out_bits, sizeof(result));
+			return result;
 		}
 	};
 }

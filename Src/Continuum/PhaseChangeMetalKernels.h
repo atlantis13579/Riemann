@@ -201,6 +201,10 @@ MSVD MDecompose(MMatrix F)
     }
     U1 /= max(length(U1), 1.e-6);
     float3 U2 = cross(U0, U1) * (MDet(Result.V) < 0 ? -1.0 : 1.0);
+    if (dot(MColumn(F, 2), U2) < 0.0)
+    {
+        Result.Stretch.z = -Result.Stretch.z;
+    }
     Result.U = MTranspose(MMake(U0, U1, U2));
     return Result;
 }
@@ -465,7 +469,10 @@ kernel void PhaseParticles(device uint *b0 [[buffer(0)]], device uint *b1 [[buff
             }
         }
     }
-    float enthalpy = clamp(ReadFloat(b0, p + 24) + dh, minHeat, maxHeat);
+    float prevEnthalpy = ReadFloat(b0, p + 24);
+    float loHeat = minHeat <= maxHeat ? min(prevEnthalpy, minHeat) : 0.0;
+    float hiHeat = minHeat <= maxHeat ? max(prevEnthalpy, maxHeat) : 4.0;
+    float enthalpy = clamp(prevEnthalpy + dh, max(0.0, loHeat), hiHeat);
     float dt = PF(constants, 7);
     MMatrix deformation = MMultiply(MAdd(MIdentity(), MScale(c, dt)), ReadMatrix(b0, p + 6));
     float liquid = Liquid(enthalpy, PF(constants, 10), PF(constants, 11));
@@ -474,8 +481,9 @@ kernel void PhaseParticles(device uint *b0 [[buffer(0)]], device uint *b1 [[buff
         float dilation = pow(max(0.05, MDet(deformation)), 1.0 / 3.0);
         float relax = 1 - exp(-90 * liquid * dt);
         MSVD svd = MDecompose(deformation);
-        float3 stretch = svd.Stretch * (1 - relax) + float3(dilation, dilation, dilation) * relax;
-        float correction = dilation / pow(stretch.x * stretch.y * stretch.z, 1.0 / 3.0);
+        float3 positiveStretch = max(float3(0.05, 0.05, 0.05), svd.Stretch);
+        float3 stretch = positiveStretch * (1 - relax) + float3(dilation, dilation, dilation) * relax;
+        float correction = dilation / pow(max(1.0e-6, stretch.x * stretch.y * stretch.z), 1.0 / 3.0);
         deformation = MMultiply(MMultiply(svd.U, MDiagonal(stretch * correction)), MTranspose(svd.V));
     }
     position += v * dt;

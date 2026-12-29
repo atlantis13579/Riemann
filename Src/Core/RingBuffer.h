@@ -116,28 +116,40 @@ namespace Riemann
 	public:
 		ThreadSafeRingBuffer()
 		{
-			clear();
-		}
-
-		inline bool full() const
-		{
-			return m_size == Capacity;
-		}
-
-		inline void clear()
-		{
 			m_head = 0;
 			m_size = 0;
 		}
 
+		inline bool full() const
+		{
+			m_lock.lock();
+			const bool is_full = (m_size == Capacity);
+			m_lock.unlock();
+			return is_full;
+		}
+
+		inline void clear()
+		{
+			m_lock.lock();
+			m_head = 0;
+			m_size = 0;
+			m_lock.unlock();
+		}
+
 		inline bool empty() const
 		{
-			return m_size == 0;
+			m_lock.lock();
+			const bool is_empty = (m_size == 0);
+			m_lock.unlock();
+			return is_empty;
 		}
 
 		inline size_t size() const
 		{
-			return (size_t)m_size;
+			m_lock.lock();
+			const size_t current_size = (size_t)m_size;
+			m_lock.unlock();
+			return current_size;
 		}
 
 		inline bool push(const T& v, bool replace_on_full)
@@ -226,9 +238,9 @@ namespace Riemann
 		}
 
 	private:
-		T			m_data[Capacity];
-		int			m_head = 0;
-		int			m_size = 0;
-		SpinLock	m_lock;
+		T					m_data[Capacity];
+		int					m_head = 0;
+		int					m_size = 0;
+		mutable SpinLock	m_lock;
 	};
 }

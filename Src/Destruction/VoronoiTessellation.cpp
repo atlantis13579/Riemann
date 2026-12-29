@@ -405,23 +405,73 @@ namespace Riemann
 			FinalizeVoronoiMesh(Mesh);
 		}
 
-		static float HashNoise(const Vector3& Position)
+		static float HashNoise(const Vector3& Position, float SeedOffset)
 		{
-			const float N = std::sin(Position.x * 12.9898f + Position.y * 78.233f + Position.z * 37.719f) * 43758.5453f;
+			const float N = std::sin(Position.x * 12.9898f + Position.y * 78.233f + Position.z * 37.719f + SeedOffset) * 43758.5453f;
 			return N - std::floor(N);
 		}
 
-		static void ApplyDeterministicSurfaceNoise(DynamicMesh* Mesh)
+		static Vector3 QuantizeWorldPosition(const Vector3& Position, float Step)
+		{
+			const float InvStep = 1.0f / std::max(Step, 1.0e-7f);
+			return Vector3(
+				std::floor(Position.x * InvStep + 0.5f) * Step,
+				std::floor(Position.y * InvStep + 0.5f) * Step,
+				std::floor(Position.z * InvStep + 0.5f) * Step);
+		}
+
+		static Vector3 EvaluateContinuousInteriorNoise(const Vector3& RawPosition, const Box3& DomainBounds)
+		{
+			const Vector3 Size = DomainBounds.Max - DomainBounds.Min;
+			const float MinExtent = std::min(Size.x, std::min(Size.y, Size.z));
+			const float MaxExtent = std::max(Size.x, std::max(Size.y, Size.z));
+			if (!(MinExtent > 1.0e-5f) || !std::isfinite(MaxExtent))
+			{
+				return Vector3::Zero();
+			}
+
+			const float QuantStep = std::max(MaxExtent * 1.0e-5f, 1.0e-6f);
+			const Vector3 Position = QuantizeWorldPosition(RawPosition, QuantStep);
+			const float BoundaryEps = QuantStep * 2.0f;
+
+			// Smoothly vanish to exact zero on all outer domain boundary faces so the outer shell remains intact.
+			float Envelope = 1.0f;
+			for (int Axis = 0; Axis < 3; ++Axis)
+			{
+				const float Span = std::max(Size[Axis], 1.0e-4f);
+				const float DistToWall = std::min(Position[Axis] - DomainBounds.Min[Axis], DomainBounds.Max[Axis] - Position[Axis]);
+				if (DistToWall <= BoundaryEps)
+				{
+					return Vector3::Zero();
+				}
+				const float Margin = 0.15f * Span;
+				const float T = std::max(0.0f, std::min(1.0f, DistToWall / Margin));
+				Envelope *= T * T * (3.0f - 2.0f * T);
+			}
+
+			const Vector3 UnitPos = (Position - DomainBounds.Min) / std::max(MaxExtent, 1.0e-4f);
+			const float Amplitude = std::max(MinExtent * 0.004f, 1.0e-5f) * Envelope;
+
+			const float WaveX = std::sin(UnitPos.x * 9.17f + UnitPos.y * 5.31f + UnitPos.z * 7.43f);
+			const float WaveY = std::sin(UnitPos.x * 6.73f - UnitPos.y * 8.59f + UnitPos.z * 4.91f + 1.13f);
+			const float WaveZ = std::sin(UnitPos.x * 5.11f + UnitPos.y * 7.87f - UnitPos.z * 8.23f + 2.47f);
+
+			const float RandX = HashNoise(UnitPos, 0.0f) * 2.0f - 1.0f;
+			const float RandY = HashNoise(UnitPos, 17.13f) * 2.0f - 1.0f;
+			const float RandZ = HashNoise(UnitPos, 31.79f) * 2.0f - 1.0f;
+
+			return Vector3(
+				Amplitude * (WaveX * 0.75f + RandX * 0.25f),
+				Amplitude * (WaveY * 0.75f + RandY * 0.25f),
+				Amplitude * (WaveZ * 0.75f + RandZ * 0.25f));
+		}
+
+		static void ApplyDeterministicSurfaceNoise(DynamicMesh* Mesh, const Box3& DomainBounds)
 		{
 			if (!Mesh || CountValidTriangles(Mesh) == 0)
 			{
 				return;
 			}
-
-			Mesh->BuildBounds();
-			const Box3& Bounds = Mesh->GetBounds();
-			const float Amplitude = std::max(Bounds.MaxDim() * 0.008f, 1e-5f);
-			const Vector3 Center = Bounds.GetCenter();
 
 			for (int VID = 0; VID < Mesh->GetVertexCount(); ++VID)
 			{
@@ -431,20 +481,13 @@ namespace Riemann
 				}
 
 				const Vector3 Position = Mesh->GetVertex(VID);
-				Vector3 Direction = Mesh->GetVertexNormal(VID).SafeUnit();
-				if (Direction.IsZero())
+				const Vector3 Displacement = EvaluateContinuousInteriorNoise(Position, DomainBounds);
+				Vector3 Displaced = Position + Displacement;
+				for (int Axis = 0; Axis < 3; ++Axis)
 				{
-					Direction = (Position - Center).SafeUnit();
+					Displaced[Axis] = std::max(DomainBounds.Min[Axis], std::min(DomainBounds.Max[Axis], Displaced[Axis]));
 				}
-				if (Direction.IsZero())
-				{
-					Direction = Vector3::UnitZ();
-				}
-
-				const float RandomValue = HashNoise(Position) * 2.0f - 1.0f;
-				const float WaveValue = std::sin(Position.x * 9.17f + Position.y * 5.31f + Position.z * 7.43f);
-				const float Offset = Amplitude * (RandomValue * 0.65f + WaveValue * 0.35f);
-				Mesh->SetVertex(VID, Position + Direction * Offset);
+				Mesh->SetVertex(VID, Displaced);
 			}
 
 			FinalizeVoronoiMesh(Mesh);
@@ -701,7 +744,7 @@ namespace Riemann
 		BuildMesh_WithoutNoise(v);
 		for (DynamicMesh* Mesh : mMeshs)
 		{
-			ApplyDeterministicSurfaceNoise(Mesh);
+			ApplyDeterministicSurfaceNoise(Mesh, mDomainBounds);
 		}
 	}
 }	// namespace Riemann

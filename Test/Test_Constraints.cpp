@@ -45,9 +45,126 @@ namespace
 		const float step = 0.0001f;
 		Quaternion change = Quaternion::One();
 		if (body->W.Length() > 1e-7f)
-		    change.FromRotationAxis(body->W.SafeUnit(), body->W.Length() * step);
+		{
+			change.FromRotationAxis(body->W.SafeUnit(), body->W.Length() * step);
+		}
 		return (EulerAngles(frame.Conjugate() * change * body->Q)
 			- EulerAngles(frame.Conjugate() * body->Q)) / step;
+	}
+
+	void TestForceScalingAndSubsteps()
+	{
+		{
+			PhysicsWorldParam worldParam;
+			worldParam.gravityAcc = Vector3::Zero();
+			PhysicsWorld world(worldParam);
+			Geometry* shape = GeometryFactory::CreateSphere(Vector3::Zero(), 0.2f);
+			shape->SetSimulationEnabled(false);
+			RigidBodyParam param;
+			param.rigidType = RigidType::Dynamic;
+			param.linearDamping = 1.0f;
+			param.angularDamping = 1.0f;
+			param.sleepThreshold = 0.0f;
+			param.disableGravity = true;
+			RigidBodyDynamic* body = world.CreateRigidBody(shape, param)->CastDynamic();
+			body->InvMass = 0.5f;
+			body->InvInertia = Matrix3(0.25f, 0.25f, 0.25f);
+			body->ApplyForce(Vector3(10.0f, 0.0f, 0.0f));
+			body->ApplyTorgue(Vector3(0.0f, 8.0f, 0.0f));
+			world.Simulate(0.05f);
+			EXPECT_NEAR(body->V.x, 0.25f, 1.0e-5f);
+			EXPECT_NEAR(body->W.y, 0.10f, 1.0e-5f);
+			EXPECT(body->ExtForce.IsZero());
+			EXPECT(body->ExtTorque.IsZero());
+		}
+
+		{
+			PhysicsWorldParam worldParam;
+			worldParam.gravityAcc = Vector3::Zero();
+			PhysicsWorld world(worldParam);
+			TemporalSubstepSettings substeps;
+			substeps.Enabled = true;
+			substeps.Substeps = 4;
+			world.SetTemporalSubstepSettings(substeps);
+			Geometry* shape = GeometryFactory::CreateSphere(Vector3::Zero(), 0.2f);
+			shape->SetSimulationEnabled(false);
+			RigidBodyParam param;
+			param.rigidType = RigidType::Dynamic;
+			param.linearDamping = 1.0f;
+			param.angularDamping = 1.0f;
+			param.sleepThreshold = 0.0f;
+			param.disableGravity = true;
+			RigidBodyDynamic* body = world.CreateRigidBody(shape, param)->CastDynamic();
+			body->InvMass = 0.5f;
+			body->InvInertia = Matrix3::Identity();
+			body->ApplyForce(Vector3(10.0f, 0.0f, 0.0f));
+			world.Simulate(0.08f);
+			EXPECT_NEAR(body->V.x, 0.40f, 1.0e-5f);
+			EXPECT(body->ExtForce.IsZero());
+			world.Simulate(0.08f);
+			EXPECT_NEAR(body->V.x, 0.40f, 1.0e-5f);
+		}
+	}
+
+	void TestCompoundCOMAndParamMassInertia()
+	{
+		PhysicsWorld world{ PhysicsWorldParam() };
+		Geometry* leftSphere = GeometryFactory::CreateSphere(Vector3(2.0f, 0.0f, 0.0f), 0.5f);
+		Geometry* rightSphere = GeometryFactory::CreateSphere(Vector3(4.0f, 0.0f, 0.0f), 0.5f);
+		std::vector<Geometry*> shapes = { leftSphere, rightSphere };
+		RigidBodyParam compoundParam;
+		compoundParam.rigidType = RigidType::Dynamic;
+		compoundParam.sleepThreshold = 0.0f;
+		RigidBody* compound = world.CreateRigidBody(shapes, compoundParam, Transform(Vector3(1.0f, 0.0f, 0.0f), Quaternion::One()));
+		EXPECT_NEAR(compound->X.x, 3.0f, 1.0e-4f);
+		EXPECT_SAME(compound->GetGeometryTransform(leftSphere).pos, Vector3(2.0f, 0.0f, 0.0f));
+		EXPECT_SAME(compound->GetGeometryTransform(rightSphere).pos, Vector3(4.0f, 0.0f, 0.0f));
+
+		RigidBodyParam bareParam;
+		bareParam.rigidType = RigidType::Dynamic;
+		bareParam.invMass = 0.25f;
+		bareParam.inertia = Matrix3(2.0f, 4.0f, 8.0f);
+		RigidBody* bareBody = world.CreateRigidBody(bareParam, Transform::Identity());
+		EXPECT_NEAR(bareBody->InvMass, 0.25f, 1.0e-6f);
+		EXPECT_NEAR(bareBody->InvInertia[0][0], 0.5f, 1.0e-6f);
+		EXPECT_NEAR(bareBody->InvInertia[1][1], 0.25f, 1.0e-6f);
+		EXPECT_NEAR(bareBody->InvInertia[2][2], 0.125f, 1.0e-6f);
+	}
+
+	void TestGyroscopicTorqueAndLargeDtDamping()
+	{
+		PhysicsWorldParam worldParam;
+		worldParam.gravityAcc = Vector3::Zero();
+		PhysicsWorld world(worldParam);
+		Geometry* shape = GeometryFactory::CreateSphere(Vector3::Zero(), 0.2f);
+		shape->SetSimulationEnabled(false);
+		RigidBodyParam param;
+		param.rigidType = RigidType::Dynamic;
+		param.linearDamping = 1.0f;
+		param.angularDamping = 1.0f;
+		param.sleepThreshold = 0.0f;
+		param.disableGravity = true;
+		RigidBodyDynamic* rotor = world.CreateRigidBody(shape, param)->CastDynamic();
+		rotor->InvMass = 1.0f;
+		rotor->InvInertia = Matrix3(1.0f, 0.5f, 0.25f);
+		rotor->W = Vector3(1.0f, 5.0f, 0.5f);
+		const Vector3 initialL = rotor->GetAngularMomentum();
+		const float initialEnergy = rotor->GetAngularKinematicsEnergy();
+		for (int step = 0; step < 120; ++step)
+		{
+			world.Simulate(1.0f / 120.0f);
+		}
+		const Vector3 finalL = rotor->GetAngularMomentum();
+		const float finalEnergy = rotor->GetAngularKinematicsEnergy();
+		EXPECT((finalL - initialL).Length() < 5.0e-2f);
+		EXPECT(finalEnergy <= initialEnergy + 1.0e-3f);
+		EXPECT(std::abs(rotor->W.x - 1.0f) > 0.05f || std::abs(rotor->W.z - 0.5f) > 0.05f);
+
+		rotor->LinearDamping = 0.2f;
+		rotor->AngularDamping = 0.2f;
+		rotor->V = Vector3(10.0f, 0.0f, 0.0f);
+		world.Simulate(5.0f);
+		EXPECT(rotor->V.x >= 0.0f && rotor->V.x < 10.0f);
 	}
 }
 
@@ -215,6 +332,10 @@ void TestConstraintSolverRegression()
 		point.SolveVelocity(dt);
 		EXPECT_SAME(body->V, kinematic.V);
 	}
+
+	TestForceScalingAndSubsteps();
+	TestCompoundCOMAndParamMassInertia();
+	TestGyroscopicTorqueAndLargeDtDamping();
 }
 
 namespace Test_ConstraintGraph_Cases

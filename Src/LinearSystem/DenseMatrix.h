@@ -43,18 +43,25 @@ public:
 		LoadDiagonal(diag);
 	}
 
-	explicit TDenseMatrix(const TDenseMatrix& m) : mRows(m.mRows), mCols(m.mCols), mData(mCols* mRows)
+	TDenseMatrix(const TDenseMatrix& m) : mRows(m.mRows), mCols(m.mCols), mData((size_t)m.mCols * (size_t)m.mRows)
 	{
 		pData = mData.empty() ? nullptr : mData.data();
-		if (!mData.empty())
-		    memcpy(pData, m.pData, sizeof(T) * mRows * mCols);
+		if (!mData.empty() && m.pData != nullptr)
+		{
+			memcpy(pData, m.pData, sizeof(T) * (size_t)mRows * (size_t)mCols);
+		}
 	}
 
 	TDenseMatrix(TDenseMatrix&& m) : mRows(m.mRows), mCols(m.mCols)
 	{
 		if (!m.mData.empty())
+		{
 			mData = std::move(m.mData);
-		pData = mData.size() > 0 ? mData.data() : m.pData;
+		}
+		pData = !mData.empty() ? mData.data() : m.pData;
+		m.mRows = 0;
+		m.mCols = 0;
+		m.pData = nullptr;
 	}
 
 	explicit TDenseMatrix(T* p, int nRows, int nCols) : mRows(nRows), mCols(nCols)
@@ -182,19 +189,39 @@ public:
 
 	TDenseMatrix<T>& operator=(const TDenseMatrix<T>& m)
 	{
-		mRows = m.mRows;
-		mCols = m.mCols;
-		mData = m.mData;
-		pData = mData.size() > 0 ? mData.data() : m.pData;
+		if (this != &m)
+		{
+			mRows = m.mRows;
+			mCols = m.mCols;
+			if (!m.mData.empty())
+			{
+				mData = m.mData;
+			}
+			else if (m.pData != nullptr && m.mRows > 0 && m.mCols > 0)
+			{
+				mData.assign(m.pData, m.pData + (size_t)m.mRows * (size_t)m.mCols);
+			}
+			else
+			{
+				mData.clear();
+			}
+			pData = mData.empty() ? nullptr : mData.data();
+		}
 		return *this;
 	}
 
 	TDenseMatrix<T>& operator=(TDenseMatrix<T>&& m)
 	{
-		mRows = m.mRows;
-		mCols = m.mCols;
-		mData = std::move(m.mData);
-		pData = mData.size() > 0 ? mData.data() : m.pData;
+		if (this != &m)
+		{
+			mRows = m.mRows;
+			mCols = m.mCols;
+			mData = std::move(m.mData);
+			pData = !mData.empty() ? mData.data() : m.pData;
+			m.mRows = 0;
+			m.mCols = 0;
+			m.pData = nullptr;
+		}
 		return *this;
 	}
 
@@ -597,10 +624,14 @@ public:
 
 	T			LInfinityNorm() const
 	{
-		T maxVal = pData[0];
+		if (mRows <= 0 || mCols <= 0 || pData == nullptr)
+		{
+			return (T)0;
+		}
+		T maxVal = std::abs(pData[0]);
 		for (int i = 1; i < mRows * mCols; ++i)
 		{
-			maxVal = std::max(maxVal, pData[i]);
+			maxVal = std::max(maxVal, std::abs(pData[i]));
 		}
 		return maxVal;
 	}

@@ -401,22 +401,38 @@ namespace Riemann
 		const int z0 = (int)vx_clamp((double(tbox.Min.z) - m_BV.Min.z) * ics, 0.0, double(m_SizeZ - 1));
 		const int z1 = (int)vx_clamp((double(tbox.Max.z) - m_BV.Min.z) * ics, 0.0, double(m_SizeZ - 1));
 
-		Vector3 buf[7 * 4];
-		Vector3 *In = buf, *inrow = buf + 7, *p1 = buf + 7 * 2, *p2 = buf + 7 * 3;
+		Vector3 buf[12 * 4];
+		Vector3 *In = buf, *inrow = buf + 12, *p1 = buf + 12 * 2, *p2 = buf + 12 * 3;
 
 		In[0] = v0;
 		In[1] = v1;
 		In[2] = v2;
 
-		int nvrow, nvIn = 3;
+		int nvrow = 0, nvIn = 3;
+		if (tbox.Min.z < m_BV.Min.z)
+		{
+			int nvClippedZ = 0;
+			InterpolateTri(In, nvIn, inrow, &nvClippedZ, p1, &nvIn, m_BV.Min.z, 2);
+			std::swap(In, p1);
+			if (nvIn < 3)
+			{
+				return true;
+			}
+		}
 
 		for (int z = z0; z <= z1; ++z)
 		{
+			if (nvIn < 3)
+			{
+				break;
+			}
 			const float cz = m_BV.Min.z + z * m_VoxelSize;
 			InterpolateTri(In, nvIn, inrow, &nvrow, p1, &nvIn, cz + m_VoxelSize, 2);
 			std::swap(In, p1);
 			if (nvrow < 3)
+			{
 				continue;
+			}
 
 			float minX = inrow[0].x, maxX = inrow[0].x;
 			for (int i = 1; i < nvrow; ++i)
@@ -427,10 +443,24 @@ namespace Riemann
 			const int x0 = (int)vx_clamp((double(minX) - m_BV.Min.x) * ics, 0.0, double(m_SizeX - 1));
 			const int x1 = (int)vx_clamp((double(maxX) - m_BV.Min.x) * ics, 0.0, double(m_SizeX - 1));
 
-			int nv, nv2 = nvrow;
+			int nv = 0, nv2 = nvrow;
+			if (minX < m_BV.Min.x)
+			{
+				int nvClippedX = 0;
+				InterpolateTri(inrow, nv2, p1, &nvClippedX, p2, &nv2, m_BV.Min.x, 0);
+				std::swap(inrow, p2);
+				if (nv2 < 3)
+				{
+					continue;
+				}
+			}
 
 			for (int x = x0; x <= x1; ++x)
 			{
+				if (nv2 < 3)
+				{
+					break;
+				}
 				const float cx = m_BV.Min.x + x * m_VoxelSize;
 				InterpolateTri(inrow, nv2, p1, &nv, p2, &nv2, cx + m_VoxelSize, 0);
 				std::swap(inrow, p2);

@@ -6,14 +6,14 @@
 
 namespace Riemann
 {
-	void AABBTreeNodeOffline::BuildHierarchyRecursive(AABBTreeBuildData& params)
+	void AABBTreeNodeOffline::BuildHierarchyRecursive(AABBTreeBuildData& params, int Depth)
 	{
-		SubDivideAABBArray(params);
+		SubDivideAABBArray(params, Depth);
 
 		if (!IsLeafNode())
 		{
-			this->child1->BuildHierarchyRecursive(params);
-			this->child2->BuildHierarchyRecursive(params);
+			this->child1->BuildHierarchyRecursive(params, Depth + 1);
+			this->child2->BuildHierarchyRecursive(params, Depth + 1);
 		}
 	}
 
@@ -38,32 +38,31 @@ namespace Riemann
 
 	int	AABBTreeNodeOffline::SplitAxisByNumGeometries(const AABBTreeBuildData& Params, int* pGeometries, int Num, int Axis)
 	{
-		std::vector<float> AxisValue;
-		AxisValue.resize(Num);
-
-		for (int i = 0; i < Num; ++i)
+		if (Num <= 1)
 		{
-			AxisValue[i] = Params.pCenterBuffer[pGeometries[i]][Axis];
+			return Num;
 		}
-		std::nth_element(AxisValue.begin(), AxisValue.begin() + (Num >> 1), AxisValue.end());
 
-		const float SplitValue = AxisValue[Num >> 1];
-		int nSplitLeft = 0;
-		for (int i = 0; i < Num; ++i)
-		{
-			const int Index = pGeometries[i];
-			const float Value = Params.pCenterBuffer[Index][Axis];
-			if (Value >= SplitValue)
+		const int mid = Num >> 1;
+		const Vector3* centers = Params.pCenterBuffer;
+		std::nth_element(
+			pGeometries,
+			pGeometries + mid,
+			pGeometries + Num,
+			[centers, Axis](int lhs, int rhs)
 			{
-				pGeometries[i] = pGeometries[nSplitLeft];
-				pGeometries[nSplitLeft] = Index;
-				++nSplitLeft;
-			}
-		}
-		return nSplitLeft;
+				const float cl = centers[lhs][Axis];
+				const float cr = centers[rhs][Axis];
+				if (cl != cr)
+				{
+					return cl < cr;
+				}
+				return lhs < rhs;
+			});
+		return mid;
 	}
 
-	void AABBTreeNodeOffline::SubDivideAABBArray(AABBTreeBuildData& Params)
+	void AABBTreeNodeOffline::SubDivideAABBArray(AABBTreeBuildData& Params, int Depth)
 	{
 		int* geoms = Params.pIndicesBase + this->indexOffset;
 		const int nGeoms = numGeometries;
@@ -88,8 +87,11 @@ namespace Riemann
 
 		aabb = Box3(bMin, bMax);
 
-		if (nGeoms <= Params.numGeometriesPerNode)
+		const int maxLeafGeoms = std::max(1, std::min(16, Params.numGeometriesPerNode));
+		if (nGeoms <= maxLeafGeoms)
+		{
 			return;
+		}
 
 		means *= 1.0f / float(nGeoms);
 
@@ -106,13 +108,13 @@ namespace Riemann
 		const int axis = vars.LargestAxis();
 
 		int	nSplitLeft = 0;
-		if (Params.splitter == SplitHeuristic::Space)
+		if (Depth >= 48 || Params.splitter == SplitHeuristic::TreeBalance)
 		{
-			nSplitLeft = SplitAxisBySpace(Params, geoms, numGeometries, axis);
+			nSplitLeft = SplitAxisByNumGeometries(Params, geoms, nGeoms, axis);
 		}
-		else if (Params.splitter == SplitHeuristic::TreeBalance)
+		else if (Params.splitter == SplitHeuristic::Space)
 		{
-			nSplitLeft = SplitAxisByNumGeometries(Params, geoms, numGeometries, axis);
+			nSplitLeft = SplitAxisBySpace(Params, geoms, nGeoms, axis);
 		}
 		else
 		{
@@ -121,9 +123,9 @@ namespace Riemann
 
 		if (nSplitLeft == 0 || nSplitLeft == nGeoms)
 		{
-			if (nGeoms > Params.numGeometriesPerNode)
+			if (nGeoms > maxLeafGeoms)
 			{
-				nSplitLeft = nGeoms >> 1;
+				nSplitLeft = SplitAxisByNumGeometries(Params, geoms, nGeoms, axis);
 			}
 			else
 			{
@@ -157,8 +159,13 @@ namespace Riemann
 
 	void AABBTreeOffline::Init(int nGeometries, int nGeometriesPerNode)
 	{
+		if (nGeometries <= 0)
+		{
+			return;
+		}
+		const int clampedPerNode = std::max(1, std::min(16, nGeometriesPerNode));
 		const int maxSize = nGeometries * 2 - 1;
-		const int estimatedFinalSize = maxSize <= 1024 ? maxSize : maxSize / nGeometriesPerNode;
+		const int estimatedFinalSize = std::max(1, maxSize <= 1024 ? maxSize : maxSize / clampedPerNode);
 		pHead = new  AABBTreeNodeOffline[estimatedFinalSize];
 		memset(pHead, 0, sizeof(AABBTreeNodeOffline) * estimatedFinalSize);
 
@@ -172,7 +179,10 @@ namespace Riemann
 
 	void AABBTreeOffline::Build(AABBTreeBuildData& params)
 	{
-		pHead->BuildHierarchyRecursive(params);
+		if (pHead != nullptr)
+		{
+			pHead->BuildHierarchyRecursive(params, 0);
+		}
 	}
 
 	AABBTreeNodeOffline* AABBTreeOffline::AllocNodes()
@@ -219,11 +229,11 @@ namespace Riemann
 				Compact[offset].aabb = p[i].aabb;
 				if (p[i].IsLeafNode())
 				{
-					const int index = p[i].indexOffset;
-					const int nPrimitives = p[i].numGeometries;
-					assert(nPrimitives <= 16);
+					const uint32_t index = static_cast<uint32_t>(p[i].indexOffset);
+					const uint32_t nPrimitives = static_cast<uint32_t>(p[i].numGeometries);
+					assert(nPrimitives <= 16u);
 
-					Compact[offset].Data = (index << 6) | ((nPrimitives & 31) << 1) | 1;
+					Compact[offset].Data = (index << 6) | ((nPrimitives & 31u) << 1) | 1u;
 				}
 				else
 				{

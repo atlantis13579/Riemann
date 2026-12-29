@@ -692,7 +692,7 @@ namespace Riemann
 		{
 			Vector3 LocalLow;
 			Vector3 LocalHigh;
-			Vector3 ImpulseOnHigh;
+			Vector3 LocalImpulseOnHigh;
 		};
 
 		struct CachedManifoldImpulses
@@ -703,13 +703,75 @@ namespace Riemann
 			float LastDt = 0.0f;
 		};
 
+		static bool DeterministicLCPBodyLess(const RigidBody* BodyA, const RigidBody* BodyB)
+		{
+			if (BodyA == BodyB)
+			{
+				return false;
+			}
+			if (BodyA == nullptr || BodyB == nullptr)
+			{
+				return BodyA == nullptr;
+			}
+			const uint64_t GuidA = BodyA->GetGuid();
+			const uint64_t GuidB = BodyB->GetGuid();
+			if ((GuidA != 0u || GuidB != 0u) && GuidA != GuidB)
+			{
+				return GuidA < GuidB;
+			}
+			GeometryHandle HandleA;
+			for (size_t I = 0; I < BodyA->mGeometryHandles.size(); ++I)
+			{
+				if (BodyA->mGeometryHandles[I].IsValid())
+				{
+					HandleA = BodyA->mGeometryHandles[I];
+					break;
+				}
+			}
+			GeometryHandle HandleB;
+			for (size_t I = 0; I < BodyB->mGeometryHandles.size(); ++I)
+			{
+				if (BodyB->mGeometryHandles[I].IsValid())
+				{
+					HandleB = BodyB->mGeometryHandles[I];
+					break;
+				}
+			}
+			if (HandleA.IsValid() != HandleB.IsValid())
+			{
+				return HandleA.IsValid();
+			}
+			if (HandleA.IsValid() && HandleA != HandleB)
+			{
+				if (HandleA.Index != HandleB.Index)
+				{
+					return HandleA.Index < HandleB.Index;
+				}
+				return HandleA.Generation < HandleB.Generation;
+			}
+			return std::less<const RigidBody*>()(BodyA, BodyB);
+		}
+
 		static ContactPairKey MakeContactPairKey(RigidBody* BodyA, RigidBody* BodyB)
 		{
-			if (std::less<RigidBody*>()(BodyB, BodyA))
+			if (DeterministicLCPBodyLess(BodyB, BodyA))
 			{
 				return { BodyB, BodyA };
 			}
 			return { BodyA, BodyB };
+		}
+
+		static const RigidBody* SelectImpulseReferenceBody(const ContactPairKey& Key)
+		{
+			if (Key.Low != nullptr && Key.Low->mRigidType != RigidType::Dynamic)
+			{
+				return Key.Low;
+			}
+			if (Key.High != nullptr && Key.High->mRigidType != RigidType::Dynamic)
+			{
+				return Key.High;
+			}
+			return Key.Low;
 		}
 
 		static void GetCanonicalContactAnchors(const ContactPairKey& Key,
@@ -872,10 +934,11 @@ namespace Riemann
 				- VelocityA.v - VelocityA.w.Cross(ContactPoint.PositionLocalA);
 			float ClosingSpeed = RelativeVelocity.Dot(ContactPoint.Normal);
 			if (ContactPoint.SolverSlop >= 0.0f && ContactPoint.PenetrationDepth < 0.0f)
-			    return -ContactPoint.PenetrationDepth / Dt;
+			{
+				return -ContactPoint.PenetrationDepth / Dt;
+			}
 			const float RestitutionSlop = 1.0f;
 			ClosingSpeed = std::min(ClosingSpeed + RestitutionSlop, 0.0f);
-			ClosingSpeed = ClosingSpeed < -RestitutionSlop ? ClosingSpeed : 0.0f;
 
 			const float PenetrationSlop = ContactPoint.SolverSlop >= 0.0f ? ContactPoint.SolverSlop : 0.005f;
 			const float MaximumDepenetrationVelocity = 0.5f;
@@ -1000,8 +1063,7 @@ namespace Riemann
 				m_PendingDenseIslands.clear();
 				m_GeometryToBodySlot.assign(Geometries.size(), -1);
 				m_Bodies.clear();
-				std::unordered_map<RigidBody*, int> BodySlots;
-				BodySlots.reserve(Geometries.size());
+				m_Bodies.reserve(Geometries.size() + Joints.size() * 2u);
 				for (size_t GeometryIndex = 0; GeometryIndex < Geometries.size(); ++GeometryIndex)
 				{
 					Geometry* GeometryObject = Geometries[GeometryIndex];
@@ -1011,25 +1073,38 @@ namespace Riemann
 						continue;
 					}
 
-					auto Existing = BodySlots.find(Body);
-					if (Existing == BodySlots.end())
+					const int ExistingSlot = Body->m_SolverBodySlot;
+					if (ExistingSlot >= 0 && (size_t)ExistingSlot < m_Bodies.size() && m_Bodies[(size_t)ExistingSlot] == Body)
 					{
-						const int BodySlot = (int)m_Bodies.size();
-						BodySlots.emplace(Body, BodySlot);
-						m_Bodies.push_back(Body);
-						m_GeometryToBodySlot[GeometryIndex] = BodySlot;
+						m_GeometryToBodySlot[GeometryIndex] = ExistingSlot;
 					}
 					else
 					{
-						m_GeometryToBodySlot[GeometryIndex] = Existing->second;
+						const int BodySlot = (int)m_Bodies.size();
+						Body->m_SolverBodySlot = BodySlot;
+						m_Bodies.push_back(Body);
+						m_GeometryToBodySlot[GeometryIndex] = BodySlot;
 					}
 				}
 
-				for (Riemann::PositionConstraint *Joint : Joints)
-				    if (Joint && Joint->IsEnabled())
-					for (Riemann::RigidBody *Body : {Joint->GetBodyA(), Joint->GetBodyB()})
-					    if (Body && BodySlots.emplace(Body, (int)m_Bodies.size()).second)
-						m_Bodies.push_back(Body);
+				for (Riemann::PositionConstraint* Joint : Joints)
+				{
+					if (Joint && Joint->IsEnabled())
+					{
+						for (Riemann::RigidBody* Body : {Joint->GetBodyA(), Joint->GetBodyB()})
+						{
+							if (Body)
+							{
+								const int ExistingSlot = Body->m_SolverBodySlot;
+								if (ExistingSlot < 0 || (size_t)ExistingSlot >= m_Bodies.size() || m_Bodies[(size_t)ExistingSlot] != Body)
+								{
+									Body->m_SolverBodySlot = (int)m_Bodies.size();
+									m_Bodies.push_back(Body);
+								}
+							}
+						}
+					}
+				}
 
 				m_Velocities.resize(m_Bodies.size());
 				for (size_t BodySlot = 0; BodySlot < m_Bodies.size(); ++BodySlot)
@@ -1039,11 +1114,17 @@ namespace Riemann
 				}
 				m_Friction.BeginSolve(m_Bodies, m_Velocities.data());
 
-				std::unordered_set<RigidBody*> CurrentBodies(m_Bodies.begin(), m_Bodies.end());
 				for (auto It = m_ImpulseCache.begin(); It != m_ImpulseCache.end();)
 				{
-					const bool BodyRemoved = CurrentBodies.count(It->first.Low) == 0
-						|| CurrentBodies.count(It->first.High) == 0;
+					const RigidBody* Low = It->first.Low;
+					const RigidBody* High = It->first.High;
+					const bool LowPresent = Low != nullptr && Low->m_SolverBodySlot >= 0
+						&& (size_t)Low->m_SolverBodySlot < m_Bodies.size()
+						&& m_Bodies[(size_t)Low->m_SolverBodySlot] == Low;
+					const bool HighPresent = High != nullptr && High->m_SolverBodySlot >= 0
+						&& (size_t)High->m_SolverBodySlot < m_Bodies.size()
+						&& m_Bodies[(size_t)High->m_SolverBodySlot] == High;
+					const bool BodyRemoved = !LowPresent || !HighPresent;
 					const bool CacheExpired = m_CacheEpoch > It->second.LastUsedEpoch + 8;
 					if (BodyRemoved || CacheExpired)
 					{
@@ -1053,6 +1134,11 @@ namespace Riemann
 					{
 						++It;
 					}
+				}
+
+				for (RigidBody* Body : m_Bodies)
+				{
+					Body->m_SolverBodySlot = -1;
 				}
 			}
 
@@ -1189,7 +1275,11 @@ namespace Riemann
 							if (BestContact >= 0)
 							{
 								(*UsedContacts)[(size_t)BestContact] = true;
-								InitialImpulse = CachedIt->second.Contacts[(size_t)BestContact].ImpulseOnHigh;
+								const RigidBody* ReferenceBody = SelectImpulseReferenceBody(PairKey);
+								const Vector3& LocalCachedImpulse = CachedIt->second.Contacts[(size_t)BestContact].LocalImpulseOnHigh;
+								InitialImpulse = ReferenceBody != nullptr
+									? ReferenceBody->BodyLocalToWorldDirection(LocalCachedImpulse)
+									: LocalCachedImpulse;
 								if (CachedIt->second.LastDt > 1.0e-8f)
 								{
 									const float DtScale = std::max(0.25f, std::min(4.0f,
@@ -1213,8 +1303,11 @@ namespace Riemann
 						}
 						// The two independent tangent bounds form an inscribed friction pyramid,
 						// so their combined impulse cannot exceed the Coulomb circle radius.
-						const float Friction = ContactPoint.SolverSlop >= 0.0f && ContactPoint.PenetrationDepth < 0.0f ? 0.0f : 0.70710678118f
-							* ContactPoint.Surface.ResolveDynamicFriction(BodyA->GetFrictionDynamic() * BodyB->GetFrictionDynamic());
+						const float CombinedFriction = std::sqrt(std::max(0.0f,
+							BodyA->GetFrictionDynamic() * BodyB->GetFrictionDynamic()));
+						const float Friction = (ContactPoint.SolverSlop >= 0.0f && ContactPoint.PenetrationDepth < 0.0f)
+							? 0.0f
+							: (0.70710678118f * ContactPoint.Surface.ResolveDynamicFriction(CombinedFriction));
 						const int TangentRow = PatchFriction ? -1 : AppendContactRow(&Rows, BodySlotA, BodySlotB,
 							BodyA, BodyB, ContactPoint, ContactPoint.Tangent, -ContactPoint.Surface.TargetVelocity.Dot(ContactPoint.Tangent),
 							-FLT_MAX, FLT_MAX, NormalRow, Friction);
@@ -1449,10 +1542,18 @@ namespace Riemann
 						continue;
 					}
 
-					DynamicBody->SetLinearVelocity(m_Velocities[BodySlot].v);
-					DynamicBody->SetAngularVelocity(m_Velocities[BodySlot].w);
-					DynamicBody->SolverV = m_Velocities[BodySlot].v;
-					DynamicBody->SolverW = m_Velocities[BodySlot].w;
+					const Vector3& NextV = m_Velocities[BodySlot].v;
+					const Vector3& NextW = m_Velocities[BodySlot].w;
+					if (DynamicBody->Sleeping && !DynamicBody->Freezing
+						&& ((NextV - DynamicBody->GetLinearVelocity()).SquareLength() > 1.0e-12f
+							|| (NextW - DynamicBody->GetAngularVelocity()).SquareLength() > 1.0e-12f))
+					{
+						DynamicBody->Wakeup();
+					}
+					DynamicBody->SetLinearVelocity(NextV);
+					DynamicBody->SetAngularVelocity(NextW);
+					DynamicBody->SolverV = NextV;
+					DynamicBody->SolverW = NextW;
 				}
 			}
 
@@ -1494,25 +1595,18 @@ namespace Riemann
 					&& TotalMatrixElements <= (size_t)std::numeric_limits<int>::max()
 					&& TotalRows <= (size_t)std::numeric_limits<int>::max();
 
-				std::vector<float> Matrices;
-				std::vector<float> Bias;
-				std::vector<float> LowerBounds;
-				std::vector<float> UpperBounds;
-				std::vector<int> FrictionNormalRows;
-				std::vector<float> FrictionCoefficients;
-				std::vector<float> Lambda;
-				std::vector<int> MatrixOffsets((size_t)IslandCount, 0);
-				std::vector<int> VectorOffsets((size_t)IslandCount, 0);
-				std::vector<int> Dimensions((size_t)IslandCount, 0);
+				m_PackedMatrixOffsets.assign((size_t)IslandCount, 0);
+				m_PackedVectorOffsets.assign((size_t)IslandCount, 0);
+				m_PackedDimensions.assign((size_t)IslandCount, 0);
 				if (CanPack)
 				{
-					Matrices.resize(TotalMatrixElements);
-					Bias.resize(TotalRows);
-					LowerBounds.resize(TotalRows);
-					UpperBounds.resize(TotalRows);
-					FrictionNormalRows.resize(TotalRows);
-					FrictionCoefficients.resize(TotalRows);
-					Lambda.resize(TotalRows);
+					m_PackedMatrices.resize(TotalMatrixElements);
+					m_PackedBias.resize(TotalRows);
+					m_PackedLowerBounds.resize(TotalRows);
+					m_PackedUpperBounds.resize(TotalRows);
+					m_PackedFrictionNormalRows.resize(TotalRows);
+					m_PackedFrictionCoefficients.resize(TotalRows);
+					m_PackedLambda.resize(TotalRows);
 
 					size_t MatrixOffset = 0;
 					size_t VectorOffset = 0;
@@ -1520,25 +1614,25 @@ namespace Riemann
 					{
 						const PendingDenseContactIsland& Island =
 							m_PendingDenseIslands[(size_t)IslandIndex];
-						MatrixOffsets[(size_t)IslandIndex] = (int)MatrixOffset;
-						VectorOffsets[(size_t)IslandIndex] = (int)VectorOffset;
-						Dimensions[(size_t)IslandIndex] = (int)Island.Rows.size();
+						m_PackedMatrixOffsets[(size_t)IslandIndex] = (int)MatrixOffset;
+						m_PackedVectorOffsets[(size_t)IslandIndex] = (int)VectorOffset;
+						m_PackedDimensions[(size_t)IslandIndex] = (int)Island.Rows.size();
 						std::copy(Island.Matrix.begin(), Island.Matrix.end(),
-							Matrices.begin() + MatrixOffset);
+							m_PackedMatrices.begin() + MatrixOffset);
 						std::copy(Island.Bias.begin(), Island.Bias.end(),
-							Bias.begin() + VectorOffset);
+							m_PackedBias.begin() + VectorOffset);
 						std::copy(Island.LowerBounds.begin(), Island.LowerBounds.end(),
-							LowerBounds.begin() + VectorOffset);
+							m_PackedLowerBounds.begin() + VectorOffset);
 						std::copy(Island.UpperBounds.begin(), Island.UpperBounds.end(),
-							UpperBounds.begin() + VectorOffset);
+							m_PackedUpperBounds.begin() + VectorOffset);
 						std::copy(Island.FrictionNormalRows.begin(),
 							Island.FrictionNormalRows.end(),
-							FrictionNormalRows.begin() + VectorOffset);
+							m_PackedFrictionNormalRows.begin() + VectorOffset);
 						std::copy(Island.FrictionCoefficients.begin(),
 							Island.FrictionCoefficients.end(),
-							FrictionCoefficients.begin() + VectorOffset);
+							m_PackedFrictionCoefficients.begin() + VectorOffset);
 						std::copy(Island.Lambda.begin(), Island.Lambda.end(),
-							Lambda.begin() + VectorOffset);
+							m_PackedLambda.begin() + VectorOffset);
 						MatrixOffset += Island.Matrix.size();
 						VectorOffset += Island.Rows.size();
 					}
@@ -1549,11 +1643,11 @@ namespace Riemann
 				if (CanPack && m_Settings.Backend == SolverBackend::ComputeShader)
 				{
 					Solved = SolveProjectedGaussSeidelComputeShaderBatched(
-						m_ComputeShaderBatchContext, Matrices.data(), MatrixOffsets.data(),
-						VectorOffsets.data(), Dimensions.data(), IslandCount,
-						TotalMatrixElements, (int)TotalRows, Bias.data(), LowerBounds.data(),
-						UpperBounds.data(), FrictionNormalRows.data(),
-						FrictionCoefficients.data(), Lambda.data(), m_Settings.MaxIterations,
+						m_ComputeShaderBatchContext, m_PackedMatrices.data(), m_PackedMatrixOffsets.data(),
+						m_PackedVectorOffsets.data(), m_PackedDimensions.data(), IslandCount,
+						TotalMatrixElements, (int)TotalRows, m_PackedBias.data(), m_PackedLowerBounds.data(),
+						m_PackedUpperBounds.data(), m_PackedFrictionNormalRows.data(),
+						m_PackedFrictionCoefficients.data(), m_PackedLambda.data(), m_Settings.MaxIterations,
 						m_Settings.Tolerance, m_Settings.Relaxation, true,
 						nullptr, nullptr, nullptr);
 				}
@@ -1562,11 +1656,11 @@ namespace Riemann
 				if (CanPack && m_Settings.Backend == SolverBackend::Metal)
 				{
 					Solved = SolveProjectedGaussSeidelMetalBatched(
-						m_MetalBatchContext, Matrices.data(), MatrixOffsets.data(),
-						VectorOffsets.data(), Dimensions.data(), IslandCount,
-						TotalMatrixElements, (int)TotalRows, Bias.data(), LowerBounds.data(),
-						UpperBounds.data(), FrictionNormalRows.data(),
-						FrictionCoefficients.data(), Lambda.data(), m_Settings.MaxIterations,
+						m_MetalBatchContext, m_PackedMatrices.data(), m_PackedMatrixOffsets.data(),
+						m_PackedVectorOffsets.data(), m_PackedDimensions.data(), IslandCount,
+						TotalMatrixElements, (int)TotalRows, m_PackedBias.data(), m_PackedLowerBounds.data(),
+						m_PackedUpperBounds.data(), m_PackedFrictionNormalRows.data(),
+						m_PackedFrictionCoefficients.data(), m_PackedLambda.data(), m_Settings.MaxIterations,
 						m_Settings.Tolerance, m_Settings.Relaxation, true,
 						nullptr, nullptr, nullptr);
 				}
@@ -1580,11 +1674,11 @@ namespace Riemann
 					const std::chrono::steady_clock::time_point ProfileAPIBegin = std::chrono::steady_clock::now();
 #endif
 					Solved = SolveProjectedGaussSeidelCUDABatched(
-						m_CUDABatchContext, Matrices.data(), MatrixOffsets.data(),
-						VectorOffsets.data(), Dimensions.data(), IslandCount,
-						TotalMatrixElements, (int)TotalRows, Bias.data(), LowerBounds.data(),
-						UpperBounds.data(), FrictionNormalRows.data(),
-						FrictionCoefficients.data(), Lambda.data(), m_Settings.MaxIterations,
+						m_CUDABatchContext, m_PackedMatrices.data(), m_PackedMatrixOffsets.data(),
+						m_PackedVectorOffsets.data(), m_PackedDimensions.data(), IslandCount,
+						TotalMatrixElements, (int)TotalRows, m_PackedBias.data(), m_PackedLowerBounds.data(),
+						m_PackedUpperBounds.data(), m_PackedFrictionNormalRows.data(),
+						m_PackedFrictionCoefficients.data(), m_PackedLambda.data(), m_Settings.MaxIterations,
 						m_Settings.Tolerance, m_Settings.Relaxation, true,
 						nullptr, nullptr, nullptr);
 #if defined(RIEMANN_CUDA_PROFILE)
@@ -1635,7 +1729,7 @@ namespace Riemann
 							m_PendingDenseIslands[(size_t)IslandIndex];
 						const float* IslandLambda = UsedFallback
 							? Island.Lambda.data()
-							: Lambda.data() + (size_t)VectorOffsets[(size_t)IslandIndex];
+							: m_PackedLambda.data() + (size_t)m_PackedVectorOffsets[(size_t)IslandIndex];
 						ApplySolvedIsland(Island.Rows, Island.WriteBacks,
 							IslandLambda, Island.Dt);
 					}
@@ -1692,7 +1786,11 @@ namespace Riemann
 					{
 						Impulse = -Impulse;
 					}
-					UpdatedImpulses[PairKey].push_back({ LocalLow, LocalHigh, Impulse });
+					const RigidBody* ReferenceBody = SelectImpulseReferenceBody(PairKey);
+					const Vector3 LocalImpulse = ReferenceBody != nullptr
+						? ReferenceBody->WorldToBodyLocalDirection(Impulse)
+						: Impulse;
+					UpdatedImpulses[PairKey].push_back({ LocalLow, LocalHigh, LocalImpulse });
 				}
 				for (std::pair<const Riemann::ContactPairKey, std::vector<Riemann::CachedContactImpulse>>& Updated : UpdatedImpulses)
 				{
@@ -1731,6 +1829,16 @@ namespace Riemann
 			LCPMetalBatchContext* m_MetalBatchContext;
 #endif
 			std::vector<PendingDenseContactIsland> m_PendingDenseIslands;
+			std::vector<float> m_PackedMatrices;
+			std::vector<float> m_PackedBias;
+			std::vector<float> m_PackedLowerBounds;
+			std::vector<float> m_PackedUpperBounds;
+			std::vector<int> m_PackedFrictionNormalRows;
+			std::vector<float> m_PackedFrictionCoefficients;
+			std::vector<float> m_PackedLambda;
+			std::vector<int> m_PackedMatrixOffsets;
+			std::vector<int> m_PackedVectorOffsets;
+			std::vector<int> m_PackedDimensions;
 #if defined(RIEMANN_ENABLE_CUDA)
 			LCPCUDABatchContext* m_CUDABatchContext;
 #if defined(RIEMANN_CUDA_PROFILE)

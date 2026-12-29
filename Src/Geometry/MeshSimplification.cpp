@@ -536,7 +536,7 @@ namespace Riemann
 				continue;
 			}
 
-			for (Edge edge : m_edges)
+			for (Edge& edge : m_edges)
 			{
 				edge.num_faces = 0;
 			}
@@ -609,6 +609,10 @@ namespace Riemann
 				{
 					int neiIndex1 = m_vertices[e.v[0]].m_neighbors[i];
 					int neiIndex2 = m_vertices[e.v[0]].m_neighbors[j];
+					if (neiIndex1 == e.v[1] || neiIndex2 == e.v[1])
+					{
+						continue;
+					}
 					Face realFace;
 					int succ = m_faceMap.get(Face(e.v[0], neiIndex1, neiIndex2), realFace);
 					if (succ)
@@ -618,13 +622,26 @@ namespace Riemann
 						Vector3 p1 = m_vertices[realFace.indices[1]].pos;
 						Vector3 p2 = m_vertices[realFace.indices[2]].pos;
 						if (realFace.indices[0] == e.v[0])
+						{
 							p0 = newPos;
+						}
 						else if (realFace.indices[1] == e.v[0])
+						{
 							p1 = newPos;
+						}
 						else
+						{
 							p2 = newPos;
-						Vector3 newNorm = (p1 - p0).Cross(p2 - p0).SafeUnit();
-						if (originNorm.Dot(newNorm) < INVERSE_LIMIT)
+						}
+						Vector3 rawNewNorm = (p1 - p0).Cross(p2 - p0);
+						if (rawNewNorm.SquareLength() <= 1.0e-20f)
+						{
+							m_vertices[e.v[0]].RemoveEdge(e.index);
+							m_vertices[e.v[1]].RemoveEdge(e.index);
+							return false;
+						}
+						Vector3 newNorm = rawNewNorm.SafeUnit();
+						if (originNorm.Dot(newNorm) <= INVERSE_LIMIT)
 						{
 							m_vertices[e.v[0]].RemoveEdge(e.index);
 							m_vertices[e.v[1]].RemoveEdge(e.index);
@@ -638,6 +655,7 @@ namespace Riemann
 			Vector3 originPos = m_vertices[newIndex].pos;
 			m_vertices[newIndex].pos = newPos;
 
+			std::vector<Face> degenerateFaceV;
 			std::vector<Face> realFaceV;
 			std::vector<Face> newFaceV;
 			for (size_t i = 0; i < m_vertices[e.v[1]].m_neighbors.size(); ++i)
@@ -652,17 +670,42 @@ namespace Riemann
 					{
 						Face newFace = realFace;
 						if (realFace.indices[0] == e.v[1])
+						{
 							newFace.indices[0] = e.v[0];
+						}
 						else if (realFace.indices[1] == e.v[1])
+						{
 							newFace.indices[1] = e.v[0];
+						}
 						else if (realFace.indices[2] == e.v[1])
+						{
 							newFace.indices[2] = e.v[0];
+						}
 						else
+						{
 							assert(false);
-						
+						}
+
+						if (newFace.indices[0] == newFace.indices[1] ||
+							newFace.indices[1] == newFace.indices[2] ||
+							newFace.indices[2] == newFace.indices[0])
+						{
+							degenerateFaceV.push_back(realFace);
+							continue;
+						}
+
+						Face existingFace;
+						if (m_faceMap.get(newFace, existingFace))
+						{
+							m_vertices[e.v[0]].pos = originPos;
+							m_vertices[e.v[0]].RemoveEdge(e.index);
+							m_vertices[e.v[1]].RemoveEdge(e.index);
+							return false;
+						}
+
 						Vector3 n0 = realFace.norm(m_vertices);
 						Vector3 n = newFace.norm(m_vertices);
-						if (n.Dot(n0) > INVERSE_LIMIT)
+						if (n.SquareLength() >= 0.5f && n.Dot(n0) > INVERSE_LIMIT)
 						{
 							realFaceV.push_back(realFace);
 							newFaceV.push_back(newFace);
@@ -676,6 +719,12 @@ namespace Riemann
 						}
 					}
 				}
+			}
+			for (size_t i = 0; i < degenerateFaceV.size(); ++i)
+			{
+				bool bb = m_faceMap.remove(degenerateFaceV[i]);
+				assert(bb);
+				(void)bb;
 			}
 			for (size_t i = 0; i < realFaceV.size(); ++i)
 			{
@@ -795,7 +844,10 @@ namespace Riemann
 				indices[2] = (int)pi32[i * 3 + 2];
 			}
 
-			assert(indices[0] != indices[1] && indices[0] != indices[1] && indices[1] != indices[2]);
+			if (indices[0] == indices[1] || indices[0] == indices[2] || indices[1] == indices[2])
+			{
+				continue;
+			}
 
 			Face face(indices);
 			s.AddFace(face);
@@ -1405,20 +1457,6 @@ namespace Riemann
 					Collapse(candidate);
 				}
 
-				// This matches the reduction interface's final fallback when legal collapses are exhausted.
-				for (ReductionFace& face : m_faces)
-				{
-					if (m_remainingFaces <= targetFaces)
-					{
-						break;
-					}
-					if (face.active)
-					{
-						face.active = false;
-						--m_remainingFaces;
-					}
-				}
-
 				return Compact(vertices, indices);
 			}
 
@@ -1733,7 +1771,7 @@ namespace Riemann
 					newPosition = (m_vertices[(size_t)v0].position + m_vertices[(size_t)v1].position) * 0.5f;
 					if (!PositionIsValid(newPosition, v0, v1, adjacentFaces))
 					{
-						penalty += REDUCTION_INVERSION_PENALTY;
+						return candidate;
 					}
 				}
 

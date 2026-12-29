@@ -56,12 +56,13 @@ namespace Riemann
 	public:
 		TimeEvoluteDenseField3()
 		{
+			m_curr = 0.0f;
 			m_curr_idx = -1;
 		}
 
 		virtual void Update(float dt) override final
 		{
-			if (m_Frames.size() > 0)
+			if (m_Frames.size() > 0 && m_Frames.back() > 1.0e-6f)
 			{
 				m_curr = std::fmod(m_curr + dt, m_Frames.back());
 			}
@@ -131,6 +132,10 @@ namespace Riemann
 
 		virtual bool ApplyForce(RigidBodyDynamic* Rigid) override final
 		{
+			if (Rigid == nullptr || !std::isfinite(m_Param.Radius) || m_Param.Radius <= 1.0e-6f)
+			{
+				return false;
+			}
 			Vector3 RelativePos = Rigid->X - m_Param.Center;
 			float Dist = RelativePos.Length();
 			float att_coef = m_AttenuationTable[(int)m_Param.Attenuation](Dist / m_Param.Radius);

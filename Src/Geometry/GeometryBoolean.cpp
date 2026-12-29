@@ -2143,6 +2143,10 @@ namespace Riemann
 
 	bool GeometryBoolean::Compute()
 	{
+		if (Meshes[0] == nullptr || Meshes[1] == nullptr)
+		{
+			return false;
+		}
 		DynamicMesh CutMeshB(*Meshes[1]);
 
 		Result = new DynamicMesh;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -59,7 +60,12 @@ namespace Riemann
 		{
 			if (!m_Buffers[slot] || m_Buffers[slot]->Size < bytes)
 			{
-				m_Buffers[slot] = m_Device.CreateBuffer(bytes);
+				const size_t kMaxBufferBytes = 128u * 1024u * 1024u;
+				const size_t current = m_Buffers[slot] ? m_Buffers[slot]->Size : 0u;
+				const size_t grown = std::max(bytes, current + current / 2u);
+				const size_t aligned = (grown + 3u) & ~size_t(3u);
+				const size_t capacity = bytes <= kMaxBufferBytes ? std::min(aligned, kMaxBufferBytes) : bytes;
+				m_Buffers[slot] = m_Device.CreateBuffer(capacity);
 			}
 		}
 	};

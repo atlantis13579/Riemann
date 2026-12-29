@@ -400,14 +400,22 @@ namespace Riemann
 		Box3 CalculateBoundingVolume() const
 		{
 			const float kMaxBV = kPlaneRadius;
-			Box3 Box(-kMaxBV, kMaxBV);
+			const Vector3 origin = GetOrigin();
+			Box3 Box(origin - Vector3(kMaxBV, kMaxBV, kMaxBV), origin + Vector3(kMaxBV, kMaxBV, kMaxBV));
 
 			if (ParallelToXY())
 			{
 				if (Normal.z > kEpsilonPlane)
 				{
-					Box.Min.z = -D / Normal.z - kHalfThickness;
-					Box.Max.z = -D / Normal.z + kPlaneSmallThickness;
+					const float z0 = -D / Normal.z;
+					Box.Min.z = z0 - kHalfThickness;
+					Box.Max.z = z0 + kPlaneSmallThickness;
+				}
+				else if (Normal.z < -kEpsilonPlane)
+				{
+					const float z0 = -D / Normal.z;
+					Box.Min.z = z0 - kPlaneSmallThickness;
+					Box.Max.z = z0 + kHalfThickness;
 				}
 			}
 
@@ -415,8 +423,15 @@ namespace Riemann
 			{
 				if (Normal.x > kEpsilonPlane)
 				{
-					Box.Min.x = -D / Normal.x - kHalfThickness;
-					Box.Max.x = -D / Normal.x + kPlaneSmallThickness;
+					const float x0 = -D / Normal.x;
+					Box.Min.x = x0 - kHalfThickness;
+					Box.Max.x = x0 + kPlaneSmallThickness;
+				}
+				else if (Normal.x < -kEpsilonPlane)
+				{
+					const float x0 = -D / Normal.x;
+					Box.Min.x = x0 - kPlaneSmallThickness;
+					Box.Max.x = x0 + kHalfThickness;
 				}
 			}
 
@@ -424,8 +439,15 @@ namespace Riemann
 			{
 				if (Normal.y > kEpsilonPlane)
 				{
-					Box.Min.y = -D / Normal.y - kHalfThickness;
-					Box.Max.y = -D / Normal.y + kPlaneSmallThickness;
+					const float y0 = -D / Normal.y;
+					Box.Min.y = y0 - kHalfThickness;
+					Box.Max.y = y0 + kPlaneSmallThickness;
+				}
+				else if (Normal.y < -kEpsilonPlane)
+				{
+					const float y0 = -D / Normal.y;
+					Box.Min.y = y0 - kPlaneSmallThickness;
+					Box.Max.y = y0 + kHalfThickness;
 				}
 			}
 

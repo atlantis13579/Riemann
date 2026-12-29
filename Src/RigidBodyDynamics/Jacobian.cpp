@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <float.h>
 #include <algorithm>
+#include <cmath>
 #include "../Maths/Maths.h"
 #include "Jacobian.h"
 #include "RigidBody.h"
@@ -130,7 +131,9 @@ namespace Riemann
 		closingSpeed = closingSpeed < -kRestitutionSlop ? closingSpeed : 0.0f;
 		float bias = BaumgarteStabilizationTerm(dt, contact->PenetrationDepth, contact->SolverSlop >= 0.0f ? contact->SolverSlop : kPenetrationSlop) + restitution * closingSpeed;
 		if (contact->SolverSlop >= 0.0f && contact->PenetrationDepth < 0.0f)
-		    bias = -contact->PenetrationDepth / dt;
+		{
+			bias = -contact->PenetrationDepth / dt;
+		}
 		m_jN.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Normal, bias, ReducedRagdolls);
 		m_jT.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Tangent, -contact->Surface.TargetVelocity.Dot(contact->Tangent), ReducedRagdolls);
 		m_jB.Setup(contact, bodyA, bodyB, phase + indexA, phase + indexB, m_contact->Binormal, -contact->Surface.TargetVelocity.Dot(contact->Binormal), ReducedRagdolls);
@@ -138,6 +141,7 @@ namespace Riemann
 
 	void ContactJacobianSolver::SetupVelocityPass(Contact* contact, float dt, int n)
 	{
+		m_contact = contact;
 		const float restitution = contact->Surface.ResolveRestitution(CombineRestitution(bodyA, bodyB));
 		Vector3 va = phase[n + indexA].v;
 		Vector3 wa = phase[n + indexA].w;
@@ -147,8 +151,9 @@ namespace Riemann
 		float closingSpeed = relativeVelocity.Dot(m_contact->Normal);
 		closingSpeed = std::min(closingSpeed + kRestitutionSlop, 0.0f);
 		closingSpeed = closingSpeed < -kRestitutionSlop ? closingSpeed : 0.0f;
-		float bias = contact->SolverSlop >= 0.0f && contact->PenetrationDepth < 0.0f
-			? -contact->PenetrationDepth / dt : restitution * closingSpeed;
+		float bias = (contact->SolverSlop >= 0.0f && contact->PenetrationDepth < 0.0f)
+			? (-contact->PenetrationDepth / dt)
+			: (restitution * closingSpeed);
 		m_jN.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Normal, bias, ReducedRagdolls);
 		m_jT.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Tangent, -contact->Surface.TargetVelocity.Dot(contact->Tangent), ReducedRagdolls);
 		m_jB.Setup(contact, bodyA, bodyB, phase + n + indexA, phase + n + indexB, m_contact->Binormal, -contact->Surface.TargetVelocity.Dot(contact->Binormal), ReducedRagdolls);
@@ -158,10 +163,14 @@ namespace Riemann
 	{
 		m_jN.Solve(0.0f, FLT_MAX);
 		if (UsePatchFriction)
-		    return;
+		{
+			return;
+		}
 
 		const float friction = m_contact->Surface.ResolveDynamicFriction(bodyA->GetFrictionDynamic() * bodyB->GetFrictionDynamic());
-		float maxFriction = m_contact->SolverSlop >= 0.0f && m_contact->PenetrationDepth < 0.0f ? 0.0f : friction * m_jN.m_totalLambda;
+		float maxFriction = (m_contact->SolverSlop >= 0.0f && m_contact->PenetrationDepth < 0.0f)
+			? 0.0f
+			: (friction * m_jN.m_totalLambda);
 		m_jT.Solve(-maxFriction, maxFriction);
 		m_jB.Solve(-maxFriction, maxFriction);
 	}

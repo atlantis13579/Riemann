@@ -40,23 +40,65 @@ namespace Riemann
 
 		void Prune(std::set<OverlapKey>* overlaps)
 		{
-			std::map<OverlapKey, int> overlaps_count;
-
-			int axis_filter = 0;
-			for (int k = 0; k < m_AxisList.size(); ++k)
+			if (overlaps == nullptr)
 			{
-				InitAxis(k, m_AxisList[k]);
-				std::sort(m_Axis[k].begin(), m_Axis[k].end(), Less);
-				PruneAxis(m_Axis[k], overlaps_count, 1 << m_AxisList[k]);
-				axis_filter |= (1 << m_AxisList[k]);
+				return;
+			}
+			overlaps->clear();
+			if (m_Proxy == nullptr || m_AxisList.empty())
+			{
+				return;
 			}
 
-			overlaps->clear();
-			for (std::pair<const OverlapKey, int> it : overlaps_count)
+			for (size_t k = 0; k < m_AxisList.size(); ++k)
 			{
-				if (it.second == axis_filter)
+				InitAxis((int)k, m_AxisList[k]);
+				std::sort(m_Axis[k].begin(), m_Axis[k].end(), Less);
+			}
+
+			std::vector<int> active;
+			const std::vector<SweepPoint>& primaryAxis = m_Axis[0];
+			for (size_t idx = 0; idx < primaryAxis.size(); ++idx)
+			{
+				const SweepPoint& curr = primaryAxis[idx];
+				const int curr_id = curr.id();
+				if (curr.left())
 				{
-					overlaps->insert(it.first);
+					for (size_t a = 0; a < active.size(); ++a)
+					{
+						const int active_id = active[a];
+						bool allOverlap = true;
+						for (size_t k = 1; k < m_AxisList.size(); ++k)
+						{
+							const int axis = m_AxisList[k];
+							const float minCurr = *m_Proxy->GetBoundingVolumeCoordinate(curr_id, true, axis);
+							const float maxCurr = *m_Proxy->GetBoundingVolumeCoordinate(curr_id, false, axis);
+							const float minAct = *m_Proxy->GetBoundingVolumeCoordinate(active_id, true, axis);
+							const float maxAct = *m_Proxy->GetBoundingVolumeCoordinate(active_id, false, axis);
+							if (maxCurr < minAct || maxAct < minCurr)
+							{
+								allOverlap = false;
+								break;
+							}
+						}
+						if (allOverlap)
+						{
+							overlaps->insert(PackOverlapKey(curr_id, active_id));
+						}
+					}
+					active.push_back(curr_id);
+				}
+				else
+				{
+					for (size_t a = 0; a < active.size(); ++a)
+					{
+						if (active[a] == curr_id)
+						{
+							active[a] = active.back();
+							active.pop_back();
+							break;
+						}
+					}
 				}
 			}
 		}
@@ -65,38 +107,42 @@ namespace Riemann
 		{
 			if (id1 > id2)
 			{
-				int t = id1;
+				const int t = id1;
 				id1 = id2;
 				id2 = t;
 			}
-			return ((OverlapKey)id1 << 32) | id2;
+			return ((OverlapKey)(uint32_t)id1 << 32) | (OverlapKey)(uint32_t)id2;
 		}
 
 		static void UnpackOverlapKey(OverlapKey key, int* id1, int* id2)
 		{
-			*id1 = key >> 32;
-			*id2 = key & 0xFFFFFFFF;
+			*id1 = (int)(key >> 32);
+			*id2 = (int)(key & 0xFFFFFFFFu);
 		}
 
 	protected:
 
 		struct SweepPoint
 		{
-			SweepPoint() {}
+			SweepPoint()
+				: data(0)
+				, pvalue(nullptr)
+			{
+			}
 			SweepPoint(int id, bool left, float* pval)
 			{
-				data = left ? ((1 << 31) | id) : id;
+				data = left ? ((1u << 31) | ((uint32_t)id & 0x7FFFFFFFu)) : ((uint32_t)id & 0x7FFFFFFFu);
 				pvalue = pval;
 			}
 
 			inline bool left() const
 			{
-				return data & (1 << 31);
+				return (data & (1u << 31)) != 0u;
 			}
 
 			inline int id() const
 			{
-				return data & 0x7FFFFFFF;
+				return (int)(data & 0x7FFFFFFFu);
 			}
 
 			inline float value() const

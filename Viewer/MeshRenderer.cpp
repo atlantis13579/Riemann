@@ -392,6 +392,122 @@ namespace Riemann
 		AppendAabbWireMesh(AxisAlignedBox3(aabb.Min, aabb.Max), Transform(), id, color, meshes);
 	}
 
+	namespace
+	{
+		void AppendSolidQuadCW(std::vector<Vertex1>* vertices, std::vector<uint32_t>* indices,
+			const Vector3& a, const Vector3& b, const Vector3& c, const Vector3& d, const Vector3& normal)
+		{
+			const uint32_t base = static_cast<uint32_t>(vertices->size());
+			vertices->push_back(Vertex1(a, normal));
+			vertices->push_back(Vertex1(b, normal));
+			vertices->push_back(Vertex1(c, normal));
+			vertices->push_back(Vertex1(d, normal));
+			indices->push_back(base + 0);
+			indices->push_back(base + 1);
+			indices->push_back(base + 2);
+			indices->push_back(base + 0);
+			indices->push_back(base + 2);
+			indices->push_back(base + 3);
+		}
+
+		void AppendSolidBoxCW(std::vector<Vertex1>* vertices, std::vector<uint32_t>* indices,
+			const Vector3& minP, const Vector3& maxP)
+		{
+			const Vector3 p000(minP.x, minP.y, minP.z);
+			const Vector3 p100(maxP.x, minP.y, minP.z);
+			const Vector3 p110(maxP.x, maxP.y, minP.z);
+			const Vector3 p010(minP.x, maxP.y, minP.z);
+			const Vector3 p001(minP.x, minP.y, maxP.z);
+			const Vector3 p101(maxP.x, minP.y, maxP.z);
+			const Vector3 p111(maxP.x, maxP.y, maxP.z);
+			const Vector3 p011(minP.x, maxP.y, maxP.z);
+
+			// Outward-facing CW winding for DX11 LH coordinate system
+			AppendSolidQuadCW(vertices, indices, p000, p010, p110, p100, Vector3(0.0f, 0.0f, -1.0f));
+			AppendSolidQuadCW(vertices, indices, p101, p111, p011, p001, Vector3(0.0f, 0.0f, 1.0f));
+			AppendSolidQuadCW(vertices, indices, p001, p011, p010, p000, Vector3(-1.0f, 0.0f, 0.0f));
+			AppendSolidQuadCW(vertices, indices, p100, p110, p111, p101, Vector3(1.0f, 0.0f, 0.0f));
+			AppendSolidQuadCW(vertices, indices, p010, p011, p111, p110, Vector3(0.0f, 1.0f, 0.0f));
+			AppendSolidQuadCW(vertices, indices, p001, p000, p100, p101, Vector3(0.0f, -1.0f, 0.0f));
+		}
+	}
+
+	void BuildFluidTankMeshes(const Box3& bounds, const std::string& idPrefix, std::vector<RenderMeshDesc>* meshes)
+	{
+		if (meshes == nullptr)
+		{
+			return;
+		}
+
+		const Vector3 minP = bounds.Min;
+		const Vector3 maxP = bounds.Max;
+
+		// 1. Sleek crystal-glass edge bevel strips along all 12 tank edges
+		{
+			RenderMeshDesc frame;
+			frame.Id = idPrefix + ".frame";
+			frame.WorldTransform = Transform::Identity();
+			frame.Color = Vector4(0.80f, 0.90f, 0.98f, 0.46f);
+			frame.Topology = RenderPrimitiveTopology::Triangles;
+			frame.FillMode = RenderFillMode::Solid;
+			frame.BlendMode = RenderBlendMode::Alpha;
+			frame.CastShadow = false;
+			frame.GlassMaterial = false;
+			const float t = 0.020f;
+			const float ox = 0.04f;
+			const float oy = 0.04f;
+			const float oz = 0.04f;
+			const Vector3 gMin(minP.x - ox, minP.y - oy, minP.z - oz);
+			const Vector3 gMax(maxP.x + ox, maxP.y + oy, maxP.z + oz);
+			// 4 vertical corner edges
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x - t, gMin.y, gMin.z - t), Vector3(gMin.x + t, gMax.y, gMin.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMax.x - t, gMin.y, gMin.z - t), Vector3(gMax.x + t, gMax.y, gMin.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x - t, gMin.y, gMax.z - t), Vector3(gMin.x + t, gMax.y, gMax.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMax.x - t, gMin.y, gMax.z - t), Vector3(gMax.x + t, gMax.y, gMax.z + t));
+			// 4 bottom horizontal edges
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x, gMin.y - t, gMin.z - t), Vector3(gMax.x, gMin.y + t, gMin.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x, gMin.y - t, gMax.z - t), Vector3(gMax.x, gMin.y + t, gMax.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x - t, gMin.y - t, gMin.z), Vector3(gMin.x + t, gMin.y + t, gMax.z));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMax.x - t, gMin.y - t, gMin.z), Vector3(gMax.x + t, gMin.y + t, gMax.z));
+			// 4 top horizontal edges
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x, gMax.y - t, gMin.z - t), Vector3(gMax.x, gMax.y + t, gMin.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x, gMax.y - t, gMax.z - t), Vector3(gMax.x, gMax.y + t, gMax.z + t));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMin.x - t, gMax.y - t, gMin.z), Vector3(gMin.x + t, gMax.y + t, gMax.z));
+			AppendSolidBoxCW(&frame.Vertices, &frame.Indices, Vector3(gMax.x - t, gMax.y - t, gMin.z), Vector3(gMax.x + t, gMax.y + t, gMax.z));
+			meshes->push_back(std::move(frame));
+		}
+
+		// 2. Full 6-sided crystal-clear optical glass enclosure (back panes drawn before water, front panes after)
+		{
+			RenderMeshDesc glass;
+			glass.Id = idPrefix + ".glass";
+			glass.WorldTransform = Transform::Identity();
+			glass.Color = Vector4(0.78f, 0.86f, 0.94f, 0.020f);
+			glass.Topology = RenderPrimitiveTopology::Triangles;
+			glass.FillMode = RenderFillMode::Solid;
+			glass.BlendMode = RenderBlendMode::Alpha;
+			glass.CastShadow = false;
+			glass.GlassMaterial = true;
+			const Vector3 gMin(minP.x - 0.04f, minP.y - 0.04f, minP.z - 0.04f);
+			const Vector3 gMax(maxP.x + 0.04f, maxP.y + 0.04f, maxP.z + 0.04f);
+			const Vector3 p000(gMin.x, gMin.y, gMin.z);
+			const Vector3 p100(gMax.x, gMin.y, gMin.z);
+			const Vector3 p110(gMax.x, gMax.y, gMin.z);
+			const Vector3 p010(gMin.x, gMax.y, gMin.z);
+			const Vector3 p001(gMin.x, gMin.y, gMax.z);
+			const Vector3 p101(gMax.x, gMin.y, gMax.z);
+			const Vector3 p111(gMax.x, gMax.y, gMax.z);
+			const Vector3 p011(gMin.x, gMax.y, gMax.z);
+			AppendSolidQuadCW(&glass.Vertices, &glass.Indices, p000, p010, p110, p100, Vector3(0.0f, 0.0f, -1.0f));
+			AppendSolidQuadCW(&glass.Vertices, &glass.Indices, p101, p111, p011, p001, Vector3(0.0f, 0.0f, 1.0f));
+			AppendSolidQuadCW(&glass.Vertices, &glass.Indices, p001, p011, p010, p000, Vector3(-1.0f, 0.0f, 0.0f));
+			AppendSolidQuadCW(&glass.Vertices, &glass.Indices, p100, p110, p111, p101, Vector3(1.0f, 0.0f, 0.0f));
+			AppendSolidQuadCW(&glass.Vertices, &glass.Indices, p010, p011, p111, p110, Vector3(0.0f, 1.0f, 0.0f));
+			AppendSolidQuadCW(&glass.Vertices, &glass.Indices, p001, p000, p100, p101, Vector3(0.0f, -1.0f, 0.0f));
+			meshes->push_back(std::move(glass));
+		}
+	}
+
 	bool BuildWaterSurfaceMesh(const FluidSimulation& simulation, const std::string& id,
 		RenderMeshDesc* mesh, float isoDensityRatio, const Vector4& color)
 	{

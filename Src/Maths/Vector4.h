@@ -5,7 +5,8 @@
 #undef max
 #undef min 
 
-#include <math.h>
+#include <cmath>
+#include <limits>
 #include <algorithm>
 
 #include "Vector3.h"
@@ -62,6 +63,16 @@ namespace Maths
 			return TVector4<T>(x / m, y / m, z / m, w / m);
 		}
 
+		TVector4<T> SafeUnit() const
+		{
+			T m = Length();
+			if (m <= std::numeric_limits<T>::epsilon())
+			{
+				return TVector4<T>::Zero();
+			}
+			return TVector4<T>(x / m, y / m, z / m, w / m);
+		}
+
 		void Normalize()
 		{
 			T m = Length();
@@ -73,7 +84,7 @@ namespace Maths
 
 		inline T Length() const
 		{
-			return sqrtf(x * x + y * y + z * z + w * w);
+			return static_cast<T>(std::sqrt(x * x + y * y + z * z + w * w));
 		}
 
 		inline T SquareLength() const
@@ -263,7 +274,7 @@ namespace Maths
 			return TVector4<T>(std::max(v.x, x), std::max(v.y, y), std::max(v.z, z), std::max(v.w, w));
 		}
 
-		static TVector4<T> Lerp(TVector4<T>& start, TVector4<T>& end, float t)
+		static TVector4<T> Lerp(const TVector4<T>& start, const TVector4<T>& end, float t)
 		{
 			return TVector4<T>(
 				start.x * (1.0f - t) + end.x * t,
@@ -272,18 +283,28 @@ namespace Maths
 				start.w * (1.0f - t) + end.w * t);
 		}
 
-		static TVector4<T> NLerp(TVector4<T>& start, TVector4<T>& end, float t)
+		static TVector4<T> NLerp(const TVector4<T>& start, const TVector4<T>& end, float t)
 		{
-			return Lerp(start, end, t).Unit();
+			return Lerp(start, end, t).SafeUnit();
 		}
 
-		static TVector4<T> Slerp(TVector4<T>& start, TVector4<T>& end, float t)
+		static TVector4<T> Slerp(const TVector4<T>& start, const TVector4<T>& end, float t)
 		{
-			float innerp = start.Dot(end);
+			float innerp = static_cast<float>(start.Dot(end));
 			innerp = std::min(std::max(-1.0f, innerp), 1.0f);
+			if (innerp >= 1.0f - 1e-5f)
+			{
+				return Lerp(start, end, t).SafeUnit();
+			}
+			if (innerp <= -1.0f + 1e-5f)
+			{
+				TVector4<T> ortho = TVector4<T>(-start.y, start.x, -start.w, start.z).SafeUnit();
+				float angle = 3.1415926536f * t;
+				return start * static_cast<T>(cosf(angle)) + ortho * static_cast<T>(sinf(angle));
+			}
 			float angle = acosf(innerp) * t;
-			TVector4<T> base = (end - start * innerp).Unit();
-			return start * cosf(angle) + base * sinf(angle);
+			TVector4<T> base = (end - start * static_cast<T>(innerp)).SafeUnit();
+			return start * static_cast<T>(cosf(angle)) + base * static_cast<T>(sinf(angle));
 		}
 
 		static const TVector4<T>& Zero()

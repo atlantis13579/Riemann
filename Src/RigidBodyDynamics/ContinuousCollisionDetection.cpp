@@ -398,6 +398,10 @@ namespace Riemann
 				const GJK_status status = gjk.Solve(&difference);
 				if (status == GJK_status::Intersect || (status == GJK_status::NotIntersect && gjk.distance <= 5e-4f))
 				{
+					if (iteration == 0)
+					{
+						return false;
+					}
 					hit->Fraction = fraction;
 					hit->Normal = normal;
 					hit->Position = body->GetGeometryTransform(shape).pos + relativeDisplacement * fraction;
@@ -502,6 +506,12 @@ namespace Riemann
 			{
 				continue;
 			}
+			const bool hasFiniteShapeBounds = shape->GetShapeType() != PrimitiveType::PLANE;
+			Box3 sweptShapeBounds = hasFiniteShapeBounds ? FieldMotionBounds(body, shape, dt) : Box3::Empty();
+			if (hasFiniteShapeBounds)
+			{
+				sweptShapeBounds.Thicken(1.0e-3f);
+			}
 
 			for (RigidBody* otherBody : bodies)
 			{
@@ -518,6 +528,13 @@ namespace Riemann
 						|| !CollisionFilter::Allows(Filter, shape->GetFilterData(), otherShape->GetFilterData()))
 					{
 						continue;
+					}
+					if (hasFiniteShapeBounds && otherShape->GetShapeType() != PrimitiveType::PLANE)
+					{
+						if (!sweptShapeBounds.Intersect(FieldMotionBounds(otherBody, otherShape, dt)))
+						{
+							continue;
+						}
 					}
 
 					ContinuousCollisionHit candidate;
@@ -581,17 +598,48 @@ namespace Riemann
 			return;
 		}
 		hits->clear();
-		for (size_t bodyIndexA = 0; bodyIndexA < bodies.size(); ++bodyIndexA)
+
+		std::vector<size_t> triggerBodyIndices;
+		std::vector<uint8_t> isTriggerBody(bodies.size(), 0u);
+		for (size_t bodyIndex = 0; bodyIndex < bodies.size(); ++bodyIndex)
 		{
-			RigidBody* bodyA = bodies[bodyIndexA];
-			if (bodyA == nullptr)
+			RigidBody* candidateBody = bodies[bodyIndex];
+			if (candidateBody == nullptr)
 			{
 				continue;
 			}
-			for (size_t bodyIndexB = bodyIndexA + 1; bodyIndexB < bodies.size(); ++bodyIndexB)
+			for (Geometry* candidateShape : candidateBody->Geometries())
 			{
+				if (candidateShape != nullptr && candidateShape->IsTriggerEnabled() && candidateShape->IsTriggerCCDEnabled())
+				{
+					triggerBodyIndices.push_back(bodyIndex);
+					isTriggerBody[bodyIndex] = 1u;
+					break;
+				}
+			}
+		}
+		if (triggerBodyIndices.empty())
+		{
+			return;
+		}
+
+		for (size_t triggerIndex : triggerBodyIndices)
+		{
+			for (size_t otherIndex = 0; otherIndex < bodies.size(); ++otherIndex)
+			{
+				if (otherIndex == triggerIndex)
+				{
+					continue;
+				}
+				if (isTriggerBody[otherIndex] != 0u && otherIndex < triggerIndex)
+				{
+					continue;
+				}
+				const size_t bodyIndexA = std::min(triggerIndex, otherIndex);
+				const size_t bodyIndexB = std::max(triggerIndex, otherIndex);
+				RigidBody* bodyA = bodies[bodyIndexA];
 				RigidBody* bodyB = bodies[bodyIndexB];
-				if (bodyB == nullptr || !bodyA->CanCollideWith(bodyB))
+				if (bodyA == nullptr || bodyB == nullptr || !bodyA->CanCollideWith(bodyB))
 				{
 					continue;
 				}
@@ -607,6 +655,12 @@ namespace Riemann
 					{
 						continue;
 					}
+					const bool finiteA = shapeA->GetShapeType() != PrimitiveType::PLANE;
+					Box3 sweptBoundsA = finiteA ? FieldMotionBounds(bodyA, shapeA, dt) : Box3::Empty();
+					if (finiteA)
+					{
+						sweptBoundsA.Thicken(1.0e-3f);
+					}
 					for (Geometry* shapeB : bodyB->Geometries())
 					{
 						if (shapeB == nullptr || (!shapeB->IsSimulationEnabled() && !shapeB->IsTriggerEnabled()))
@@ -614,13 +668,22 @@ namespace Riemann
 							continue;
 						}
 						if (!CollisionFilter::Allows(Filter, shapeA->GetFilterData(), shapeB->GetFilterData()))
-						    continue;
+						{
+							continue;
+						}
 						const bool triggerPair = shapeA->IsTriggerEnabled() || shapeB->IsTriggerEnabled();
 						const bool ccdEnabled = (shapeA->IsTriggerEnabled() && shapeA->IsTriggerCCDEnabled())
 							|| (shapeB->IsTriggerEnabled() && shapeB->IsTriggerCCDEnabled());
 						if (!triggerPair || !ccdEnabled)
 						{
 							continue;
+						}
+						if (finiteA && shapeB->GetShapeType() != PrimitiveType::PLANE)
+						{
+							if (!sweptBoundsA.Intersect(FieldMotionBounds(bodyB, shapeB, dt)))
+							{
+								continue;
+							}
 						}
 
 						ContinuousCollisionHit candidate;
@@ -690,53 +753,139 @@ namespace Riemann
 			body->CCDPreSolveAngularVelocity = body->W;
 		}
 
-		int hitCount = 0;
+		// Sweep all continuous bodies against pre-solve trajectories first so an early
+		// body's post-bounce velocity never fabricates or misses another body's TOI.
+		std::vector<ContinuousCollisionHit> hits;
+		hits.reserve(dynamicBodies.size());
 		for (RigidBodyDynamic* body : dynamicBodies)
 		{
 			ContinuousCollisionHit hit;
-			if (!FindEarliestHit(body, bodies, dt, &hit, Filter, Callbacks))
+			if (FindEarliestHit(body, bodies, dt, &hit, Filter, Callbacks))
+			{
+				hits.push_back(hit);
+			}
+		}
+		std::stable_sort(hits.begin(), hits.end(), [](const ContinuousCollisionHit& left, const ContinuousCollisionHit& right)
+		{
+			return left.Fraction < right.Fraction;
+		});
+
+		int hitCount = 0;
+		for (const ContinuousCollisionHit& hit : hits)
+		{
+			RigidBodyDynamic* body = hit.Body ? hit.Body->CastDynamic() : nullptr;
+			if (body == nullptr || hit.OtherBody == nullptr)
 			{
 				continue;
 			}
 
 			RigidBodyDynamic* otherDynamic = hit.OtherBody->CastDynamic();
+			const float impactTime = dt * hit.Fraction;
+			const Vector3 preVelLinearA = body->CCDPreSolveVelocity;
+			const Vector3 preVelAngularA = body->CCDPreSolveAngularVelocity;
+			const Vector3 preVelLinearB = otherDynamic ? otherDynamic->CCDPreSolveVelocity : hit.OtherBody->V;
+			const Vector3 preVelAngularB = otherDynamic ? otherDynamic->CCDPreSolveAngularVelocity : hit.OtherBody->W;
+			const Vector3 centerA = body->X + preVelLinearA * impactTime;
+			const Vector3 centerB = hit.OtherBody->mRigidType == RigidType::Dynamic
+				? (hit.OtherBody->X + preVelLinearB * impactTime)
+				: hit.OtherBody->X;
+
+			Vector3 normal = hit.Normal.SafeUnit();
+			if (normal.IsZero())
+			{
+				normal = -(preVelLinearA - preVelLinearB).SafeUnit();
+			}
+			const bool FieldContact = DistanceFieldCollision::HasField(hit.Shape, hit.OtherShape);
+			Quaternion preRotA = body->Q;
+			const float preAngSpeedA = preVelAngularA.Length();
+			if (preAngSpeedA > 1.0e-8f && impactTime > 0.0f)
+			{
+				Quaternion deltaRot;
+				deltaRot.FromRotationAxis(preVelAngularA / preAngSpeedA, preAngSpeedA * impactTime);
+				preRotA = (deltaRot * body->Q).Unit();
+			}
+			const Transform preBodyPoseA(centerA - preRotA * body->CM, preRotA);
+			struct SupportAtPrePose
+			{
+				static Vector3 Evaluate(const Geometry* shape, const Transform& bodyTransform, const Vector3& worldDirection)
+				{
+					SupportFace supportFace;
+					const Vector3 localDir = bodyTransform.WorldToLocalDirection(worldDirection);
+					shape->GetSupportFace(localDir, supportFace);
+					if (supportFace.size() <= 0)
+					{
+						return bodyTransform.LocalToWorld(shape->GetSupport(localDir));
+					}
+					Vector3 supportCenter = Vector3::Zero();
+					for (int index = 0; index < supportFace.size(); ++index)
+					{
+						supportCenter += supportFace[index];
+					}
+					return bodyTransform.LocalToWorld(supportCenter / (float)supportFace.size());
+				}
+			};
+			Vector3 contactPosition = FieldContact ? hit.Position : SupportAtPrePose::Evaluate(hit.Shape, preBodyPoseA, -normal);
+			Vector3 preRelativeVelocity = (preVelLinearA + preVelAngularA.Cross(contactPosition - centerA))
+				- (preVelLinearB + preVelAngularB.Cross(contactPosition - centerB));
+			if (preRelativeVelocity.Dot(normal) > 0.0f)
+			{
+				normal = -normal;
+				if (!FieldContact)
+				{
+					contactPosition = SupportAtPrePose::Evaluate(hit.Shape, preBodyPoseA, -normal);
+				}
+				preRelativeVelocity = (preVelLinearA + preVelAngularA.Cross(contactPosition - centerA))
+					- (preVelLinearB + preVelAngularB.Cross(contactPosition - centerB));
+			}
+
+			const Vector3 relativePositionA = contactPosition - centerA;
+			const Vector3 relativePositionB = contactPosition - centerB;
+			const Vector3 currentRelativeVelocity = (body->V + body->W.Cross(relativePositionA))
+				- (hit.OtherBody->V + hit.OtherBody->W.Cross(relativePositionB));
+			const float normalSpeed = currentRelativeVelocity.Dot(normal);
+			if (normalSpeed >= 0.0f && (body->HadCCDContact || (otherDynamic && otherDynamic->HadCCDContact)))
+			{
+				continue;
+			}
+
 			if (Callbacks && Callbacks->Impact)
 			{
 				Callbacks->Impact(hit);
 			}
-			const float impactTime = dt * hit.Fraction;
-			Vector3 normal = hit.Normal.SafeUnit();
-			if (normal.IsZero())
-			{
-				normal = -(body->V - (otherDynamic ? otherDynamic->V : Vector3::Zero())).SafeUnit();
-			}
-			const bool FieldContact = DistanceFieldCollision::HasField(hit.Shape, hit.OtherShape);
-			Vector3 contactPosition = FieldContact ? hit.Position : GetSupportPoint(hit.Shape, body, impactTime, -normal);
-			Vector3 relativePointVelocity = GetPointVelocity(body, contactPosition, impactTime)
-				- GetPointVelocity(hit.OtherBody, contactPosition, impactTime);
-			if (relativePointVelocity.Dot(normal) > 0.0f)
-			{
-				normal = -normal;
-				if (!FieldContact)
-				    contactPosition = GetSupportPoint(hit.Shape, body, impactTime, -normal);
-				relativePointVelocity = GetPointVelocity(body, contactPosition, impactTime)
-					- GetPointVelocity(hit.OtherBody, contactPosition, impactTime);
-			}
-			const float contactPathLength = relativePointVelocity.Length() * dt;
+
+			const float contactPathLength = preRelativeVelocity.Length() * dt;
 			const float backoff = contactPathLength > 1e-5f
 				? std::min(0.01f, 0.001f / contactPathLength) : 0.0f;
-			body->CCDMotionFraction = std::max(0.0f, hit.Fraction - backoff);
+			const float clampedFraction = std::max(0.0f, hit.Fraction - backoff);
+			body->CCDMotionFraction = std::min(body->CCDMotionFraction, clampedFraction);
 			body->HadCCDContact = true;
 
-			const float normalSpeed = relativePointVelocity.Dot(normal);
 			if (normalSpeed < 0.0f)
 			{
-				const Vector3 centerA = body->X + body->V * impactTime;
-				const Vector3 centerB = hit.OtherBody->X + hit.OtherBody->V * impactTime;
-				const Vector3 relativePositionA = contactPosition - centerA;
-				const Vector3 relativePositionB = contactPosition - centerB;
-				const Matrix3 inverseInertiaA = GetInverseInertiaAtTime(body, impactTime);
-				const Matrix3 inverseInertiaB = GetInverseInertiaAtTime(otherDynamic, impactTime);
+				const Matrix3 rotMatA = preRotA.ToRotationMatrix3();
+				const Matrix3 inverseInertiaA = body->Freezing ? Matrix3::Zero() : (rotMatA * body->InvInertia * rotMatA.Transpose());
+				Matrix3 inverseInertiaB = Matrix3::Zero();
+				if (otherDynamic && !otherDynamic->Freezing)
+				{
+					Quaternion preRotB = otherDynamic->Q;
+					const float preAngSpeedB = preVelAngularB.Length();
+					if (preAngSpeedB > 1.0e-8f && impactTime > 0.0f)
+					{
+						if (otherDynamic->mMotionType == MorionType::Continuous)
+						{
+							Quaternion deltaRotB;
+							deltaRotB.FromRotationAxis(preVelAngularB / preAngSpeedB, preAngSpeedB * impactTime);
+							preRotB = (deltaRotB * otherDynamic->Q).Unit();
+						}
+						else
+						{
+							const Quaternion derivB = 0.5f * Quaternion(0.0f, preVelAngularB) * otherDynamic->Q;
+							preRotB = (otherDynamic->Q + derivB * impactTime).Unit();
+						}
+					}
+					const Matrix3 rotMatB = preRotB.ToRotationMatrix3();
+					inverseInertiaB = rotMatB * otherDynamic->InvInertia * rotMatB.Transpose();
+				}
 				const float inverseMassA = body->Freezing ? 0.0f : body->InvMass;
 				const float inverseMassB = otherDynamic && !otherDynamic->Freezing ? otherDynamic->InvMass : 0.0f;
 				const float angularWeightA = std::max(0.0f, normal.Dot(
@@ -746,14 +895,19 @@ namespace Riemann
 				const float effectiveInverseMass = inverseMassA + inverseMassB + angularWeightA + angularWeightB;
 				if (effectiveInverseMass > kMinimumInvMass)
 				{
-					const Vector3 impulse = normal * (-(1.0f + std::max(0.0f, hit.Restitution)) * normalSpeed / effectiveInverseMass);
+					const float materialRestitution = std::max(body->GetRestitution(), hit.OtherBody->GetRestitution());
+					const float defaultRestitution = (-normalSpeed > 1.0f) ? std::max(0.0f, materialRestitution) : 0.0f;
+					const float restitution = hit.Restitution >= 0.0f
+						? std::max(0.0f, hit.Restitution)
+						: defaultRestitution;
+					const Vector3 impulse = normal * (-(1.0f + restitution) * normalSpeed / effectiveInverseMass);
 					ApplyContactImpulse(body, impulse, relativePositionA, inverseInertiaA);
 					ApplyContactImpulse(otherDynamic, -impulse, relativePositionB, inverseInertiaB);
 				}
 			}
 			if (otherDynamic && otherDynamic->mMotionType == MorionType::Continuous)
 			{
-				otherDynamic->CCDMotionFraction = std::min(otherDynamic->CCDMotionFraction, body->CCDMotionFraction);
+				otherDynamic->CCDMotionFraction = std::min(otherDynamic->CCDMotionFraction, clampedFraction);
 				otherDynamic->HadCCDContact = true;
 			}
 			++hitCount;

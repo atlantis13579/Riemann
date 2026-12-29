@@ -158,6 +158,8 @@ namespace Riemann
 		static DestructionBondType FromLegacyType(Bond::BondType Type);
 
 	private:
+		bool AddDirectedBondInternal(int FromNode, int ToNode, DestructionBondType Type, float Strength, int BondIndex);
+		bool BreakBondInternal(int NodeA, int NodeB) noexcept;
 		void RebuildLegacyBonds();
 		void RemoveDirectedBond(int FromNode, int ToNode) noexcept;
 		void RecordBrokenBond(int NodeA, int NodeB);

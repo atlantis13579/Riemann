@@ -4,7 +4,9 @@
 
 // https://en.wikipedia.org/wiki/QR_decomposition
 
+#include <cmath>
 #include <string.h>
+#include <vector>
 #include "gemm.inl"
 
 namespace Maths
@@ -18,8 +20,10 @@ class QRDecomposition
 public:
 	bool operator()(const T* A, int nRows, int nCols, T* Q, T* R) const
 	{
-		if (nCols < nRows)
+		if (nRows <= 0 || nCols <= 0 || A == nullptr || Q == nullptr || R == nullptr)
+		{
 			return false;
+		}
 
 		qr_householder_reflections(A, Q, R, nRows, nCols);
 		return true;
@@ -27,81 +31,106 @@ public:
 
 private:
 	// https://en.wikipedia.org/wiki/Householder_transformation
-	static void qr_householder_reflections(const T* a, T* q, T *r, int m, int n)
+	static void qr_householder_reflections(const T* a, T* q, T* r, int m, int n)
 	{
-		int max_dim = m > n ? m : n;
+		std::vector<T> work((size_t)m + (size_t)n);
+		T* v = work.data();
+		T* tau = v + m;
 
-		T* buf = new T[m * m + m + max_dim * max_dim];
-
-		T* h = buf;
-		T* v = h + m * m;
-		T* buffer = h + m * m + m;
-
-		memset(q, 0, sizeof(T) * m * m);
+		memset(q, 0, sizeof(T) * (size_t)m * (size_t)m);
 		for (int i = 0; i < m; ++i)
 		{
-			q[i * m + i] = (T)1;
+			q[(size_t)i * (size_t)m + (size_t)i] = (T)1;
 		}
 
-		memcpy(r, a, sizeof(T) * m * n);
+		if (r != a)
+		{
+			memcpy(r, a, sizeof(T) * (size_t)m * (size_t)n);
+		}
 
 		const int k_max = m < n ? m : n;
 		for (int i = 0; i < k_max; ++i)
 		{
-			for (int j = 0; j < m - i; ++j)
+			const int len = m - i;
+			for (int j = 0; j < len; ++j)
 			{
-				v[j] = r[(j + i) * n + i];
+				v[j] = r[(size_t)(j + i) * (size_t)n + (size_t)i];
 			}
-			T norm = compute_norm(v, m - i);
-
-			v[0] += v[0] > 0 ? norm : -norm;
-			norm = compute_norm(v, m - i);
-			if (norm <= (T)1e-12)
+			T norm = compute_norm(v, len);
+			if (norm <= (T)1e-30)
 			{
 				continue;
 			}
 
-			for (int j = 0; j < m - i; ++j)
+			v[0] += (v[0] >= (T)0) ? norm : -norm;
+			norm = compute_norm(v, len);
+			if (norm <= (T)1e-30)
+			{
+				continue;
+			}
+
+			for (int j = 0; j < len; ++j)
 			{
 				v[j] /= norm;
 			}
 
-			memset(h, 0, sizeof(T) * m * m);
-			for (int j = i; j < m; ++j)
-			for (int k = i; k < m; ++k)
+			// Apply Householder reflection to R: R[i:m, i:n] -= 2 * v * (v^T * R[i:m, i:n])
+			for (int col = i; col < n; ++col)
 			{
-				h[j*m+k] = - 2 * v[j - i] * v[k - i];
+				tau[col] = (T)0;
+			}
+			for (int j = 0; j < len; ++j)
+			{
+				const T vj = v[j];
+				const T* r_row = r + (size_t)(i + j) * (size_t)n;
+				for (int col = i; col < n; ++col)
+				{
+					tau[col] += vj * r_row[col];
+				}
+			}
+			for (int j = 0; j < len; ++j)
+			{
+				const T scale = (T)2 * v[j];
+				T* r_row = r + (size_t)(i + j) * (size_t)n;
+				for (int col = i; col < n; ++col)
+				{
+					r_row[col] -= scale * tau[col];
+				}
 			}
 
-			// R += H * R;
-			gemm_block(h, r, m, m, n, i, m - 1, 0, m - 1, 0, n - 1, buffer);
-			gema_block(r, buffer, m, n, i, m - 1, 0, n - 1, r);
-
-			// Q += Q * H;
-			gemm_block(q, h, m, m, m, 0, m - 1, i, m - 1, i, m - 1, buffer);
-			gema_block(q, buffer, m, m, 0, m - 1, i, m - 1, q);
+			// Apply Householder reflection to Q: Q[0:m, i:m] -= 2 * (Q[0:m, i:m] * v) * v^T
+			for (int row = 0; row < m; ++row)
+			{
+				T* q_row = q + (size_t)row * (size_t)m;
+				T dot = (T)0;
+				for (int j = 0; j < len; ++j)
+				{
+					dot += q_row[i + j] * v[j];
+				}
+				const T scale = (T)2 * dot;
+				for (int j = 0; j < len; ++j)
+				{
+					q_row[i + j] -= scale * v[j];
+				}
+			}
 		}
 
 		for (int i = 0; i < k_max; ++i)
 		{
-			if (r[i*n+i] >= 0)
+			if (r[(size_t)i * (size_t)n + (size_t)i] >= (T)0)
 			{
 				continue;
 			}
 
 			for (int j = 0; j < n; ++j)
 			{
-				r[i*n+j] = -r[i*n+j];
+				r[(size_t)i * (size_t)n + (size_t)j] = -r[(size_t)i * (size_t)n + (size_t)j];
 			}
 			for (int j = 0; j < m; ++j)
 			{
-				q[j*m+i] = -q[j*m+i];
+				q[(size_t)j * (size_t)m + (size_t)i] = -q[(size_t)j * (size_t)m + (size_t)i];
 			}
 		}
-
-		delete []buf;
-
-		return;
 	}
 
 	static void qr_gram_schmidt(const T* a, T* q, T* r, int m, int n)

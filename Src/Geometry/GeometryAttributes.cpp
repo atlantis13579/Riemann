@@ -1089,6 +1089,65 @@ namespace Riemann
 		GenericAttributes.clear();
 	}
 
+	void DynamicMeshAttributeSet::Copy(const DynamicMeshAttributeSet& Other)
+	{
+		if (this == &Other)
+		{
+			return;
+		}
+
+		DisableMaterialID();
+		DisablePrimaryColors();
+		for (std::pair<const std::string, Riemann::TDynamicAttributeBase*>& Pair : GenericAttributes)
+		{
+			delete Pair.second;
+		}
+		GenericAttributes.clear();
+
+		UVLayers = Other.UVLayers;
+		for (size_t i = 0; i < UVLayers.size(); ++i)
+		{
+			UVLayers[i].Reparent(ParentMesh);
+		}
+
+		NormalLayers = Other.NormalLayers;
+		for (size_t i = 0; i < NormalLayers.size(); ++i)
+		{
+			NormalLayers[i].Reparent(ParentMesh);
+		}
+
+		if (Other.MaterialIDAttrib != nullptr)
+		{
+			MaterialIDAttrib = new DynamicMeshMaterialAttribute(*Other.MaterialIDAttrib);
+			MaterialIDAttrib->Reparent(ParentMesh);
+		}
+
+		if (Other.ColorLayer != nullptr)
+		{
+			ColorLayer = new DynamicMeshColorOverlay(*Other.ColorLayer);
+			ColorLayer->Reparent(ParentMesh);
+		}
+
+		WeightLayers = Other.WeightLayers;
+		for (size_t i = 0; i < WeightLayers.size(); ++i)
+		{
+			WeightLayers[i].Reparent(ParentMesh);
+		}
+
+		for (std::map<std::string, DynamicMeshAttributeBase*>::const_iterator it = Other.GenericAttributes.begin();
+			it != Other.GenericAttributes.end(); ++it)
+		{
+			if (it->second != nullptr)
+			{
+				DynamicMeshAttributeBase* Cloned = it->second->Clone(ParentMesh);
+				if (Cloned != nullptr)
+				{
+					GenericAttributes.emplace(it->first, Cloned);
+				}
+			}
+		}
+	}
+
 	bool DynamicMeshAttributeSet::IsSeamEdge(int eid) const
 	{
 		for (const DynamicMeshUVOverlay& UVLayer : UVLayers)
@@ -1309,10 +1368,13 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnRemoveVertex(int VertexID)
 	{
-		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
+		for (const std::pair<const std::string, Riemann::TDynamicAttributeBase *>& pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
-			attrib->OnRemoveVertex(VertexID);
+			if (attrib != nullptr)
+			{
+				attrib->OnRemoveVertex(VertexID);
+			}
 		}
 
 		for (DynamicMeshWeightAttribute& WeightLayer : WeightLayers)
@@ -1335,10 +1397,13 @@ namespace Riemann
 
 	void DynamicMeshAttributeSet::OnNewTriangle(int TriangleID, bool bInserted)
 	{
-		for (std::pair<const std::string, Riemann::TDynamicAttributeBase *> pair : GenericAttributes)
+		for (const std::pair<const std::string, Riemann::TDynamicAttributeBase *>& pair : GenericAttributes)
 		{
 			DynamicMeshAttributeBase* attrib = pair.second;
-			attrib->OnNewTriangle(TriangleID, bInserted);
+			if (attrib != nullptr)
+			{
+				attrib->OnNewTriangle(TriangleID, bInserted);
+			}
 		}
 
 		for (DynamicMeshUVOverlay& UVLayer : UVLayers)

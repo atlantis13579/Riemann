@@ -119,13 +119,17 @@ namespace Maths
 			return hash;
 		}
 
-		uint64 HashStr(const char* str)
+		static inline uint64 HashStr(const char* str)
 		{
-			uint64 hash = 14695981039346656037UL;
+			uint64 hash = 14695981039346656037ULL;
+			if (str == nullptr)
+			{
+				return hash;
+			}
 			for (const char* c = str; *c != 0; ++c)
 			{
-				hash ^= *c;
-				hash = hash * 1099511628211UL;
+				hash ^= static_cast<uint64>(static_cast<unsigned char>(*c));
+				hash = hash * 1099511628211ULL;
 			}
 			return hash;
 		}
@@ -222,13 +226,23 @@ namespace Maths
 	{
 		angle = fmodf(angle, PI_2);
 		if (angle < 0.0f)
+		{
 			angle += PI_2;
+		}
 		return angle;
 	}
 
 	inline float AngleDiff(float angle1, float angle2)
 	{
-		float diff = fmodf(angle1 - angle2, PI_2);
+		float diff = std::fmod(angle1 - angle2, PI_2);
+		if (diff > PI)
+		{
+			diff -= PI_2;
+		}
+		else if (diff < -PI)
+		{
+			diff += PI_2;
+		}
 		return diff;
 	}
 
@@ -294,11 +308,18 @@ namespace Maths
 	}
 
 	// http://www.matrix67.com/data/InvSqrt.pdf
-	inline float InvSqrt(float x) {
+	inline float InvSqrt(float x)
+	{
+		if (x <= 0.0f)
+		{
+			return 0.0f;
+		}
 		float xhalf = 0.5f * x;
-		int i = *(int*)&x;
-		i = 0x5f3759df - (i >> 1);
-		x = *(float*)&i;
+		uint32_t i = 0;
+		std::memcpy(&i, &x, sizeof(i));
+		i = 0x5f3759dfu - (i >> 1);
+		std::memcpy(&x, &i, sizeof(x));
+		x = x * (1.5f - xhalf * x * x);
 		x = x * (1.5f - xhalf * x * x);
 		return x;
 	}
@@ -355,29 +376,42 @@ namespace Maths
 		const T eps = (T)1e-6;
 		const T discriminant = a * a - 3 * b;
 		if (discriminant <= eps)
-			return -a / 3;
+		{
+			return -a / (T)3;
+		}
 
 		T x = (T)1;
 		T val = c + x * (b + x * (a + x));
-		if (val < 0)
+		if (val < (T)0)
 		{
 			x = std::abs(c);
-			float t = (T)1 + std::abs(b);
+			T t = (T)1 + std::abs(b);
 			if (t > x)
+			{
 				x = t;
+			}
 			t = (T)1 + std::abs(a);
 			if (t > x)
+			{
 				x = t;
+			}
 		}
 
 		// Newton's method to find root
-		for (int i = 0; i < 16; ++i)
+		for (int i = 0; i < 32; ++i)
 		{
 			val = c + x * (b + x * (a + x));
 			if (std::abs(val) <= eps)
+			{
 				return x;
+			}
 
-			float dev = b + 2 * x * a + 3 * x * x;
+			T dev = b + (T)2 * x * a + (T)3 * x * x;
+			if (std::abs(dev) <= eps)
+			{
+				x = (x >= (T)0) ? (x + (T)0.5) : (x - (T)0.5);
+				continue;
+			}
 			x -= val / dev;
 		}
 
@@ -389,7 +423,9 @@ namespace Maths
 	{
 		const T eps = (T)1e-6;
 		if (std::abs(a) < eps)
+		{
 			return SolveQuadratic(b, c, d);
+		}
 		return SolveCubic(b / a, c / a, d / a);
 	}
 
@@ -403,7 +439,7 @@ namespace Maths
 
 	inline bool IsPowerOfTwo(int x)
 	{
-		return x != 0 && (x & (x - 1)) == 0;
+		return x > 0 && (x & (x - 1)) == 0;
 	}
 
 	template <typename T>
@@ -484,6 +520,12 @@ namespace Maths
 		return fabs(v1 - v2) < 1e-8;
 	}
 
+
+	template<typename T>
+	inline bool FuzzyEqual(T v1, T v2, T eplison)
+	{
+		return std::abs(v1 - v2) < eplison;
+	}
 
 	inline bool FuzzyEqual(float v1, float v2, float eplison)
 	{

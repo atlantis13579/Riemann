@@ -7,6 +7,7 @@
 // A = L * L^T where L is a lower triangular matrix
 
 #include <math.h>
+#include <string.h>
 
 namespace Maths
 {
@@ -19,33 +20,41 @@ class CholeskyDecomposition
 public:
 	bool operator()(const T* A, int n, T* L) const
 	{
-		for (int i = 0; i < n; ++i)
-		for (int j = 0; j <= i; ++j)
+		if (n <= 0 || A == nullptr || L == nullptr)
 		{
-			if (j == i)
+			return false;
+		}
+		memset(L, 0, sizeof(T) * (size_t)n * (size_t)n);
+
+		for (int i = 0; i < n; ++i)
+		{
+			for (int j = 0; j <= i; ++j)
 			{
-				T sum = (T)0;
-				for (int k = 0; k < j; ++k)
+				if (j == i)
 				{
-					sum += L[j*n+k] * L[j*n+k];
+					T sum = (T)0;
+					for (int k = 0; k < j; ++k)
+					{
+						sum += L[j * n + k] * L[j * n + k];
+					}
+					L[j * n + j] = A[j * n + j] - sum;
+
+					if (L[j * n + j] < (T)1e-9)
+					{
+						return false;
+					}
+
+					L[j * n + j] = sqrt(L[j * n + j]);
 				}
-				L[j*n+j] = A[j*n+j] - sum;
-				
-				if (L[j*n+j] < (T)1e-9)
+				else
 				{
-					return false;
+					T sum = (T)0;
+					for (int k = 0; k < j; ++k)
+					{
+						sum += L[i * n + k] * L[j * n + k];
+					}
+					L[i * n + j] = (A[i * n + j] - sum) / L[j * n + j];
 				}
-				
-				L[j*n+j] = sqrt(L[j*n+j]);
-			}
-			else
-			{
-				T sum = (T)0;
-				for (int k = 0; k < j; ++k)
-				{
-					sum += L[i*n+k] * L[j*n+k];
-				}
-				L[i*n+j] = (A[i*n+j] - sum) / L[j*n+j];
 			}
 		}
 		return true;

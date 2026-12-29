@@ -174,7 +174,7 @@ void TestTransformDecompose()
 	norm_test.LoadZero();
 	norm_test[3][3] = 2.0f;
 	EXPECT_NEAR(norm_test.L1Norm(), 2.0f, 1e-6f);
-	EXPECT_NEAR(norm_test.L2Norm(), 4.0f, 1e-6f);
+	EXPECT_NEAR(norm_test.L2Norm(), 2.0f, 1e-6f);
 
 	Quaternion inv_rotation;
 	inv_rotation.FromRotateZ(PI_OVER_2);

@@ -14,32 +14,80 @@ namespace Riemann
 
 bool Cylinder3::IntersectRay(const Vector3& Origin, const Vector3& Direction, float* t) const
 {
-	if (!IntersectRayInfinityLength(Origin, Direction, Radius, t))
+	if (t == nullptr)
 	{
 		return false;
 	}
 
-	if (fabsf(Origin.y + (*t) * Direction.y) <= Height * 0.5f)
+	Vector3 axis = X1 - X0;
+	const float axisLen = axis.Length();
+	const Vector3 center = (X0 + X1) * 0.5f;
+	if (axisLen <= 1.0e-6f)
 	{
+		return Sphere3(center, Radius).IntersectRay(Origin, Direction, t);
+	}
+	const Vector3 axisUnit = axis / axisLen;
+	Vector3 tangent;
+	Vector3 bitangent;
+	if (fabsf(axisUnit.x) <= 1.0e-6f && fabsf(axisUnit.z) <= 1.0e-6f)
+	{
+		const float signY = axisUnit.y >= 0.0f ? 1.0f : -1.0f;
+		tangent = Vector3(signY, 0.0f, 0.0f);
+		bitangent = Vector3(0.0f, 0.0f, 1.0f);
+	}
+	else
+	{
+		axisUnit.GetPerpVectors(tangent, bitangent);
+	}
+
+	const Vector3 relOrigin = Origin - center;
+	const Vector3 localOrigin(relOrigin.Dot(tangent), relOrigin.Dot(axisUnit), relOrigin.Dot(bitangent));
+	const Vector3 localDir(Direction.Dot(tangent), Direction.Dot(axisUnit), Direction.Dot(bitangent));
+	const float halfHeight = axisLen * 0.5f;
+
+	if (fabsf(localOrigin.y) <= halfHeight && (localOrigin.x * localOrigin.x + localOrigin.z * localOrigin.z) <= Radius * Radius)
+	{
+		*t = 0.0f;
 		return true;
 	}
 
-	if (fabsf(Direction.y) > 1e-6f)
-	{
-		float h = Direction.y < 0.0f ? (Height * 0.5f - Origin.y) / Direction.y : -(Height * 0.5f + Origin.y) / Direction.y;
+	float bestT = FLT_MAX;
+	bool hit = false;
 
-		if (h >= 0.0f)
+	float infT = 0.0f;
+	if (IntersectRayInfinityLength(localOrigin, localDir, Radius, &infT))
+	{
+		if (infT >= 0.0f && fabsf(localOrigin.y + infT * localDir.y) <= halfHeight)
 		{
-			Vector3 pos = Origin + h * Direction;
-			float sq = pos.x * pos.x + pos.z * pos.z;
-			if (sq <= Radius * Radius)
+			bestT = infT;
+			hit = true;
+		}
+	}
+
+	if (fabsf(localDir.y) > 1.0e-6f)
+	{
+		const float capSigns[2] = { -1.0f, 1.0f };
+		for (int i = 0; i < 2; ++i)
+		{
+			const float capY = capSigns[i] * halfHeight;
+			const float capT = (capY - localOrigin.y) / localDir.y;
+			if (capT >= 0.0f && capT < bestT)
 			{
-				*t = h;
-				return true;
+				const Vector3 pos = localOrigin + localDir * capT;
+				if (pos.x * pos.x + pos.z * pos.z <= Radius * Radius)
+				{
+					bestT = capT;
+					hit = true;
+				}
 			}
 		}
 	}
 
+	if (hit)
+	{
+		*t = bestT;
+		return true;
+	}
 	return false;
 }
 
@@ -73,43 +121,88 @@ bool Cylinder3::IntersectRayInfinityLength(const Vector3& Origin, const Vector3&
 
 bool Cylinder3::IntersectSegment(const Vector3& P0, const Vector3& P1) const
 {
-	Vector3 d = X1 - X0, m = P0 - X0, n = P1 - P0;
-	float md = m.Dot(d);
-	float nd = n.Dot(d);
-	float dd = d.Dot(d);
-	if (md < 0.0f && md + nd < 0.0f)
-		return false;
-	if (md > dd && md + nd > dd)
-		return false;
-	float nn = n.Dot(n);
-	float mn = n.Dot(m);
-	float a = dd * nn - nd * nd;
-	float k = m.Dot(m) - Radius * Radius;
-	float c = dd * k - md * md;
-	if (fabsf(a) < 1e-6f)
+	const Vector3 d = X1 - X0;
+	const Vector3 m = P0 - X0;
+	const Vector3 n = P1 - P0;
+	const float md = m.Dot(d);
+	const float nd = n.Dot(d);
+	const float dd = d.Dot(d);
+	if (dd <= 1.0e-12f)
 	{
-		return c <= 0;
+		return Segment3::SqrDistancePointToSegment(X0, P0, P1) <= Radius * Radius;
 	}
-	float b = dd * mn - nd * md;
-	float discr = b * b - a * c;
-	if (discr < 0)
+	if (md < 0.0f && md + nd < 0.0f)
+	{
 		return false;
+	}
+	if (md > dd && md + nd > dd)
+	{
+		return false;
+	}
+	const float nn = n.Dot(n);
+	const float mn = n.Dot(m);
+	const float a = dd * nn - nd * nd;
+	const float k = m.Dot(m) - Radius * Radius;
+	const float c = dd * k - md * md;
+	if (fabsf(a) < 1.0e-6f * dd * std::max(1.0f, nn))
+	{
+		if (c > 0.0f)
+		{
+			return false;
+		}
+		return true;
+	}
+	const float b = dd * mn - nd * md;
+	const float discr = b * b - a * c;
+	if (discr < 0.0f)
+	{
+		return false;
+	}
 	float t = (-b - sqrtf(discr)) / a;
-	if (t < 0.0f || t > 1.0f)
+	if (t < 0.0f)
+	{
+		// P0 starts inside the infinite cylinder (c <= 0): check endcap entry or interior start.
+		if (md < 0.0f)
+		{
+			if (nd <= 0.0f)
+			{
+				return false;
+			}
+			const float tCap = -md / nd;
+			return tCap <= 1.0f && (k + 2.0f * tCap * (mn + tCap * nn) <= 0.0f);
+		}
+		if (md > dd)
+		{
+			if (nd >= 0.0f)
+			{
+				return false;
+			}
+			const float tCap = (dd - md) / nd;
+			return tCap <= 1.0f && (k + dd - 2.0f * md + tCap * (2.0f * (mn - nd) + tCap * nn) <= 0.0f);
+		}
+		return c <= 0.0f;
+	}
+	if (t > 1.0f)
+	{
 		return false;
+	}
 	if (md + t * nd < 0.0f)
 	{
 		if (nd <= 0.0f)
+		{
 			return false;
+		}
 		t = -md / nd;
-		return k + 2 * t * (mn + t * nn) <= 0.0f;
+		return t <= 1.0f && (k + 2.0f * t * (mn + t * nn) <= 0.0f);
 	}
 	else if (md + t * nd > dd)
 	{
 		if (nd >= 0.0f)
+		{
 			return false;
+		}
 		t = (dd - md) / nd;
-		return k + dd - 2 * md + t * (2 * (mn - nd) + t * nn) <= 0.0f;
+		return t <= 1.0f && (k + dd - 2.0f * md + t * (2.0f * (mn - nd) + t * nn) <= 0.0f);
 	}
 	return true;
 }
@@ -170,22 +263,46 @@ bool Cylinder3::SweepPlane(const Vector3& Direction, const Vector3& Normal, floa
 {
 	Plane3 plane(Normal, D);
 
-    const Vector3 Origin = GetCenter();
-	const float dp = Direction.Dot(Normal);
-	if (fabsf(dp) < 1e-6f)
+	if (plane.IntersectCylinder(X0, X1, Radius))
 	{
-        if (plane.IntersectCylinder(X0, X1, Radius))
+		if (p != nullptr)
 		{
-			*n = -Direction;
-			*t = 0.0f;
-			return true;
+			*p = GetCenter();
 		}
+		if (n != nullptr)
+		{
+			*n = -Direction.SafeUnit();
+		}
+		if (t != nullptr)
+		{
+			*t = 0.0f;
+		}
+		return true;
 	}
 
-	const Vector3 RelativeOrigin = GetSupport(Direction);
-	if (plane.IntersectRay(RelativeOrigin, Direction, t))
+	const float dp = Direction.Dot(Normal);
+	if (fabsf(dp) < 1.0e-6f)
 	{
-		*n = dp < 0.0f ? Normal : -Normal;
+		return false;
+	}
+
+	const Vector3 supportDir = dp < 0.0f ? -Normal : Normal;
+	const Vector3 relativeOrigin = GetSupport(supportDir);
+	float hitT = 0.0f;
+	if (plane.IntersectRay(relativeOrigin, Direction, &hitT))
+	{
+		if (t != nullptr)
+		{
+			*t = hitT;
+		}
+		if (p != nullptr)
+		{
+			*p = relativeOrigin + Direction * hitT;
+		}
+		if (n != nullptr)
+		{
+			*n = dp < 0.0f ? Normal : -Normal;
+		}
 		return true;
 	}
 	return false;
@@ -578,23 +695,48 @@ int Cylinder3::GetSupportFace(const Vector3& Direction, Vector3* FacePoints) con
 {
 	const std::array<Maths::TVector3<float>, 8>& CylinderFaces = GetCylinderFaces();
 
-	const float HalfHeight = Height * 0.5f;
-	const float o = sqrtf(Direction.x * Direction.x + Direction.z * Direction.z);
-
-	// side
-	if (o * HalfHeight > Radius * fabsf(Direction.y))
+	Vector3 axis = X1 - X0;
+	const float axisLen = axis.Length();
+	const Vector3 center = (X0 + X1) * 0.5f;
+	if (axisLen <= 1.0e-6f)
 	{
-		FacePoints[0] = Vector3(-Direction.x * Radius / o, HalfHeight, -Direction.z * Radius / o);
-		FacePoints[1] = Vector3(-Direction.x * Radius / o, -HalfHeight, -Direction.z * Radius / o);
+		FacePoints[0] = GetSupport(-Direction);
+		return 1;
+	}
+
+	const Vector3 axisUnit = axis / axisLen;
+	Vector3 tangent;
+	Vector3 bitangent;
+	if (fabsf(axisUnit.x) <= 1.0e-6f && fabsf(axisUnit.z) <= 1.0e-6f)
+	{
+		const float signY = axisUnit.y >= 0.0f ? 1.0f : -1.0f;
+		tangent = Vector3(signY, 0.0f, 0.0f);
+		bitangent = Vector3(0.0f, 0.0f, 1.0f);
+	}
+	else
+	{
+		axisUnit.GetPerpVectors(tangent, bitangent);
+	}
+
+	const Vector3 localDir(Direction.Dot(tangent), Direction.Dot(axisUnit), Direction.Dot(bitangent));
+	const float HalfHeight = axisLen * 0.5f;
+	const float o = sqrtf(localDir.x * localDir.x + localDir.z * localDir.z);
+
+	if (o * HalfHeight > Radius * fabsf(localDir.y) && o > 1.0e-6f)
+	{
+		const Vector3 local0(-localDir.x * Radius / o, HalfHeight, -localDir.z * Radius / o);
+		const Vector3 local1(-localDir.x * Radius / o, -HalfHeight, -localDir.z * Radius / o);
+		FacePoints[0] = center + tangent * local0.x + axisUnit * local0.y + bitangent * local0.z;
+		FacePoints[1] = center + tangent * local1.x + axisUnit * local1.y + bitangent * local1.z;
 		return 2;
 	}
 
-	// top or bottom
-	const float sy = Direction.y > 0 ? 1.0f : -1.0f;
-	Vector3 s(Radius, HalfHeight * sy, Radius);
+	const float sy = localDir.y > 0.0f ? 1.0f : -1.0f;
+	const Vector3 s(Radius, HalfHeight * sy, Radius);
 	for (size_t i = 0; i < CylinderFaces.size(); ++i)
 	{
-		FacePoints[i] = Vector3(CylinderFaces[i].x * s.x, CylinderFaces[i].y * s.y, CylinderFaces[i].z * s.z);
+		const Vector3 localPt(CylinderFaces[i].x * s.x, CylinderFaces[i].y * s.y, CylinderFaces[i].z * s.z);
+		FacePoints[i] = center + tangent * localPt.x + axisUnit * localPt.y + bitangent * localPt.z;
 	}
 	return (int)CylinderFaces.size();
 }

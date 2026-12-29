@@ -20,6 +20,8 @@ namespace Riemann
 		CollisionGroup = nullptr;
 		EnableCollisionWithinGroup = true;
 		CM = Vector3::Zero();
+		m_IslandNodeSlot = -1;
+		m_SolverBodySlot = -1;
 	}
 
 	void RigidBody::CaptureState(PhysicsStateRecorder& state)
@@ -218,13 +220,16 @@ namespace Riemann
 
 	void RigidBody::UpdateMassParameters()
 	{
-		if (mRigidType != RigidType::Dynamic)
+		if (mRigidType != RigidType::Dynamic || mGeometries.empty())
 		{
 			return;
 		}
 
+		const Vector3 oldCM = CM;
 		std::vector<const Transform*> vPose;
 		std::vector<const MassParameters*> vProperties;
+		vPose.reserve(mGeometries.size());
+		vProperties.reserve(mGeometries.size());
 		MassParameters P;
 
 		for (Geometry* g : mGeometries)
@@ -234,10 +239,14 @@ namespace Riemann
 		}
 
 		ComputeCompositeMassParameters(vPose, vProperties, P);
-
-		CM = P.CenterOfMass;
-		InvMass = 1.0f / P.Mass;
-		InvInertia = P.InertiaMat.Inverse();
+		const float inertiaDet = P.InertiaMat.Determinant();
+		if (P.Mass > 0.0f && std::isfinite(inertiaDet) && fabsf(inertiaDet) > 1.0e-30f)
+		{
+			CM = P.CenterOfMass;
+			InvMass = 1.0f / P.Mass;
+			InvInertia = P.InertiaMat.Inverse();
+			X += Q * (CM - oldCM);
+		}
 	}
 
 	float		RigidBody::GetKinematicsEnergy() const
@@ -341,8 +350,16 @@ namespace Riemann
 	{
 		this->mRigidType = RigidType::Dynamic;
 		this->mMotionType = param.motionType;
-		this->InvMass = 1.0f;
-		this->InvInertia = Matrix3(1.0f, 1.0f, 1.0f);
+		this->InvMass = (std::isfinite(param.invMass) && param.invMass >= 0.0f) ? param.invMass : 1.0f;
+		const float inertiaDet = param.inertia.Determinant();
+		if (std::isfinite(inertiaDet) && fabsf(inertiaDet) > 1.0e-30f)
+		{
+			this->InvInertia = param.inertia.Inverse();
+		}
+		else
+		{
+			this->InvInertia = Matrix3(1.0f, 1.0f, 1.0f);
+		}
 		this->X = init_pose.pos;
 		this->Q = init_pose.quat;
 		this->V = param.linearVelocity;

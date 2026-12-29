@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <thread>
 #include <vector>
@@ -28,13 +29,17 @@ namespace Riemann
 		void WaitUntilAllThreadExit()
 		{
 			if (mThreads.empty())
+			{
 				return;
+			}
 
 			for (size_t i = 0; i < mThreads.size(); ++i)
 			{
 				std::thread& t = mThreads[i];
 				if (t.joinable())
+				{
 					t.join();
+				}
 			}
 
 			mThreads.clear();
@@ -42,9 +47,13 @@ namespace Riemann
 
 		void Start(int num_threads, const ThreadFunction& main)
 		{
+			if (!mThreads.empty())
+			{
+				Stop();
+			}
 			if (num_threads < 0)
 			{
-				num_threads = GetMaxHardwareConcurrency();
+				num_threads = std::max(1, GetMaxHardwareConcurrency());
 			}
 			mThreads.resize(num_threads);
 

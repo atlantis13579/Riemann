@@ -108,16 +108,28 @@ bool Triangle3::IntersectRay(const Vector3& Origin, const Vector3& Direction, fl
 bool Triangle3::IntersectSegment(const Vector3& P0, const Vector3& P1) const
 {
 	Plane3 plane(v0, v1, v2);
-	int sign0 = plane.CalculateRelationsToPoint(P0);
-	int sign1 = plane.CalculateRelationsToPoint(P1);
+	const int sign0 = plane.CalculateRelationsToPoint(P0);
+	const int sign1 = plane.CalculateRelationsToPoint(P1);
 	if (sign0 * sign1 > 0)
 	{
 		return false;
 	}
 
-	float t;
-	Vector3 Direction = (P1 - P0).Unit();
-	return IntersectRay(P0, Direction, &t);
+	const Vector3 seg = P1 - P0;
+	const float len = seg.Length();
+	if (len <= 1.0e-6f)
+	{
+		return ContainsPoint(P0);
+	}
+	if (sign0 == 0 && sign1 == 0)
+	{
+		Segment3IntersectionResult coplanarResult;
+		return IntersectSegmentEx(P0, P1, coplanarResult);
+	}
+
+	float t = 0.0f;
+	const Vector3 Direction = seg / len;
+	return IntersectRay(P0, Direction, &t) && t <= len + 1.0e-5f;
 }
 
 // Assume end0 and end1 on opposite side of the plane(triangle), otherwise the result is incorrect
@@ -1057,15 +1069,24 @@ Triangle3::PointDistanceQueryResult Triangle3::PointDistanceQuery(const Vector3&
 
 bool Triangle3::ContainsPoint(const Vector3& point) const
 {
-	Vector3 Normal = GetNormal();
+	const Vector3 Normal = GetNormal();
+	if (Normal.SquareLength() <= 1.0e-12f)
+	{
+		return false;
+	}
+	const Vector3 pv0 = point - v0;
+	if (fabsf(Normal.Dot(pv0)) > 1.0e-5f)
+	{
+		return false;
+	}
 
-	Vector3 u0, u1;
+	Vector3 u0;
+	Vector3 u1;
 	Normal.GetPerpVectors(u0, u1);
 
-	Vector3 pv0 = point - v0;
-	Vector3 v10 = v1 - v0;
-	Vector3 v20 = v2 - v0;
-	Vector2 proj(u0.Dot(pv0), u1.Dot(pv0));
+	const Vector3 v10 = v1 - v0;
+	const Vector3 v20 = v2 - v0;
+	const Vector2 proj(u0.Dot(pv0), u1.Dot(pv0));
 	Triangle2 pt(Vector2::Zero(), Vector2(u0.Dot(v10), u1.Dot(v10)), Vector2(u0.Dot(v20), u1.Dot(v20)));
 	if (pt.IsInside(proj) <= 0)
 	{

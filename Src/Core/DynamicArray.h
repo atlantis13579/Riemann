@@ -31,21 +31,34 @@ namespace Riemann
 
 		inline void insert_at(int idx, const T& v, bool preserve_order = true)
 		{
+			if (idx < 0 || (size_t)idx > this->size())
+			{
+				return;
+			}
+			T val = v;
 			if (preserve_order)
 			{
-				this->insert(this->begin() + idx, v);
+				this->insert(this->begin() + idx, val);
 			}
 			else
 			{
-				this->resize(this->size() + 1);
-				T *p = this->data();
-				p[this->size() - 1] = p[idx];
-				p[idx] = v;
+				const size_t old_size = this->size();
+				this->resize(old_size + 1);
+				T* p = this->data();
+				if ((size_t)idx < old_size)
+				{
+					p[old_size] = p[idx];
+				}
+				p[idx] = val;
 			}
 		}
 
 		inline void remove_at(int idx, bool preserve_order = true)
 		{
+			if (idx < 0 || (size_t)idx >= this->size())
+			{
+				return;
+			}
 			if (preserve_order)
 			{
 				this->erase(this->begin() + idx);
@@ -53,7 +66,10 @@ namespace Riemann
 			else
 			{
 				T* p = this->data();
-				p[idx] = p[this->size() - 1];
+				if ((size_t)idx + 1 < this->size())
+				{
+					p[idx] = p[this->size() - 1];
+				}
 				this->resize(this->size() - 1);
 			}
 		}
@@ -67,8 +83,18 @@ namespace Riemann
 			return old_size - this->size();
 		}
 
-		inline void append(const DynamicArray<T> &rhs)
+		inline void append(const DynamicArray<T>& rhs)
 		{
+			if (&rhs == this)
+			{
+				const size_t count = this->size();
+				this->reserve(count * 2);
+				for (size_t i = 0; i < count; ++i)
+				{
+					this->push_back((*this)[i]);
+				}
+				return;
+			}
 			this->insert(this->end(), rhs.begin(), rhs.end());
 		}
 	};

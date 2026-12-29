@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <string.h>
 
 namespace Maths
@@ -7,7 +10,7 @@ namespace Maths
 namespace LinearAlgebra
 {
 
-#define matInvM(i, j)		(InvM[i*nDim + j])
+#define matInvM(i, j)		(InvM[(size_t)(i) * (size_t)nDim + (size_t)(j)])
 
 template<typename T>
 class GaussianElimination
@@ -15,34 +18,48 @@ class GaussianElimination
 public:
 	bool operator()(const T* M, int nDim, T* InvM, T* Determinant) const
 	{
-		char  stack_mem[8 * 64 * 64 + 3 * 4 * 64];
+		if (nDim <= 0 || M == nullptr)
+		{
+			if (Determinant)
+			{
+				*Determinant = (T)0;
+			}
+			return false;
+		}
+
+		alignas(T) alignas(int) char stack_mem[8 * 64 * 64 + 3 * 4 * 64];
 		char* heap_mem = nullptr;
 
-		int nSize = nDim * nDim;
+		const size_t nSize = (size_t)nDim * (size_t)nDim;
 		int* colIndex = nullptr;
-		bool needInverse = InvM != nullptr;
+		const bool needInverse = InvM != nullptr;
 
-		int mem_size = (!needInverse ? sizeof(T) * nSize : 0) + sizeof(int) * 3 * nDim;
+		const size_t matBytes = !needInverse ? ((sizeof(T) * nSize + alignof(int) - 1) & ~(alignof(int) - 1)) : 0;
+		const size_t mem_size = matBytes + sizeof(int) * 3 * (size_t)nDim;
 		if (mem_size > sizeof(stack_mem))
 		{
 			heap_mem = new char[mem_size];
 		}
 
+		char* base_mem = heap_mem ? heap_mem : stack_mem;
 		if (!needInverse)
 		{
-			InvM = heap_mem ? (T*)heap_mem : (T*)stack_mem;
-			colIndex = (int*)(InvM + nSize);
+			InvM = reinterpret_cast<T*>(base_mem);
+			colIndex = reinterpret_cast<int*>(base_mem + matBytes);
 		}
 		else
 		{
-			colIndex = heap_mem ? (int*)heap_mem : (int*)stack_mem;
+			colIndex = reinterpret_cast<int*>(base_mem);
 		}
 
 		int* rowIndex = colIndex + nDim;
 		int* pivoted = colIndex + 2 * nDim;
 
-		memcpy(InvM, M, nSize * sizeof(T));
-		memset(pivoted, 0, sizeof(pivoted[0])*nDim);
+		if (InvM != M)
+		{
+			memcpy(InvM, M, nSize * sizeof(T));
+		}
+		memset(pivoted, 0, sizeof(pivoted[0]) * (size_t)nDim);
 
 		const T zero = (T)0;
 		const T one = (T)1;
@@ -93,11 +110,13 @@ public:
 				}
 
 				if (heap_mem)
-				    delete[] heap_mem;
+				{
+					delete[] heap_mem;
+				}
 				return false;
 			}
 
-			pivoted[col] = true;
+			pivoted[col] = 1;
 
 			if (row != col)
 			{
@@ -115,7 +134,9 @@ public:
 
 			T diagonal = matInvM(col, col);
 			if (Determinant)
-			    *Determinant *= diagonal;
+			{
+				*Determinant *= diagonal;
+			}
 			T inv = one / diagonal;
 			matInvM(col, col) = one;
 			for (i2 = 0; i2 < nDim; ++i2)
@@ -163,7 +184,9 @@ public:
 		}
 
 		if (heap_mem)
-		    delete[] heap_mem;
+		{
+			delete[] heap_mem;
+		}
 
 		return true;
 	}

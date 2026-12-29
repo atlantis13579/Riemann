@@ -1,5 +1,7 @@
 
 #include "EPAPenetration.h"
+#include <algorithm>
+#include <cmath>
 #include "../Core/StaticList.h"
 #include "../Core/StaticPool.h"
 
@@ -10,14 +12,117 @@ namespace Riemann
 
 	#define EPA_ACCURACY (0.0001f)
 	#define EPA_PLANE_EPS (0.00001f)
+	#define EPA_AREA_EPS (1e-12f)
 	#define EPA_INSIDE_EPS (0.01f)
 	#define EPA_MAX_VERTICES (128)
 	#define EPA_MAX_FACES (EPA_MAX_VERTICES * 2)
 
+	static void ComputeClosestPointOnTriangleToOrigin(
+		const Vector3& a,
+		const Vector3& b,
+		const Vector3& c,
+		Vector3& outClosest,
+		float outWeights[3])
+	{
+		const Vector3 ab = b - a;
+		const Vector3 ac = c - a;
+
+		const float d1 = -DotProduct(ab, a);
+		const float d2 = -DotProduct(ac, a);
+		if (d1 <= 0.0f && d2 <= 0.0f)
+		{
+			outWeights[0] = 1.0f;
+			outWeights[1] = 0.0f;
+			outWeights[2] = 0.0f;
+			outClosest = a;
+			return;
+		}
+
+		const float d3 = -DotProduct(ab, b);
+		const float d4 = -DotProduct(ac, b);
+		if (d3 >= 0.0f && d4 <= d3)
+		{
+			outWeights[0] = 0.0f;
+			outWeights[1] = 1.0f;
+			outWeights[2] = 0.0f;
+			outClosest = b;
+			return;
+		}
+
+		const float vc = d1 * d4 - d3 * d2;
+		if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+		{
+			const float denom = d1 - d3;
+			const float v = denom > 0.0f ? (d1 / denom) : 0.0f;
+			outWeights[0] = 1.0f - v;
+			outWeights[1] = v;
+			outWeights[2] = 0.0f;
+			outClosest = a + ab * v;
+			return;
+		}
+
+		const float d5 = -DotProduct(ab, c);
+		const float d6 = -DotProduct(ac, c);
+		if (d6 >= 0.0f && d5 <= d6)
+		{
+			outWeights[0] = 0.0f;
+			outWeights[1] = 0.0f;
+			outWeights[2] = 1.0f;
+			outClosest = c;
+			return;
+		}
+
+		const float vb = d5 * d2 - d1 * d6;
+		if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+		{
+			const float denom = d2 - d6;
+			const float w = denom > 0.0f ? (d2 / denom) : 0.0f;
+			outWeights[0] = 1.0f - w;
+			outWeights[1] = 0.0f;
+			outWeights[2] = w;
+			outClosest = a + ac * w;
+			return;
+		}
+
+		const float va = d3 * d6 - d5 * d4;
+		if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+		{
+			const float denom = (d4 - d3) + (d5 - d6);
+			const float w = denom > 0.0f ? ((d4 - d3) / denom) : 0.0f;
+			outWeights[0] = 0.0f;
+			outWeights[1] = 1.0f - w;
+			outWeights[2] = w;
+			outClosest = b + (c - b) * w;
+			return;
+		}
+
+		const float sum = va + vb + vc;
+		if (sum > 0.0f)
+		{
+			const float invDenom = 1.0f / sum;
+			const float v = vb * invDenom;
+			const float w = vc * invDenom;
+			const float u = 1.0f - v - w;
+			outWeights[0] = u;
+			outWeights[1] = v;
+			outWeights[2] = w;
+			outClosest = a * u + b * v + c * w;
+			return;
+		}
+
+		outWeights[0] = 1.0f;
+		outWeights[1] = 0.0f;
+		outWeights[2] = 0.0f;
+		outClosest = a;
+	}
+
 	struct EpaFace
 	{
 		Vector3 normal;
+		float planeDist;
 		float dist;
+		Vector3 closest;
+		float weights[3];
 		Simplex::Vertex* v[3];
 		EpaFace* adjacent[3];
 		EpaFace* next, * prev;
@@ -65,19 +170,14 @@ namespace Riemann
 			face->normal = CrossProduct(b->pos - a->pos, c->pos - a->pos);
 
 			const float l = face->normal.Length();
-			if (l > EPA_ACCURACY)
+			if (l > EPA_AREA_EPS)
 			{
-				if (!(GetEdgeDist(face, a, b, face->dist) ||
-					GetEdgeDist(face, b, c, face->dist) ||
-					GetEdgeDist(face, c, a, face->dist)))
-				{
-					// Origin projects to the interior of the triangle
-					// Use distance to triangle plane
-					face->dist = DotProduct(a->pos, face->normal) / l;
-				}
-
 				face->normal = face->normal * (1.0f / l);
-				if (forced || face->dist >= -EPA_PLANE_EPS)
+				face->planeDist = DotProduct(a->pos, face->normal);
+				ComputeClosestPointOnTriangleToOrigin(a->pos, b->pos, c->pos, face->closest, face->weights);
+				face->dist = face->closest.Length();
+
+				if (forced || face->planeDist >= -EPA_PLANE_EPS)
 				{
 					return face;
 				}
@@ -103,17 +203,21 @@ namespace Riemann
 				return false;
 			}
 
-			int e1 = (e + 1) % 3;
-			if ((DotProduct(f->normal, w->pos) - f->dist) < -EPA_PLANE_EPS)
+			const int e1 = (e + 1) % 3;
+			if ((DotProduct(f->normal, w->pos) - f->planeDist) < -EPA_PLANE_EPS)
 			{
 				EpaFace* nf = NewFace(f->v[e1], f->v[e], w, result, false);
 				if (nf)
 				{
 					EpaFace::Bind(nf, 0, f, e);
 					if (horizon.cf)
+					{
 						EpaFace::Bind(horizon.cf, 1, nf, 2);
+					}
 					else
+					{
 						horizon.ff = nf;
+					}
 					horizon.cf = nf;
 					++horizon.nf;
 					return true;
@@ -121,13 +225,14 @@ namespace Riemann
 			}
 			else
 			{
-				int e2 = (e + 2) % 3;
+				const int e2 = (e + 2) % 3;
 				f->pass = pass;
-				if (Expand(pass, w, f->adjacent[e1], f->edge[e1], result, horizon) && Expand(pass, w, f->adjacent[e2], f->edge[e2], result, horizon))
+				if (Expand(pass, w, f->adjacent[e1], f->edge[e1], result, horizon) &&
+					Expand(pass, w, f->adjacent[e2], f->edge[e2], result, horizon))
 				{
 					m_poly.remove(f);
 					m_face_pool.append(f);
-					return (true);
+					return true;
 				}
 			}
 			return false;
@@ -136,14 +241,13 @@ namespace Riemann
 		EpaFace* FindClosestToOrigin()
 		{
 			EpaFace* closest = m_poly.back();
-			float min_sqrdist = closest->dist * closest->dist;
+			float min_dist = closest->dist;
 			for (EpaFace* f = closest->next; f; f = f->next)
 			{
-				const float sqrdist = f->dist * f->dist;
-				if (sqrdist < min_sqrdist)
+				if (f->dist < min_dist)
 				{
 					closest = f;
-					min_sqrdist = sqrdist;
+					min_dist = f->dist;
 				}
 			}
 			return closest;
@@ -166,45 +270,6 @@ namespace Riemann
 		}
 
 	private:
-		static bool GetEdgeDist(EpaFace* face, Simplex::Vertex* a, Simplex::Vertex* b, float& dist)
-		{
-			Vector3 ba = b->pos - a->pos;
-			Vector3 n_ab = CrossProduct(ba, face->normal);   // Outward facing edge normal direction, on triangle plane
-			float a_dot_nab = DotProduct(a->pos, n_ab);  // Only care about the sign to determine inside/outside, so not normalization required
-
-			if (a_dot_nab >= 0)
-			{
-				return false;
-			}
-
-			// Outside of edge a->b
-			const float ba_l2 = ba.SquareLength();
-			const float a_dot_ba = DotProduct(a->pos, ba);
-			const float b_dot_ba = DotProduct(b->pos, ba);
-
-			if (a_dot_ba > 0)
-			{
-				// Pick distance Simplex::Vertex a
-				dist = a->pos.Length();
-			}
-			else if (b_dot_ba < 0)
-			{
-				// Pick distance Simplex::Vertex b
-				dist = b->pos.Length();
-			}
-			else
-			{
-				// Pick distance to edge a->b
-				const float a_dot_b = DotProduct(a->pos, b->pos);
-				float t = (a->pos.SquareLength() * b->pos.SquareLength() - a_dot_b * a_dot_b) / ba_l2;
-				float bigger = t >= 0 ? t : 0;
-				dist = sqrtf(bigger);
-			}
-
-			return true;
-		}
-
-	private:
 		List<EpaFace>									m_poly;
 		StaticList<EpaFace, EPA_MAX_FACES>				m_face_pool;
 		StaticPool<Simplex::Vertex, EPA_MAX_VERTICES>	m_vertex_pool;
@@ -220,7 +285,7 @@ namespace Riemann
 
 			if (ScalarTripleProduct(result.v[0].pos - result.v[3].pos,
 				result.v[1].pos - result.v[3].pos,
-				result.v[2].pos - result.v[3].pos) < 0)
+				result.v[2].pos - result.v[3].pos) < 0.0f)
 			{
 				std::swap(result.v[0], result.v[1]);
 			}
@@ -246,7 +311,7 @@ namespace Riemann
 				status = EPA_status::Valid;
 
 				int iter = 0;
-				int kMaxIterations = 255;
+				const int kMaxIterations = 255;
 				while (iter++ < kMaxIterations)
 				{
 					Simplex::Vertex* v = polytope.AddVertex();
@@ -260,10 +325,13 @@ namespace Riemann
 
 					v->dir = best->normal.Unit();
 					v->pos = result.m_shape->Support(v->dir);
+					v->p1 = result.m_shape->Support1(v->dir);
+					v->p2 = result.m_shape->Support2(-v->dir);
 
-					const float new_dist = DotProduct(best->normal, v->pos) - best->dist;
+					const float new_dist = DotProduct(best->normal, v->pos) - best->planeDist;
 					if (new_dist <= EPA_ACCURACY)
 					{
+						candidate = *best;
 						status = EPA_status::AccuraryReached;
 						break;
 					}
@@ -272,7 +340,7 @@ namespace Riemann
 					bool valid = true;
 					for (int j = 0; j < 3 && valid; ++j)
 					{
-						valid &= polytope.Expand(pass, v, best->adjacent[j], best->edge[j], status, horizon);
+						valid = valid && polytope.Expand(pass, v, best->adjacent[j], best->edge[j], status, horizon);
 					}
 
 					if (valid && horizon.nf >= 3)
@@ -289,21 +357,37 @@ namespace Riemann
 					}
 				}
 
-				const Vector3 projection = candidate.normal * candidate.dist;
-				penetration_normal = candidate.normal;
-				penetration_depth = candidate.dist;
-				result.dimension = 3;
 				Simplex::Vertex v[3] = { *candidate.v[0], *candidate.v[1], *candidate.v[2] };
+				Vector3 closestPoint = Vector3::Zero();
+				float clampedWeights[3] = { 1.0f, 0.0f, 0.0f };
+				ComputeClosestPointOnTriangleToOrigin(v[0].pos, v[1].pos, v[2].pos, closestPoint, clampedWeights);
+
+				const float closestLen = closestPoint.Length();
+				if (closestLen > 1e-7f)
+				{
+					Vector3 dir = closestPoint * (1.0f / closestLen);
+					if (DotProduct(dir, candidate.normal) < 0.0f)
+					{
+						dir = -dir;
+					}
+					penetration_normal = dir;
+					penetration_depth = closestLen;
+				}
+				else
+				{
+					penetration_normal = candidate.normal;
+					penetration_depth = std::max(0.0f, candidate.planeDist);
+				}
+
+				result.dimension = 3;
 				result.v[0] = v[0];
 				result.v[1] = v[1];
 				result.v[2] = v[2];
-				result.w[0] = CrossProduct(v[1].pos - projection, v[2].pos - projection).Length();
-				result.w[1] = CrossProduct(v[2].pos - projection, v[0].pos - projection).Length();
-				result.w[2] = CrossProduct(v[0].pos - projection, v[1].pos - projection).Length();
-				const float sum = result.w[0] + result.w[1] + result.w[2];
-				result.w[0] /= sum;
-				result.w[1] /= sum;
-				result.w[2] /= sum;
+				result.w[0] = clampedWeights[0];
+				result.w[1] = clampedWeights[1];
+				result.w[2] = clampedWeights[2];
+				p1 = v[0].p1 * clampedWeights[0] + v[1].p1 * clampedWeights[1] + v[2].p1 * clampedWeights[2];
+				p2 = v[0].p2 * clampedWeights[0] + v[1].p2 * clampedWeights[1] + v[2].p2 * clampedWeights[2];
 				return status;
 			}
 		}
@@ -311,13 +395,19 @@ namespace Riemann
 		status = EPA_status::FallBack;
 		penetration_normal = result.m_shape->Center();
 		const float nl = penetration_normal.Length();
-		if (nl > 0)
-			penetration_normal = penetration_normal * (1 / nl);
+		if (nl > 0.0f)
+		{
+			penetration_normal = penetration_normal * (1.0f / nl);
+		}
 		else
+		{
 			penetration_normal = Vector3(1, 0, 0);
-		penetration_depth = 0;
+		}
+		penetration_depth = 0.0f;
+		p1 = Vector3(0, 0, 0);
+		p2 = Vector3(0, 0, 0);
 		result.dimension = 1;
-		result.w[0] = 1;
+		result.w[0] = 1.0f;
 		return status;
 	}
 }

@@ -1446,7 +1446,7 @@ namespace Riemann
 		m_Objects.clear();
 		m_WalkingRobot = nullptr; m_RobotSurfaces.clear(); m_TrainingDisplay = false; m_TrainingBuildIndex = 0;
 		m_SweepWalkingRobot = nullptr; m_SweepRobotPose.reset();
-		m_RoboticsWalkingDemo = false; m_RobotAutoWalk = false;
+		m_RoboticsWalkingDemo = false; m_RobotAutoWalk = true;
 		m_RobotDriveInput = m_RobotDriveCommand = m_SweepRobotPrevious = Vector3::Zero();
 		m_RobotDriveHeading = m_SweepRobotPhase = 0;
 		m_Vehicles.clear();
@@ -1679,7 +1679,104 @@ namespace Riemann
 			body->Q = (rotation * body->Q).Unit();
 			rotated = true;
 		}
+		if (rotated)
+		{
+			for (const SceneObjectInstance& object : m_Objects)
+			{
+				if (object.GeometryPtr == nullptr)
+				{
+					continue;
+				}
+				RigidBody* body = object.GeometryPtr->GetParent<RigidBody>();
+				RigidBodyDynamic* dynamicBody = body != nullptr ? body->CastDynamic() : nullptr;
+				if (dynamicBody != nullptr)
+				{
+					dynamicBody->Wakeup();
+				}
+			}
+		}
 		return rotated;
+	}
+
+	void SceneWorld::EnforceTankContainment(const Transform& containerTransform,
+		const Vector3& boundsMin, const Vector3& boundsMax)
+	{
+		const float Margin = 0.02f;
+		const Quaternion InvTankQuat = containerTransform.quat.Conjugate();
+		for (const SceneObjectInstance& object : m_Objects)
+		{
+			if (object.GeometryPtr == nullptr)
+			{
+				continue;
+			}
+			RigidBody* body = object.GeometryPtr->GetParent<RigidBody>();
+			RigidBodyDynamic* dynamicBody = body != nullptr ? body->CastDynamic() : nullptr;
+			if (dynamicBody == nullptr)
+			{
+				continue;
+			}
+
+			// Compute exact rotated support half-extent along tank-local X/Y/Z axes
+			Vector3 supportExtent(0.05f, 0.05f, 0.05f);
+			const Transform shapeTransform = dynamicBody->GetGeometryTransform(object.GeometryPtr);
+			if (const Sphere3* sphere = object.GeometryPtr->GetShapeObj<Sphere3>())
+			{
+				const float r = std::max(0.01f, sphere->Radius);
+				supportExtent = Vector3(r, r, r);
+			}
+			else if (const AxisAlignedBox3* box = object.GeometryPtr->GetShapeObj<AxisAlignedBox3>())
+			{
+				const Vector3 halfExt = (box->Max - box->Min) * 0.5f;
+				const Quaternion localRot = (InvTankQuat * shapeTransform.quat).Unit();
+				const Vector3 axisX = localRot * Vector3(1.0f, 0.0f, 0.0f);
+				const Vector3 axisY = localRot * Vector3(0.0f, 1.0f, 0.0f);
+				const Vector3 axisZ = localRot * Vector3(0.0f, 0.0f, 1.0f);
+				supportExtent.x = std::fabs(axisX.x) * halfExt.x + std::fabs(axisY.x) * halfExt.y + std::fabs(axisZ.x) * halfExt.z;
+				supportExtent.y = std::fabs(axisX.y) * halfExt.x + std::fabs(axisY.y) * halfExt.y + std::fabs(axisZ.y) * halfExt.z;
+				supportExtent.z = std::fabs(axisX.z) * halfExt.x + std::fabs(axisY.z) * halfExt.y + std::fabs(axisZ.z) * halfExt.z;
+			}
+
+			Vector3 localPos = containerTransform.WorldToLocal(dynamicBody->X);
+			Vector3 localVel = containerTransform.WorldToLocalDirection(dynamicBody->V);
+			bool clamped = false;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				const float lo = boundsMin[axis] + supportExtent[axis] + Margin;
+				const float hi = boundsMax[axis] - supportExtent[axis] - Margin;
+				if (lo > hi)
+				{
+					localPos[axis] = 0.5f * (boundsMin[axis] + boundsMax[axis]);
+					localVel[axis] = 0.0f;
+					clamped = true;
+				}
+				else if (localPos[axis] < lo)
+				{
+					localPos[axis] = lo;
+					if (localVel[axis] < 0.0f)
+					{
+						localVel[axis] = -localVel[axis] * 0.15f;
+					}
+					clamped = true;
+				}
+				else if (localPos[axis] > hi)
+				{
+					localPos[axis] = hi;
+					if (localVel[axis] > 0.0f)
+					{
+						localVel[axis] = -localVel[axis] * 0.15f;
+					}
+					clamped = true;
+				}
+			}
+
+			if (clamped)
+			{
+				dynamicBody->X = containerTransform.LocalToWorld(localPos);
+				dynamicBody->V = containerTransform.LocalToWorldDirection(localVel);
+				dynamicBody->W *= 0.85f;
+				dynamicBody->Wakeup();
+			}
+		}
 	}
 
 	void SceneWorld::ReleaseMouseControl()
@@ -5846,7 +5943,10 @@ namespace Riemann
 	{
 		return m_World->CaptureState([this, &captureFields](PhysicsStateRecorder& state)
 		{
-			captureFields(state);
+			if (captureFields)
+			{
+				captureFields(state);
+			}
 			state.Save(m_Objects, m_ConstraintInstances, m_MouseControlGeometries, m_MouseControlGeometry,
 				m_MouseControlBody, m_MouseControlRope, m_MouseControlRopeParticle);
 			state.RequireUnchanged(m_TrainingDisplay);

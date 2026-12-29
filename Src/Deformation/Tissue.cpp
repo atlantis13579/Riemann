@@ -157,7 +157,8 @@ namespace Riemann
 		}
 
 		void SolveSkinRow(DeformableParticle& Skin, std::vector<DeformableParticle>& Carrier, const Index3& Face,
-			const Vector3& Weights, const Vector3& Direction, float Error, float Alpha, float& Lambda, Vector3& Multiplier)
+			const Vector3& Weights, const Vector3& Direction, float Error, float Alpha, float& Lambda, Vector3& Multiplier,
+			float MinLambda, float MaxLambda)
 		{
 			const float SkinInverseMass = Skin.Pinned ? 0.0f : Skin.InverseMass;
 			float Weight = SkinInverseMass;
@@ -172,14 +173,20 @@ namespace Riemann
 			{
 				return;
 			}
-			const float Delta = -(Error + Alpha * Lambda) / (Weight + Alpha);
+			const float RawDelta = -(Error + Alpha * Lambda) / (Weight + Alpha);
+			const float Next = std::max(MinLambda, std::min(MaxLambda, Lambda + RawDelta));
+			const float Delta = Next - Lambda;
+			if (Delta == 0.0f)
+			{
+				return;
+			}
 			const Vector3 Correction = Direction * Delta;
 			Skin.Position += Correction * SkinInverseMass;
 			for (int I = 0; I < 3; ++I)
 			{
 				Carrier[Face[I]].Position -= Correction * (Weights[I] * InverseMass[I]);
 			}
-			Lambda += Delta;
+			Lambda = Next;
 			Multiplier += Correction;
 		}
 	}
@@ -239,17 +246,34 @@ namespace Riemann
 		const Vector3 Anchor = Carrier[Home.a].Position +
 			(Carrier[Home.b].Position - Carrier[Home.a].Position) * Binding.HomeWeights.y +
 			(Carrier[Home.c].Position - Carrier[Home.a].Position) * Binding.HomeWeights.z;
+		const float Unbounded = std::numeric_limits<float>::infinity();
 		const Vector3 Tether = Skin.Position - Anchor;
 		const float Length = Tether.Length();
-		if (Length > Binding.Thickness && std::isfinite(Binding.ShearCompliance))
+		if (std::isfinite(Binding.ShearCompliance))
 		{
-			SolveSkinRow(Skin, Carrier, Home, Binding.HomeWeights, Tether / Length, Length - Binding.Thickness,
-				Binding.ShearCompliance / (Dt * Dt), Binding.ShearLambda, Binding.Multiplier);
-			Closest = ProjectFace(Skin.Position, m_Faces[Face], Carrier);
+			if (Length > Binding.Thickness)
+			{
+				SolveSkinRow(Skin, Carrier, Home, Binding.HomeWeights, Tether / Length, Length - Binding.Thickness,
+					Binding.ShearCompliance / (Dt * Dt), Binding.ShearLambda, Binding.Multiplier, -Unbounded, 0.0f);
+				Closest = ProjectFace(Skin.Position, m_Faces[Face], Carrier);
+			}
+			else if (Binding.ShearLambda < 0.0f)
+			{
+				if (Length > 1.0e-8f)
+				{
+					SolveSkinRow(Skin, Carrier, Home, Binding.HomeWeights, Tether / Length, Length - Binding.Thickness,
+						Binding.ShearCompliance / (Dt * Dt), Binding.ShearLambda, Binding.Multiplier, -Unbounded, 0.0f);
+					Closest = ProjectFace(Skin.Position, m_Faces[Face], Carrier);
+				}
+				else
+				{
+					Binding.ShearLambda = 0.0f;
+				}
+			}
 		}
 		if (std::isfinite(Closest.DistanceSquared))
 		{
-			// Enforce signed separation while allowing the material contact point to migrate.
+			// Enforce unilateral non-adhesive separation while allowing the contact point to migrate.
 			const Vector3 Offset = Skin.Position - Closest.Point;
 			const float Gap = Offset.Dot(Closest.Normal);
 			for (int Edge = 0; Edge < 3; ++Edge)
@@ -262,13 +286,13 @@ namespace Riemann
 					{
 						float Lambda = 0.0f;
 						SolveSkinRow(Skin, Carrier, m_Faces[Face], Closest.Weights, Tangent / Excess,
-							Excess, 0.0f, Lambda, Binding.Multiplier);
+							Excess, 0.0f, Lambda, Binding.Multiplier, -Unbounded, 0.0f);
 					}
 					break;
 				}
 			}
 			SolveSkinRow(Skin, Carrier, m_Faces[Face], Closest.Weights, Closest.Normal,
-				Gap - Binding.Thickness, 0.0f, Binding.NormalLambda, Binding.Multiplier);
+				Gap - Binding.Thickness, 0.0f, Binding.NormalLambda, Binding.Multiplier, 0.0f, Unbounded);
 		}
 	}
 

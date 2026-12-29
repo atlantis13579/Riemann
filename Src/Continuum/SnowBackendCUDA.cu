@@ -195,57 +195,91 @@ namespace Riemann
 		}
 		class CUDASnow final : public SnowGPUBackend
 		{
-			Buffer<SnowParticle> m_Particles;Buffer<Matrix> m_Stress;Buffer<Node> m_Grid;Buffer<int> m_Heads,m_Next;
-			cudaStream_t m_Stream=nullptr;std::vector<SnowParticle> m_Readback;
+			Buffer<SnowParticle> m_Particles;
+			Buffer<Matrix> m_Stress;
+			Buffer<Node> m_Grid;
+			Buffer<int> m_Heads;
+			Buffer<int> m_Next;
+			size_t m_UploadedCount = 0;
+			cudaStream_t m_Stream = nullptr;
+			std::vector<SnowParticle> m_Readback;
 		public:
-		  ~CUDASnow() override
-		  {
-		      if (m_Stream)
-			  cudaStreamDestroy(m_Stream);
-		  }
-			bool Step(const SnowSettings& S,const SnowCapsule& Capsule,float Dt,std::vector<SnowParticle>& Particles,std::string& Error) override
+			~CUDASnow() override
+			{
+				if (m_Stream)
+				{
+					cudaStreamDestroy(m_Stream);
+				}
+			}
+			bool StepBatch(const SnowSettings& S, const std::vector<SnowSubstepParams>& Substeps,
+				std::vector<SnowParticle>& Particles, bool& UploadDirty, std::string& Error) override
 			{
 				try
 				{
-				    Check(cudaSetDevice(SnowDevice()));
-				    if (!m_Stream)
-					Check(cudaStreamCreateWithFlags(&m_Stream, cudaStreamNonBlocking));
-				    if (Particles.empty())
+					Check(cudaSetDevice(SnowDevice()));
+					if (!m_Stream)
+					{
+						Check(cudaStreamCreateWithFlags(&m_Stream, cudaStreamNonBlocking));
+					}
+					if (Particles.empty() || Substeps.empty())
+					{
+						return true;
+					}
+					const int Count = (int)Particles.size();
+					const int Width = (int)ceilf((S.BoundsMax.x - S.BoundsMin.x) / S.CellSize) + 1;
+					const int Height = (int)ceilf((S.BoundsMax.y - S.BoundsMin.y) / S.CellSize) + 1;
+					const int Depth = (int)ceilf((S.BoundsMax.z - S.BoundsMin.z) / S.CellSize) + 1;
+					const int Cells = Width * Height * Depth;
+					m_Particles.Reserve((size_t)Count);
+					m_Stress.Reserve((size_t)Count);
+					m_Next.Reserve((size_t)Count);
+					m_Grid.Reserve((size_t)Cells);
+					m_Heads.Reserve((size_t)Cells);
+					m_Readback.resize((size_t)Count);
+
+					if (UploadDirty || m_UploadedCount != (size_t)Count)
+					{
+						Check(cudaMemcpyAsync(m_Particles.Data, Particles.data(), (size_t)Count * sizeof(SnowParticle), cudaMemcpyHostToDevice, m_Stream));
+						m_UploadedCount = (size_t)Count;
+						UploadDirty = false;
+					}
+
+					for (size_t SubIdx = 0; SubIdx < Substeps.size(); ++SubIdx)
+					{
+						const SnowSubstepParams& Sub = Substeps[SubIdx];
+						Check(cudaMemsetAsync(m_Heads.Data, 0xff, (size_t)Cells * sizeof(int), m_Stream));
+						Prepare<<<(Count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Stress.Data, m_Heads.Data, m_Next.Data, Count, Width, Height, S);
+						Check(cudaGetLastError());
+						OrderCells<<<(Cells + 255) / 256, 256, 0, m_Stream>>>(m_Heads.Data, m_Next.Data, (unsigned int)Cells);
+						Check(cudaGetLastError());
+						ToGrid<<<(Cells + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Stress.Data, m_Heads.Data, m_Next.Data, m_Grid.Data, Count, Width, Height, Depth, Sub.Dt, S, Sub.Capsule);
+						Check(cudaGetLastError());
+						ToParticles<<<(Count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Grid.Data, Count, Width, Height, Sub.Dt, S, Sub.Capsule);
+						Check(cudaGetLastError());
+					}
+
+					Check(cudaMemcpyAsync(m_Readback.data(), m_Particles.Data, (size_t)Count * sizeof(SnowParticle), cudaMemcpyDeviceToHost, m_Stream));
+					Check(cudaStreamSynchronize(m_Stream));
+					for (const SnowParticle& P : m_Readback)
+					{
+						if (!std::isfinite(P.Position.x + P.Position.y + P.Position.z + P.Velocity.x + P.Velocity.y + P.Velocity.z + P.Elastic.Determinant() + P.PlasticVolume))
+						{
+							throw std::runtime_error("CUDA snow produced a non-finite state");
+						}
+					}
+					Particles.swap(m_Readback);
+					Error.clear();
 					return true;
-				    const int Count = (int)Particles.size(), Width = (int)ceilf((S.BoundsMax.x - S.BoundsMin.x) / S.CellSize) + 1;
-				    const int Height = (int)ceilf((S.BoundsMax.y - S.BoundsMin.y) / S.CellSize) + 1, Depth = (int)ceilf((S.BoundsMax.z - S.BoundsMin.z) / S.CellSize) + 1;
-				    const int Cells = Width * Height * Depth;
-				    m_Particles.Reserve(Count);
-				    m_Stress.Reserve(Count);
-				    m_Next.Reserve(Count);
-				    m_Grid.Reserve(Cells);
-				    m_Heads.Reserve(Cells);
-				    m_Readback.resize(Count);
-				    Check(cudaMemcpyAsync(m_Particles.Data, Particles.data(), Count * sizeof(SnowParticle), cudaMemcpyHostToDevice, m_Stream));
-				    Check(cudaMemsetAsync(m_Heads.Data, 0xff, Cells * sizeof(int), m_Stream));
-				    Prepare<<<(Count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Stress.Data, m_Heads.Data, m_Next.Data, Count, Width, Height, S);
-				    Check(cudaGetLastError());
-				    OrderCells<<<(Cells + 255) / 256, 256, 0, m_Stream>>>(m_Heads.Data, m_Next.Data, Cells);
-				    Check(cudaGetLastError());
-				    ToGrid<<<(Cells + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Stress.Data, m_Heads.Data, m_Next.Data, m_Grid.Data, Count, Width, Height, Depth, Dt, S, Capsule);
-				    Check(cudaGetLastError());
-				    ToParticles<<<(Count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Grid.Data, Count, Width, Height, Dt, S, Capsule);
-				    Check(cudaGetLastError());
-				    Check(cudaMemcpyAsync(m_Readback.data(), m_Particles.Data, Count * sizeof(SnowParticle), cudaMemcpyDeviceToHost, m_Stream));
-				    Check(cudaStreamSynchronize(m_Stream));
-				    for (const SnowParticle &P : m_Readback)
-					if (!std::isfinite(P.Position.x + P.Position.y + P.Position.z + P.Velocity.x + P.Velocity.y + P.Velocity.z + P.Elastic.Determinant() + P.PlasticVolume))
-					    throw std::runtime_error("CUDA snow produced a non-finite state");
-				    Particles.swap(m_Readback);
-				    Error.clear();
-				    return true;
 				}
-				catch (const std::exception &E)
+				catch (const std::exception& E)
 				{
-				    if (m_Stream)
-					cudaStreamSynchronize(m_Stream);
-				    Error = E.what();
-				    return false;
+					if (m_Stream)
+					{
+						cudaStreamSynchronize(m_Stream);
+					}
+					UploadDirty = true;
+					Error = E.what();
+					return false;
 				}
 			}
 		};

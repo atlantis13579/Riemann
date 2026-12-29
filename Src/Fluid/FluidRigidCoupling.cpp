@@ -16,14 +16,14 @@ namespace Riemann
 {
 	namespace
 	{
-		constexpr float Pi = 3.14159265358979323846f;
-		constexpr float MinimumScale = 1.0e-6f;
-		constexpr int MaximumSamplesPerAxis = 16;
+		constexpr float kPi = 3.14159265358979323846f;
+		constexpr float kMinimumScale = 1.0e-6f;
+		constexpr int kMaximumSamplesPerAxis = 16;
 
-		struct ForceAtPoint
+		struct DragAtPoint
 		{
 			Vector3 Position;
-			Vector3 Force;
+			Vector3 DragForce;
 		};
 
 		bool IsFiniteVector(const Vector3& Value)
@@ -33,7 +33,7 @@ namespace Riemann
 
 		bool AreSettingsValid(const FluidRigidCouplingSettings& Settings)
 		{
-			return Settings.SamplesPerAxis >= 1 && Settings.SamplesPerAxis <= MaximumSamplesPerAxis
+			return Settings.SamplesPerAxis >= 1 && Settings.SamplesPerAxis <= kMaximumSamplesPerAxis
 				&& std::isfinite(Settings.QuadraticDragCoefficient) && Settings.QuadraticDragCoefficient >= 0.0f
 				&& std::isfinite(Settings.ViscousDragCoefficient) && Settings.ViscousDragCoefficient >= 0.0f
 				&& std::isfinite(Settings.MaxLinearAcceleration) && Settings.MaxLinearAcceleration > 0.0f
@@ -48,13 +48,18 @@ namespace Riemann
 			Samples->reserve((size_t)SamplesPerAxis * (size_t)SamplesPerAxis * (size_t)SamplesPerAxis);
 			const Vector3 Size = Box.Max - Box.Min;
 			for (int Z = 0; Z < SamplesPerAxis; ++Z)
-			for (int Y = 0; Y < SamplesPerAxis; ++Y)
-			for (int X = 0; X < SamplesPerAxis; ++X)
 			{
-				const Vector3 Fraction(((float)X + 0.5f) / (float)SamplesPerAxis,
-					((float)Y + 0.5f) / (float)SamplesPerAxis,
-					((float)Z + 0.5f) / (float)SamplesPerAxis);
-				Samples->push_back(Box.Min + Size * Fraction);
+				for (int Y = 0; Y < SamplesPerAxis; ++Y)
+				{
+					for (int X = 0; X < SamplesPerAxis; ++X)
+					{
+						const Vector3 Fraction(
+							((float)X + 0.5f) / (float)SamplesPerAxis,
+							((float)Y + 0.5f) / (float)SamplesPerAxis,
+							((float)Z + 0.5f) / (float)SamplesPerAxis);
+						Samples->push_back(Box.Min + Size * Fraction);
+					}
+				}
 			}
 		}
 
@@ -64,16 +69,20 @@ namespace Riemann
 			Samples->clear();
 			Samples->reserve((size_t)SamplesPerAxis * (size_t)SamplesPerAxis * (size_t)SamplesPerAxis);
 			for (int Z = 0; Z < SamplesPerAxis; ++Z)
-			for (int Y = 0; Y < SamplesPerAxis; ++Y)
-			for (int X = 0; X < SamplesPerAxis; ++X)
 			{
-				const Vector3 UnitPosition(
-					2.0f * ((float)X + 0.5f) / (float)SamplesPerAxis - 1.0f,
-					2.0f * ((float)Y + 0.5f) / (float)SamplesPerAxis - 1.0f,
-					2.0f * ((float)Z + 0.5f) / (float)SamplesPerAxis - 1.0f);
-				if (UnitPosition.SquareLength() <= 1.0f)
+				for (int Y = 0; Y < SamplesPerAxis; ++Y)
 				{
-					Samples->push_back(Sphere.Center + UnitPosition * Sphere.Radius);
+					for (int X = 0; X < SamplesPerAxis; ++X)
+					{
+						const Vector3 UnitPosition(
+							2.0f * ((float)X + 0.5f) / (float)SamplesPerAxis - 1.0f,
+							2.0f * ((float)Y + 0.5f) / (float)SamplesPerAxis - 1.0f,
+							2.0f * ((float)Z + 0.5f) / (float)SamplesPerAxis - 1.0f);
+						if (UnitPosition.SquareLength() <= 1.0f)
+						{
+							Samples->push_back(Sphere.Center + UnitPosition * Sphere.Radius);
+						}
+					}
 				}
 			}
 			if (Samples->empty())
@@ -93,7 +102,8 @@ namespace Riemann
 
 		bool EvaluateCoupling(const FluidSimulation* Fluid,
 			const FluidRigidCouplingSettings& Settings, const RigidBodyDynamic* Rigid,
-			FluidRigidCouplingResult* Result, std::vector<ForceAtPoint>* PointForces)
+			FluidRigidCouplingResult* Result, std::vector<DragAtPoint>* DragPoints,
+			std::vector<FluidRigidObstacle>* OutObstacles)
 		{
 			if (Result == nullptr)
 			{
@@ -106,8 +116,10 @@ namespace Riemann
 			{
 				return false;
 			}
-			if (PointForces != nullptr)
-			    PointForces->clear();
+			if (DragPoints != nullptr)
+			{
+				DragPoints->clear();
+			}
 			const FluidSimulationSettings& FluidSettings = Fluid->GetSettings();
 			if (!IsFiniteVector(FluidSettings.Gravity) || !std::isfinite(FluidSettings.RestDensity)
 				|| FluidSettings.RestDensity <= 0.0f || !std::isfinite(FluidSettings.DynamicViscosity)
@@ -128,6 +140,8 @@ namespace Riemann
 				float SphereRadius = 0.0f;
 				float ShapeVolume = 0.0f;
 				bool IsBox = false;
+				const Transform ShapeTransform = Rigid->GetGeometryTransform(GeometryObject);
+
 				if (const AxisAlignedBox3* Box = GeometryObject->GetShapeObj<AxisAlignedBox3>())
 				{
 					BoxSize = Box->Max - Box->Min;
@@ -138,6 +152,18 @@ namespace Riemann
 					}
 					BuildBoxSamples(*Box, Settings.SamplesPerAxis, &LocalSamples);
 					IsBox = true;
+					if (OutObstacles != nullptr)
+					{
+						FluidRigidObstacle Obs;
+						Obs.Type = FluidRigidObstacle::Box;
+						Obs.Position = ShapeTransform * ((Box->Min + Box->Max) * 0.5f);
+						Obs.Rotation = ShapeTransform.quat;
+						Obs.HalfExtent = BoxSize * 0.5f;
+						Obs.LinearVelocity = Rigid->V + Rigid->W.Cross(Obs.Position - Rigid->X);
+						Obs.AngularVelocity = Rigid->W;
+						Obs.Radius = Obs.HalfExtent.Length();
+						OutObstacles->push_back(Obs);
+					}
 				}
 				else if (const Sphere3* Sphere = GeometryObject->GetShapeObj<Sphere3>())
 				{
@@ -148,6 +174,18 @@ namespace Riemann
 						continue;
 					}
 					BuildSphereSamples(*Sphere, Settings.SamplesPerAxis, &LocalSamples);
+					if (OutObstacles != nullptr)
+					{
+						FluidRigidObstacle Obs;
+						Obs.Type = FluidRigidObstacle::Sphere;
+						Obs.Position = ShapeTransform * Sphere->Center;
+						Obs.Rotation = ShapeTransform.quat;
+						Obs.HalfExtent = Vector3(SphereRadius, SphereRadius, SphereRadius);
+						Obs.LinearVelocity = Rigid->V + Rigid->W.Cross(Obs.Position - Rigid->X);
+						Obs.AngularVelocity = Rigid->W;
+						Obs.Radius = SphereRadius;
+						OutObstacles->push_back(Obs);
+					}
 				}
 				else
 				{
@@ -160,9 +198,8 @@ namespace Riemann
 				}
 				const float SampleCount = (float)LocalSamples.size();
 				const float SampleVolume = ShapeVolume / SampleCount;
-				const float EquivalentRadius = std::cbrt(3.0f * ShapeVolume / (4.0f * Pi));
-				const float ViscousLength = 6.0f * Pi * EquivalentRadius / SampleCount;
-				const Transform ShapeTransform = Rigid->GetGeometryTransform(GeometryObject);
+				const float EquivalentRadius = std::cbrt(3.0f * ShapeVolume / (4.0f * kPi));
+				const float ViscousLength = 6.0f * kPi * EquivalentRadius / SampleCount;
 				Result->SampleCount += (int)LocalSamples.size();
 
 				for (const Vector3& LocalPosition : LocalSamples)
@@ -185,12 +222,12 @@ namespace Riemann
 					const Vector3 RelativeVelocity = FluidVelocity - BodyVelocity;
 					const float RelativeSpeed = RelativeVelocity.Length();
 					Vector3 DragForce = Vector3::Zero();
-					if (RelativeSpeed > MinimumScale)
+					if (RelativeSpeed > kMinimumScale)
 					{
 						const Vector3 Direction = RelativeVelocity / RelativeSpeed;
 						const float ProjectedArea = IsBox
 							? CalculateBoxProjectedArea(BoxSize, ShapeTransform, Direction)
-							: Pi * SphereRadius * SphereRadius;
+							: kPi * SphereRadius * SphereRadius;
 						const float QuadraticScale = 0.5f * Density * Settings.QuadraticDragCoefficient
 							* (ProjectedArea / SampleCount) * RelativeSpeed;
 						const float ViscousScale = FluidSettings.DynamicViscosity
@@ -214,8 +251,10 @@ namespace Riemann
 					Result->DisplacedMass += DisplacedMass;
 					Result->SubmergedVolume += SampleVolume * Occupancy;
 					Result->ActiveSampleCount++;
-					if (PointForces != nullptr)
-					    PointForces->push_back({Position, SampleForce});
+					if (DragPoints != nullptr && DragForce.SquareLength() > 1.0e-4f)
+					{
+						DragPoints->push_back({ Position, DragForce });
+					}
 				}
 			}
 
@@ -224,11 +263,13 @@ namespace Riemann
 				|| !std::isfinite(Result->DisplacedMass) || !std::isfinite(Result->SubmergedVolume))
 			{
 				*Result = FluidRigidCouplingResult();
-				if (PointForces != nullptr)
-				    PointForces->clear();
+				if (DragPoints != nullptr)
+				{
+					DragPoints->clear();
+				}
 				return false;
 			}
-			Result->FeedbackPosition = Result->DisplacedMass > MinimumScale
+			Result->FeedbackPosition = Result->DisplacedMass > kMinimumScale
 				? Result->FeedbackPosition / Result->DisplacedMass : Rigid->X;
 
 			float ClampScale = 1.0f;
@@ -263,17 +304,19 @@ namespace Riemann
 			}
 
 			Result->ClampScale = ClampScale;
-			Result->Clamped = ClampScale < 1.0f - MinimumScale;
+			Result->Clamped = ClampScale < 1.0f - kMinimumScale;
 			if (Result->Clamped)
 			{
 				Result->Force *= ClampScale;
 				Result->Torque *= ClampScale;
 				Result->BuoyancyForce *= ClampScale;
 				Result->DragForce *= ClampScale;
-				if (PointForces != nullptr)
+				if (DragPoints != nullptr)
 				{
-				    for (ForceAtPoint &PointForce : *PointForces)
-					PointForce.Force *= ClampScale;
+					for (DragAtPoint& PointDrag : *DragPoints)
+					{
+						PointDrag.DragForce *= ClampScale;
+					}
 				}
 			}
 			return true;
@@ -282,11 +325,11 @@ namespace Riemann
 
 	FluidRigidCouplingSettings::FluidRigidCouplingSettings()
 		: SamplesPerAxis(4)
-		, QuadraticDragCoefficient(1.0f)
-		, ViscousDragCoefficient(1.0f)
-		, MaxLinearAcceleration(100.0f)
-		, MaxAngularAcceleration(200.0f)
-		, FeedbackRadiusScale(1.5f)
+		, QuadraticDragCoefficient(0.95f)
+		, ViscousDragCoefficient(0.5f)
+		, MaxLinearAcceleration(90.0f)
+		, MaxAngularAcceleration(180.0f)
+		, FeedbackRadiusScale(1.8f)
 	{
 	}
 
@@ -321,28 +364,36 @@ namespace Riemann
 		state.RequireUnchanged(m_Fluid);
 		state.Save(m_Settings, m_SettingsValid, m_DeltaTime, m_PendingFeedback,
 			m_LastFeedbackFailureCount, m_TotalFeedbackFailureCount);
-		if (m_Fluid)
+		if (m_Fluid != nullptr)
 		{
 			m_Fluid->CaptureState(state);
+		}
+	}
+
+	void FluidRigidCoupling::SyncObstaclesToFluid()
+	{
+		if (m_Fluid != nullptr && m_Fluid->IsInitialized())
+		{
+			m_Fluid->SetRigidObstacles(m_CollectedObstacles);
 		}
 	}
 
 	void FluidRigidCoupling::Update(float DeltaTime)
 	{
 		m_LastFeedbackFailureCount = 0;
-		if (m_Fluid && m_Fluid->IsInitialized())
+		if (m_Fluid != nullptr && m_Fluid->IsInitialized())
 		{
+			m_Fluid->SetRigidObstacles(m_CollectedObstacles);
 			for (const PendingImpulse& Feedback : m_PendingFeedback)
 			{
-				if (!m_Fluid->ApplyImpulse(Feedback.Position, Feedback.Radius, Feedback.Impulse)
-					&& !m_Fluid->ApplyImpulse(Feedback.Position, 2.0f * Feedback.Radius,
-						Feedback.Impulse))
+				if (!m_Fluid->ApplyImpulse(Feedback.Position, Feedback.Radius, Feedback.Impulse))
 				{
 					++m_LastFeedbackFailureCount;
 					++m_TotalFeedbackFailureCount;
 				}
 			}
 		}
+		m_CollectedObstacles.clear();
 		m_PendingFeedback.clear();
 		m_DeltaTime = std::isfinite(DeltaTime) && DeltaTime > 0.0f ? DeltaTime : 0.0f;
 	}
@@ -350,43 +401,24 @@ namespace Riemann
 	bool FluidRigidCoupling::ApplyForce(RigidBodyDynamic* Rigid)
 	{
 		FluidRigidCouplingResult Result;
-		std::vector<ForceAtPoint> PointForces;
-		if (!EvaluateCoupling(m_Fluid, m_Settings, Rigid, &Result, &PointForces))
+		std::vector<DragAtPoint> DragPoints;
+		if (!EvaluateCoupling(m_Fluid, m_Settings, Rigid, &Result, &DragPoints, &m_CollectedObstacles))
 		{
 			return false;
 		}
 
 		Rigid->ApplyForce(Result.Force);
 		Rigid->ApplyTorgue(Result.Torque);
-		if (m_DeltaTime <= 0.0f || PointForces.empty())
-		{
-			return true;
-		}
 
-		const Vector3 CellSize = m_Fluid->GetCellSize();
-		const float FeedbackRadius = std::max(m_Fluid->GetSettings().SmoothingRadius,
-			std::max(CellSize.x, std::max(CellSize.y, CellSize.z)))
-			* m_Settings.FeedbackRadiusScale;
-		if (!std::isfinite(FeedbackRadius) || FeedbackRadius <= 0.0f)
-		{
-			return true;
-		}
-		m_PendingFeedback.reserve(m_PendingFeedback.size() + PointForces.size());
-		for (const ForceAtPoint& PointForce : PointForces)
-		{
-			const Vector3 Impulse = -PointForce.Force * m_DeltaTime;
-			if (IsFiniteVector(Impulse) && !Impulse.IsZero())
-			{
-				m_PendingFeedback.push_back({ PointForce.Position, Impulse, FeedbackRadius });
-			}
-		}
+		// Two-way momentum and volume displacement are enforced directly by the moving
+		// rigid-body SOLID boundaries and SDF collisions inside the FLIP solver.
 		return true;
 	}
 
 	bool FluidRigidCoupling::Evaluate(const RigidBodyDynamic* Rigid,
 		FluidRigidCouplingResult* Result) const
 	{
-		return EvaluateCoupling(m_Fluid, m_Settings, Rigid, Result, nullptr);
+		return EvaluateCoupling(m_Fluid, m_Settings, Rigid, Result, nullptr, nullptr);
 	}
 
 	bool FluidRigidCoupling::IsValid() const

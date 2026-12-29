@@ -383,35 +383,57 @@ namespace Riemann
 
 	void RopeSystem::Simulate(float dt)
 	{
-	    if (!std::isfinite(dt) || dt <= 1.0e-8f)
-		return;
-	    m_BodyStartStates.clear();
-	    for (const BodyAttachment &attachment : m_BodyAttachments)
-	    {
-		RigidBodyDynamic *body = attachment.Body ? attachment.Body->CastDynamic() : nullptr;
-		if (body && !body->Freezing && body->InvMass > 0.0f)
+		if (!std::isfinite(dt) || dt <= 1.0e-8f)
 		{
-		    const auto found = std::find_if(m_BodyStartStates.begin(), m_BodyStartStates.end(),
-						    [body](const BodyState &entry)
-						    {
-							return entry.Body == body;
-						    });
-		    if (found == m_BodyStartStates.end())
-		    {
-			BodyState state;
-			state.Body = body;
-			state.Position = body->X;
-			state.Rotation = body->Q;
-			m_BodyStartStates.push_back(state);
-			body->X += body->V * dt;
-			body->Q = AdvanceRotation(body->Q, body->W, dt);
-		    }
+			return;
 		}
+		m_BodyStartStates.clear();
+		for (const BodyAttachment& attachment : m_BodyAttachments)
+		{
+			RigidBodyDynamic* body = attachment.Body ? attachment.Body->CastDynamic() : nullptr;
+			if (body && !body->Freezing && body->InvMass > 0.0f)
+			{
+				const std::vector<BodyState>::iterator found = std::find_if(
+					m_BodyStartStates.begin(), m_BodyStartStates.end(),
+					[body](const BodyState& entry)
+					{
+						return entry.Body == body;
+					});
+				if (found == m_BodyStartStates.end())
+				{
+					const bool worldManaged = body->IslandSleepManaged || !body->mGeometryHandles.empty();
+					Vector3 baseV = body->V;
+					Vector3 baseW = body->W;
+					if (!worldManaged && !body->Sleeping)
+					{
+						const Vector3 gravityAccel = body->DisableGravity ? Vector3::Zero() : m_Settings.Gravity;
+						baseV += (gravityAccel + body->ExtForce * body->InvMass) * dt;
+						baseW += (body->GetInverseInertia_WorldSpace() * body->ExtTorque) * dt;
+						body->ExtForce = Vector3::Zero();
+						body->ExtTorque = Vector3::Zero();
+					}
+
+					BodyState state;
+					state.Body = body;
+					state.Position = body->X;
+					state.Rotation = body->Q;
+					state.BaseLinearVelocity = baseV;
+					state.BaseAngularVelocity = baseW;
+					state.PredictedPosition = body->X + baseV * dt;
+					state.PredictedRotation = AdvanceRotation(body->Q, baseW, dt);
+					state.WorldManaged = worldManaged;
+					m_BodyStartStates.push_back(state);
+					body->X = state.PredictedPosition;
+					body->Q = state.PredictedRotation;
+				}
+			}
 		}
 		for (Collider& collider : m_Colliders)
 		{
-			collider.WorldTransform = collider.Body ? Transform(collider.Body->BodyLocalToWorld(collider.LocalTransform.pos),
-				collider.Body->Q * collider.LocalTransform.quat) : collider.LocalTransform;
+			collider.WorldTransform = collider.Body
+				? Transform(collider.Body->BodyLocalToWorld(collider.LocalTransform.pos),
+					collider.Body->Q * collider.LocalTransform.quat)
+				: collider.LocalTransform;
 		}
 
 		const float dtSquared = dt * dt;
@@ -434,26 +456,52 @@ namespace Riemann
 			SolveDistanceConstraints(dt);
 			SolvePins();
 			SolveBodyAttachments();
+			for (Collider& collider : m_Colliders)
+			{
+				if (collider.Body != nullptr)
+				{
+					collider.WorldTransform = Transform(
+						collider.Body->BodyLocalToWorld(collider.LocalTransform.pos),
+						collider.Body->Q * collider.LocalTransform.quat);
+				}
+			}
 			SolveCollisions();
+		}
+
+		for (Collider& collider : m_Colliders)
+		{
+			collider.PreviousTransform = collider.WorldTransform;
 		}
 
 		for (const BodyState& state : m_BodyStartStates)
 		{
 			RigidBodyDynamic* body = state.Body->CastDynamic();
-			const Vector3 linearVelocity = (body->X - state.Position) / dt;
-			const Vector3 angularVelocity = RotationVelocity(state.Rotation, body->Q, dt);
-			const bool changed = (linearVelocity - body->V).SquareLength() + (angularVelocity - body->W).SquareLength() > 1.0e-10f;
+			const Vector3 deltaV = (body->X - state.PredictedPosition) / dt;
+			const Vector3 deltaW = RotationVelocity(state.PredictedRotation, body->Q, dt);
+			const Vector3 linearVelocity = state.BaseLinearVelocity + deltaV;
+			const Vector3 angularVelocity = state.BaseAngularVelocity + deltaW;
+			const bool changed = deltaV.SquareLength() + deltaW.SquareLength() > 1.0e-10f
+				|| (linearVelocity - body->V).SquareLength() + (angularVelocity - body->W).SquareLength() > 1.0e-10f;
 			body->V = linearVelocity;
 			body->W = angularVelocity;
-			body->X = state.Position;
-			body->Q = state.Rotation;
+			if (state.WorldManaged)
+			{
+				body->X = state.Position;
+				body->Q = state.Rotation;
+			}
+			else
+			{
+				body->UpdateGeometries();
+			}
 			if (changed)
-			    body->Wakeup();
+			{
+				body->Wakeup();
+			}
 		}
 		for (size_t i = 0; i < m_Particles.size(); ++i)
-		    m_CollisionStartPositions[i] = m_Particles[i].Position;
-		for (Collider &collider : m_Colliders)
-		    collider.PreviousTransform = collider.WorldTransform;
+		{
+			m_CollisionStartPositions[i] = m_Particles[i].Position;
+		}
 		m_PreviousDt = dt;
 		UpdateRenderGeometries();
 	}
@@ -539,39 +587,49 @@ namespace Riemann
 	void RopeSystem::ApplyCollision(int indexA, int indexB, float fraction, const Vector3& normal,
 		float depth, const Vector3& colliderDisplacement)
 	{
-	    if (depth <= 0.0f || !std::isfinite(depth) || !Finite(normal))
-		return;
-	    RopeParticle &a = m_Particles[(size_t)indexA];
-	    RopeParticle &b = m_Particles[(size_t)indexB];
-	    const float gradientA = indexA == indexB ? 1.0f : 1.0f - fraction;
-	    const float gradientB = indexA == indexB ? 0.0f : fraction;
-	    const float weightA = ParticleWeight(a);
-	    const float weightB = ParticleWeight(b);
-	    const float denominator = weightA * gradientA * gradientA + weightB * gradientB * gradientB;
-	    if (denominator <= 1.0e-10f)
-		return;
-	    const Vector3 correctionA = normal * (depth * weightA * gradientA / denominator);
-	    const Vector3 correctionB = normal * (depth * weightB * gradientB / denominator);
-	    a.Position += correctionA;
-	    a.PreviousPosition += correctionA;
-	    if (indexA != indexB)
-	    {
-		b.Position += correctionB;
-		b.PreviousPosition += correctionB;
-	    }
+		if (depth <= 0.0f || !std::isfinite(depth) || !Finite(normal))
+		{
+			return;
+		}
+		RopeParticle& a = m_Particles[(size_t)indexA];
+		RopeParticle& b = m_Particles[(size_t)indexB];
+		const float gradientA = indexA == indexB ? 1.0f : 1.0f - fraction;
+		const float gradientB = indexA == indexB ? 0.0f : fraction;
+		const float weightA = ParticleWeight(a);
+		const float weightB = ParticleWeight(b);
+		const float denominator = weightA * gradientA * gradientA + weightB * gradientB * gradientB;
+		if (denominator <= 1.0e-10f)
+		{
+			return;
+		}
 
-		// Remove incoming relative motion without adding energy from depenetration.
-		const Vector3 displacement = (a.Position - a.PreviousPosition) * gradientA
+		// Measure relative motion before depenetration so depth is neither lost nor double-counted.
+		const Vector3 preDisplacement = (a.Position - a.PreviousPosition) * gradientA
 			+ (b.Position - b.PreviousPosition) * gradientB - colliderDisplacement;
-		const float normalMotion = displacement.Dot(normal);
-		const Vector3 tangent = displacement - normal * normalMotion;
+		const float preNormalMotion = preDisplacement.Dot(normal);
+
+		const Vector3 correctionA = normal * (depth * weightA * gradientA / denominator);
+		const Vector3 correctionB = normal * (depth * weightB * gradientB / denominator);
+		a.Position += correctionA;
+		if (indexA != indexB)
+		{
+			b.Position += correctionB;
+		}
+
+		const float targetNormalMotion = std::max(0.0f, preNormalMotion);
+		const float normalShift = (preNormalMotion + depth) - targetNormalMotion;
+		const float normalImpulse = std::max(depth, -preNormalMotion);
+		const Vector3 tangent = preDisplacement - normal * preNormalMotion;
 		const float tangentLength = tangent.Length();
 		const float friction = tangentLength > 1.0e-8f
-			? std::min(1.0f, m_Settings.CollisionFriction * (depth + std::max(0.0f, -normalMotion)) / tangentLength) : 0.0f;
-		const Vector3 removed = normal * std::min(0.0f, normalMotion) + tangent * friction;
-		a.PreviousPosition += removed * (weightA * gradientA / denominator);
+			? std::min(1.0f, m_Settings.CollisionFriction * normalImpulse / tangentLength)
+			: 0.0f;
+		const Vector3 previousDelta = normal * normalShift + tangent * friction;
+		a.PreviousPosition += previousDelta * (weightA * gradientA / denominator);
 		if (indexA != indexB)
-		    b.PreviousPosition += removed * (weightB * gradientB / denominator);
+		{
+			b.PreviousPosition += previousDelta * (weightB * gradientB / denominator);
+		}
 	}
 
 	void RopeSystem::SolveSegmentCollision(int indexA, int indexB, const Collider& collider)

@@ -1310,7 +1310,7 @@ void TestPhysXBroadPhasePorts()
 		RigidBodyParam param;
 		param.rigidType = (i % 3) == 0 ? RigidType::Dynamic : RigidType::Static;
 		RigidBody* body = RigidBody::CreateRigidBody(param, Transform(center));
-		body->AddGeometry(GeometryFactory::CreateOBB(center, Vector3(0.42f)));
+		body->AddGeometry(GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(0.42f)));
 		bodies.push_back(body);
 		body->GetGeometries(&geoms);
 	}
@@ -1318,7 +1318,7 @@ void TestPhysXBroadPhasePorts()
 	RigidBodyParam dynamicParam;
 	dynamicParam.rigidType = RigidType::Dynamic;
 	RigidBody* largeBody = RigidBody::CreateRigidBody(dynamicParam, Transform(Vector3(9.0f, 4.0f, 0.4f)));
-	largeBody->AddGeometry(GeometryFactory::CreateOBB(Vector3(9.0f, 4.0f, 0.4f), Vector3(2.5f, 2.0f, 0.8f)));
+	largeBody->AddGeometry(GeometryFactory::CreateOBB(Vector3::Zero(), Vector3(2.5f, 2.0f, 0.8f)));
 	bodies.push_back(largeBody);
 	largeBody->GetGeometries(&geoms);
 

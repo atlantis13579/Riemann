@@ -2674,44 +2674,38 @@ namespace Riemann
 			{
 				const ConvexMeshFace& F = Hull.Faces[I];
 				const Vector3& Normal = F.plane.Normal;
-				int Dominant = 0;
-				for (int Axis = 1; Axis < 3; ++Axis)
-				{
-					if (std::abs(Normal[Axis]) > std::abs(Normal[Dominant]))
-					{
-						Dominant = Axis;
-					}
-				}
-				const int X = (Dominant + 1) % 3, Y = (Dominant + 2) % 3;
 				const Vector3& Origin = Hull.Vertices[Hull.Indices[F.first]];
-				float ScaleX = 0.0f, ScaleY = 0.0f;
-				for (int J = 0; J < F.numVerties; ++J)
-				{
-					const Vector3& P = Hull.Vertices[Hull.Indices[F.first + J]];
-					ScaleX = std::max(ScaleX, std::abs(P[X]));
-					ScaleY = std::max(ScaleY, std::abs(P[Y]));
-				}
-				const int Ex = ScaleX > 0.0f ? std::ilogb(ScaleX) : 0;
-				const int Ey = ScaleY > 0.0f ? std::ilogb(ScaleY) : 0;
-				const float Ox = std::scalbn(Origin[X], -Ex), Oy = std::scalbn(Origin[Y], -Ey);
-				float Area = 0.0f, Ax = 0.0f, Ay = 0.0f;
+				const double Ox = (double)Origin.x;
+				const double Oy = (double)Origin.y;
+				const double Oz = (double)Origin.z;
+				double CrossX = 0.0;
+				double CrossY = 0.0;
+				double CrossZ = 0.0;
+				double Ax = 0.0;
+				double Ay = 0.0;
+				double Az = 0.0;
 				for (int J = 1; J < F.numVerties; ++J)
 				{
 					const Vector3& P = Hull.Vertices[Hull.Indices[F.first + J]];
-					const float Bx = std::scalbn(P[X], -Ex) - Ox, By = std::scalbn(P[Y], -Ey) - Oy;
-					Area += std::fma(Ax, By, -Ay * Bx);
+					const double Bx = (double)P.x - Ox;
+					const double By = (double)P.y - Oy;
+					const double Bz = (double)P.z - Oz;
+					CrossX += std::fma(Ay, Bz, -Az * By);
+					CrossY += std::fma(Az, Bx, -Ax * Bz);
+					CrossZ += std::fma(Ax, By, -Ay * Bx);
 					Ax = Bx;
 					Ay = By;
+					Az = Bz;
 				}
-				const float Orientation = Area * Normal[Dominant];
-				if (!std::isfinite(Orientation) || Orientation == 0)
+				const double Orientation = CrossX * (double)Normal.x + CrossY * (double)Normal.y + CrossZ * (double)Normal.z;
+				if (!std::isfinite(Orientation) || Orientation == 0.0)
 				{
 					throw std::invalid_argument("Degenerate destruction hull polygon");
 				}
-				if (Orientation > 0)
+				if (Orientation > 0.0)
 				{
-				    std::reverse(Hull.Indices + F.first, Hull.Indices + F.first + F.numVerties);
-				    ++Changed;
+					std::reverse(Hull.Indices + F.first, Hull.Indices + F.first + F.numVerties);
+					++Changed;
 				}
 			}
 			return Changed;

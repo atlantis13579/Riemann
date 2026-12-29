@@ -40,7 +40,9 @@
 #include "../Renderer/RiemannRenderer.h"
 #include "../Src/Collision/GeometryObject.h"
 #include "../Src/Collision/GeometryQuery.h"
+#include "../Src/CollisionPrimitive/AxisAlignedBox3.h"
 #include "../Src/CollisionPrimitive/PrimitiveType.h"
+#include "../Src/CollisionPrimitive/Sphere3.h"
 #include "../Src/CollisionPrimitive/TriangleMesh.h"
 #include "../Src/Fluid/AerodynamicsRigidCoupling.h"
 #include "../Src/Fluid/AerodynamicsSimulation.h"
@@ -607,13 +609,13 @@ namespace Riemann
 			}
 
 			const float SplashRadius = std::min(
-				std::max(2.0f * InteractionRadius, 4.0f * MinimumCellSize),
-				0.3f * MinimumExtent);
+				std::max(1.8f * InteractionRadius, 4.5f * MinimumCellSize),
+				0.32f * MinimumExtent);
 			const Vector3 SplashDirection = SafeUnitVector(Settings.Gravity * -1.0f,
 				Vector3::UnitY());
-			const Vector3 SplashCenter = SurfacePoint - SplashDirection * (0.25f * SplashRadius);
-			const float SplashSpeed = std::max(3.0f, std::min(8.0f,
-				4.0f * InteractionStrength / Settings.RestDensity));
+			const Vector3 SplashCenter = SurfacePoint - SplashDirection * (0.20f * SplashRadius);
+			const float SplashSpeed = std::max(5.5f, std::min(10.5f,
+				4.5f * InteractionStrength / Settings.RestDensity));
 			const float HemisphereVolume = 2.0943951f * SplashRadius * SplashRadius * SplashRadius;
 			const float SplashMass = Settings.RestDensity * HemisphereVolume;
 			const bool BroadSplash = Simulation.ApplyImpulse(SplashCenter, SplashRadius,
@@ -622,8 +624,98 @@ namespace Riemann
 			const float CoreRadius = 0.55f * SplashRadius;
 			const float CoreVolume = 2.0943951f * CoreRadius * CoreRadius * CoreRadius;
 			const bool CoreSplash = Simulation.ApplyImpulse(SplashCenter, CoreRadius,
-				SplashDirection * (Settings.RestDensity * CoreVolume * SplashSpeed * 0.75f));
+				SplashDirection * (Settings.RestDensity * CoreVolume * SplashSpeed * 0.85f));
 			return BroadSplash || CoreSplash;
+		}
+
+		void ConfigureFluidQualitySettings(int Quality, FluidBackend Backend, FluidSimulationSettings* Settings)
+		{
+			const bool IsCPU = (Backend == FluidBackend::CPU || Backend == FluidBackend::SIMD);
+			if (IsCPU)
+			{
+				if (Quality == 0)
+				{
+					Settings->Resolution = Vector3i(40, 24, 24);
+					Settings->ParticleSpacing = 0.165f;
+				}
+				else if (Quality == 2)
+				{
+					Settings->Resolution = Vector3i(64, 40, 40);
+					Settings->ParticleSpacing = 0.105f;
+				}
+				else
+				{
+					Settings->Resolution = Vector3i(48, 32, 32);
+					Settings->ParticleSpacing = 0.135f;
+				}
+			}
+			else
+			{
+				if (Quality == 0)
+				{
+					Settings->Resolution = Vector3i(64, 40, 40);
+					Settings->ParticleSpacing = 0.105f;
+				}
+				else if (Quality == 2)
+				{
+					Settings->Resolution = Vector3i(96, 64, 64);
+					Settings->ParticleSpacing = 0.062f;
+				}
+				else
+				{
+					Settings->Resolution = Vector3i(80, 48, 48);
+					Settings->ParticleSpacing = 0.072f;
+				}
+			}
+			Settings->SmoothingRadius = Settings->ParticleSpacing * 2.0f;
+		}
+
+		void SyncSceneRigidObstaclesToFluid(SceneWorld* World, FluidSimulation* Fluid)
+		{
+			if (World == nullptr || Fluid == nullptr || !Fluid->IsInitialized())
+			{
+				return;
+			}
+			std::vector<FluidRigidObstacle> Obstacles;
+			for (const SceneObjectInstance& Object : World->GetObjects())
+			{
+				if (Object.GeometryPtr == nullptr)
+				{
+					continue;
+				}
+				RigidBody* Body = Object.GeometryPtr->GetParent<RigidBody>();
+				RigidBodyDynamic* Dynamic = Body != nullptr ? Body->CastDynamic() : nullptr;
+				if (Dynamic == nullptr)
+				{
+					continue;
+				}
+				const Transform ShapeTransform = Dynamic->GetGeometryTransform(Object.GeometryPtr);
+				if (const AxisAlignedBox3* Box = Object.GeometryPtr->GetShapeObj<AxisAlignedBox3>())
+				{
+					FluidRigidObstacle Obs;
+					Obs.Type = FluidRigidObstacle::Box;
+					Obs.Position = ShapeTransform * ((Box->Min + Box->Max) * 0.5f);
+					Obs.Rotation = ShapeTransform.quat;
+					Obs.HalfExtent = (Box->Max - Box->Min) * 0.5f;
+					Obs.LinearVelocity = Dynamic->V + Dynamic->W.Cross(Obs.Position - Dynamic->X);
+					Obs.AngularVelocity = Dynamic->W;
+					Obs.Radius = Obs.HalfExtent.Length();
+					Obstacles.push_back(Obs);
+				}
+				else if (const Sphere3* Sphere = Object.GeometryPtr->GetShapeObj<Sphere3>())
+				{
+					FluidRigidObstacle Obs;
+					Obs.Type = FluidRigidObstacle::Sphere;
+					Obs.Position = ShapeTransform * Sphere->Center;
+					Obs.Rotation = ShapeTransform.quat;
+					Obs.HalfExtent = Vector3(Sphere->Radius, Sphere->Radius, Sphere->Radius);
+					Obs.LinearVelocity = Dynamic->V + Dynamic->W.Cross(Obs.Position - Dynamic->X);
+					Obs.AngularVelocity = Dynamic->W;
+					Obs.Radius = Sphere->Radius;
+					Obstacles.push_back(Obs);
+				}
+			}
+			Fluid->SetRigidObstacles(Obstacles);
 		}
 
 		FluidBackend ParseFluidBackend(const std::string& Name)
@@ -634,7 +726,7 @@ namespace Riemann
 			return FluidBackend::CUDA;
 		    if (Name == "metal")
 			return FluidBackend::Metal;
-		    if (Name == "compute" || Name == "compute_shader")
+		    if (Name == "compute" || Name == "computeshader" || Name == "compute_shader")
 			return FluidBackend::ComputeShader;
 		    return FluidBackend::CPU;
 		}
@@ -846,13 +938,16 @@ namespace Riemann
 	WorldViewer::~WorldViewer()
 	{
 #ifdef RIEMANN_ROBOTICS_TRAINING
-	    if (m_RoboticsTraining)
-		m_RoboticsTraining->stop();
+		if (m_RoboticsTraining)
+		{
+			m_RoboticsTraining->stop();
+		}
 #endif
 		DeactivateFieldSimulation();
 		if (m_RenderThread)
 		{
-			m_RenderThread->Submit([](Renderer& renderer) {
+			m_RenderThread->SubmitAndWait([](Renderer& renderer)
+			{
 				renderer.SetImguiDrawCallback(nullptr, nullptr);
 				renderer.Reset();
 			});
@@ -941,17 +1036,37 @@ namespace Riemann
 			settings.MaxTimeStep = desc.MaxTimeStep;
 			settings.MaxSubsteps = desc.MaxSubsteps;
 			settings.PressureIterations = desc.PressureIterations;
+			m_FluidQuality = 1;
+			m_FluidRenderTime = 0.0f;
+			m_FluidRefraction = 0.032f;
+			m_FluidFoam = 0.0f;
+			m_FluidCaustics = 0.0f;
 			m_FluidSimulation.reset(new FluidSimulation(settings));
 			if (!m_FluidSimulation->IsInitialized())
 			{
 				m_FluidSimulation.reset();
 				return false;
 			}
+			// If GPU fell back to CPU, re-initialize with interactive CPU grid & spacing
+			const FluidBackend ActiveBackend = m_FluidSimulation->GetBackend();
+			if ((ActiveBackend == FluidBackend::CPU || ActiveBackend == FluidBackend::SIMD)
+				&& settings.Resolution.x >= 64)
+			{
+				ConfigureFluidQualitySettings(m_FluidQuality, ActiveBackend, &settings);
+				settings.Backend = ActiveBackend;
+				m_FluidSimulation.reset(new FluidSimulation(settings));
+				if (!m_FluidSimulation->IsInitialized())
+				{
+					m_FluidSimulation.reset();
+					return false;
+				}
+			}
 			for (const SceneFieldRegion& region : desc.Regions)
 			{
 				m_FluidSimulation->AddFluidBox(region.Min, region.Max,
 					region.SetVelocity ? region.Velocity : Vector3::Zero());
 			}
+			SyncSceneRigidObstaclesToFluid(m_World.get(), m_FluidSimulation.get());
 			if (desc.RigidCoupling)
 			{
 				m_FluidCoupling = new FluidRigidCoupling(m_FluidSimulation.get());
@@ -972,12 +1087,12 @@ namespace Riemann
 		if (desc.Type == "aerodynamics3d")
 		{
 			const Riemann::AerodynamicsSimulationSettings& Settings = desc.Aerodynamics;
-			// Renderers without native density-volume support can still draw the
-			// simulation through the marching-cubes mesh fallback, so only the
-			// missing render thread and region overrides disqualify the demo.
-			if (Settings.Algorithm == AerodynamicsAlgorithm::Incompressible
-				&& (!m_RenderThread || !desc.Regions.empty()))
+			// The marching-cubes mesh fallback supports renderers without native density volumes,
+			// and SubmitGasDensity safely no-ops in headless mode when m_RenderThread is null.
+			if (Settings.Algorithm == AerodynamicsAlgorithm::Incompressible && !desc.Regions.empty())
+			{
 				return false;
+			}
 			AerodynamicsRigidCouplingSettings Coupling;
 			Coupling.SurfaceSamplesPerAxis = desc.SurfaceSamplesPerAxis; Coupling.DragCoefficient = desc.DragCoefficient;
 			Coupling.MaxLinearAcceleration = desc.MaxLinearAcceleration; Coupling.MaxAngularAcceleration = desc.MaxAngularAcceleration;
@@ -1015,8 +1130,13 @@ namespace Riemann
 		if (wasActive && m_RenderThread != nullptr)
 		{
 			m_RenderThread->Submit([](Renderer& renderer) {
+				renderer.ClearFluidParticles();
 				renderer.DeleteMesh("fluid_demo.water");
 				renderer.DeleteMesh("fluid_demo.tank");
+				renderer.DeleteMesh("fluid_demo.tank.seabed");
+				renderer.DeleteMesh("fluid_demo.tank.base");
+				renderer.DeleteMesh("fluid_demo.tank.frame");
+				renderer.DeleteMesh("fluid_demo.tank.glass");
 			});
 		}
 	}
@@ -1024,37 +1144,79 @@ namespace Riemann
 
 	void WorldViewer::UpdateFluidDemo()
 	{
-	    if (!m_FluidDemoActive || m_FluidSimulation == nullptr)
-		return;
-	    m_FluidSimulation->Step(1.0f / 60.0f);
-	    if ((++m_FluidRenderFrame & 1) == 0 || m_ViewerPaused)
+		if (!m_FluidDemoActive || m_FluidSimulation == nullptr)
 		{
-			SubmitFluidSurface();
+			return;
 		}
+		SyncSceneRigidObstaclesToFluid(m_World.get(), m_FluidSimulation.get());
+		m_FluidRenderTime += 1.0f / 60.0f;
+		m_FluidSimulation->Step(1.0f / 60.0f);
+		++m_FluidRenderFrame;
+		SubmitFluidSurface();
 	}
 
 	void WorldViewer::SubmitFluidSurface()
 	{
-	    if (!m_FluidDemoActive || m_FluidSimulation == nullptr || m_RenderThread == nullptr)
-		return;
-	    std::shared_ptr<RenderMeshDesc> surface(new RenderMeshDesc());
-	    if (!BuildWaterSurfaceMesh(*m_FluidSimulation, "fluid_demo.water", surface.get()))
-		return;
-	    surface->WorldTransform = m_FluidSimulation->GetContainerTransform() * surface->WorldTransform;
-	    if (surface->Vertices.size() > (size_t)std::numeric_limits<int>::max() || surface->Indices.size() > (size_t)std::numeric_limits<int>::max())
-		return;
-	    m_RenderThread->Submit([surface](Renderer &renderer)
-				   {
-				       RenderTransformUpdate transform;
-				       transform.Id = surface->Id;
-				       transform.WorldTransform = surface->WorldTransform;
-				       renderer.UpdateTransform(transform);
-				       renderer.UpdateMeshGeometry(surface->Id.c_str(),
-								   surface->Vertices.empty() ? nullptr : surface->Vertices.data(),
-								   (int)surface->Vertices.size(),
-								   surface->Indices.empty() ? nullptr : surface->Indices.data(),
-								   (int)surface->Indices.size());
-				   });
+		if (!m_FluidDemoActive || m_FluidSimulation == nullptr || m_RenderThread == nullptr)
+		{
+			return;
+		}
+		if (m_RenderThread->SupportsFluidParticles())
+		{
+			std::shared_ptr<FluidRenderDesc> fluidRender(new FluidRenderDesc());
+			std::vector<FluidRenderParticle> simParticles;
+			if (!m_FluidSimulation->BuildRenderParticles(&simParticles))
+			{
+				return;
+			}
+			fluidRender->Particles.resize(simParticles.size());
+			for (size_t Index = 0; Index < simParticles.size(); ++Index)
+			{
+				fluidRender->Particles[Index].X = simParticles[Index].X;
+				fluidRender->Particles[Index].Y = simParticles[Index].Y;
+				fluidRender->Particles[Index].Z = simParticles[Index].Z;
+				fluidRender->Particles[Index].PackedAttr = simParticles[Index].PackedAttr;
+			}
+			const FluidSimulationSettings& settings = m_FluidSimulation->GetSettings();
+			fluidRender->ContainerTransform = m_FluidSimulation->GetContainerTransform();
+			fluidRender->BoundsMin = settings.BoundsMin;
+			fluidRender->BoundsMax = settings.BoundsMax;
+			fluidRender->ParticleSpacing = settings.ParticleSpacing;
+			fluidRender->ParticleRadius = settings.ParticleSpacing * 1.65f;
+			fluidRender->Time = m_FluidRenderTime;
+			fluidRender->RefractionStrength = m_FluidRefraction;
+			fluidRender->FoamIntensity = m_FluidFoam;
+			fluidRender->CausticsIntensity = m_FluidCaustics;
+			fluidRender->Enabled = true;
+			m_RenderThread->Submit([fluidRender](Renderer& renderer)
+			{
+				renderer.UpdateFluidParticles(*fluidRender);
+			});
+			return;
+		}
+
+		std::shared_ptr<RenderMeshDesc> surface(new RenderMeshDesc());
+		if (!BuildWaterSurfaceMesh(*m_FluidSimulation, "fluid_demo.water", surface.get()))
+		{
+			return;
+		}
+		surface->WorldTransform = m_FluidSimulation->GetContainerTransform() * surface->WorldTransform;
+		if (surface->Vertices.size() > (size_t)std::numeric_limits<int>::max() || surface->Indices.size() > (size_t)std::numeric_limits<int>::max())
+		{
+			return;
+		}
+		m_RenderThread->Submit([surface](Renderer& renderer)
+		{
+			RenderTransformUpdate transform;
+			transform.Id = surface->Id;
+			transform.WorldTransform = surface->WorldTransform;
+			renderer.UpdateTransform(transform);
+			renderer.UpdateMeshGeometry(surface->Id.c_str(),
+				surface->Vertices.empty() ? nullptr : surface->Vertices.data(),
+				(int)surface->Vertices.size(),
+				surface->Indices.empty() ? nullptr : surface->Indices.data(),
+				(int)surface->Indices.size());
+		});
 	}
 
 	void WorldViewer::DeactivateFieldSimulation()
@@ -1396,27 +1558,48 @@ namespace Riemann
 		}
 		else if (const RobotController* Robot = m_World->GetRobotDemoController())
 		{
+			const Vector3 previousRobotPos = Robot->GetPosition();
 			#ifdef RIEMANN_ROBOTICS_TRAINING
-			if (m_RoboticsTrainingMode && m_RoboticsTraining && m_RenderThread->IsActive())
+			if (m_RoboticsTrainingMode && m_RoboticsTraining && m_RenderThread && m_RenderThread->IsActive())
 			{
 				m_World->ShowRoboticsTrainingSnapshot(m_RoboticsTraining->snapshot(),
 					m_RoboticsTrainingShowAll, size_t(m_RoboticsTrainingSelected));
 			}
 			else
 			#endif
-			m_World->Step(dt);
-			if (!m_RobotAutoWalk
-#ifdef RIEMANN_ROBOTICS_TRAINING
-				&& !m_RoboticsTrainingMode
-#endif
-			)
 			{
-				m_CamCenter = Robot->GetPosition();
-				UpdateCamera();
+				m_World->Step(dt);
+			}
+#ifdef RIEMANN_ROBOTICS_TRAINING
+			if (!m_RoboticsTrainingMode)
+#endif
+			{
+				if (!m_RobotAutoWalk)
+				{
+					m_CamCenter = Robot->GetPosition();
+					UpdateCamera();
+				}
+				else
+				{
+					const Vector3 travel = Robot->GetPosition() - previousRobotPos;
+					m_CamCenter += travel;
+					if (!travel.IsZero())
+					{
+						UpdateCamera();
+					}
+				}
 			}
 		}
 		else if (!m_AerodynamicsSimulation || !m_AerodynamicsPaused)
-		    m_World->Step(dt);
+		{
+			m_World->Step(dt);
+		}
+		if (m_FluidDemoActive && m_FluidSimulation != nullptr)
+		{
+			const FluidSimulationSettings& fluidSettings = m_FluidSimulation->GetSettings();
+			m_World->EnforceTankContainment(m_FluidSimulation->GetContainerTransform(),
+				fluidSettings.BoundsMin, fluidSettings.BoundsMax);
+		}
 		UpdateGasDemo();
 		UpdateWaxDemo(dt);
 		UpdateSnowDemo(dt);
@@ -1918,10 +2101,10 @@ namespace Riemann
 			m_TankDragY = y;
 			if (DeltaX == 0 && DeltaY == 0)
 			    return;
-			m_TankTiltX = std::max(-1.35f, std::min(1.35f,
-				m_TankTiltX + (float)DeltaY * 0.005f));
-			m_TankTiltZ = std::max(-1.35f, std::min(1.35f,
-				m_TankTiltZ - (float)DeltaX * 0.005f));
+			const float stepTiltX = std::max(-0.16f, std::min(0.16f, (float)DeltaY * 0.005f));
+			const float stepTiltZ = std::max(-0.16f, std::min(0.16f, -(float)DeltaX * 0.005f));
+			m_TankTiltX = std::max(-1.35f, std::min(1.35f, m_TankTiltX + stepTiltX));
+			m_TankTiltZ = std::max(-1.35f, std::min(1.35f, m_TankTiltZ + stepTiltZ));
 			Quaternion RotationX;
 			RotationX.FromRotateX(m_TankTiltX);
 			Quaternion RotationZ;
@@ -1933,21 +2116,35 @@ namespace Riemann
 				m_TankRotation = NewRotation;
 				const Transform ContainerTransform(
 					m_TankCenter - NewRotation * m_TankCenter, NewRotation);
+				const FluidSimulationSettings& fluidSettings = m_FluidSimulation->GetSettings();
+				m_World->EnforceTankContainment(ContainerTransform,
+					fluidSettings.BoundsMin, fluidSettings.BoundsMax);
 				m_FluidSimulation->SetContainerTransform(ContainerTransform);
 				m_FluidRenderFrame = 1;
 				if (m_RenderThread)
 				{
 					const Transform WaterTransform = ContainerTransform * Transform(m_TankCenter);
 					m_RenderThread->Submit([ContainerTransform, WaterTransform](Renderer& renderer) {
-						RenderTransformUpdate tankUpdate;
-						tankUpdate.Id = "fluid_demo.tank";
-						tankUpdate.WorldTransform = ContainerTransform;
-						renderer.UpdateTransform(tankUpdate);
+						const char* tankParts[] = {
+							"fluid_demo.tank",
+							"fluid_demo.tank.seabed",
+							"fluid_demo.tank.base",
+							"fluid_demo.tank.frame",
+							"fluid_demo.tank.glass"
+						};
+						for (int i = 0; i < 5; ++i)
+						{
+							RenderTransformUpdate tankUpdate;
+							tankUpdate.Id = tankParts[i];
+							tankUpdate.WorldTransform = ContainerTransform;
+							renderer.UpdateTransform(tankUpdate);
+						}
 						RenderTransformUpdate waterUpdate;
 						waterUpdate.Id = "fluid_demo.water";
 						waterUpdate.WorldTransform = WaterTransform;
 						renderer.UpdateTransform(waterUpdate);
 					});
+					SubmitFluidSurface();
 				}
 			}
 			return;
@@ -2171,7 +2368,7 @@ namespace Riemann
 		}
 		snprintf(fpsText, sizeof(fpsText), "Render: %.1f FPS", renderFps);
 		imguiDrawText(width - 10, meshTool ? 12 : 30, IMGUI_ALIGN_RIGHT, fpsText, imguiRGBA(230, 235, 240, 255));
-		if (m_FluidDemoActive)
+		if (fluidPanel.Active)
 		{
 			imguiDrawText(width - 10, 48, IMGUI_ALIGN_RIGHT,
 				"LMB click water: large splash; LMB drag empty: tilt tank",
@@ -2360,13 +2557,30 @@ namespace Riemann
 		}
 		if (fluidPanel.Active)
 		{
-			imguiLabel("3D Fluid");
+			imguiLabel("3D Fluid (FLIP + MGPCG)");
 			const char* backends[] = { "CPU", "SIMD", "CUDA", "DirectCompute", "Metal" };
 			imguiLabel("Fluid backend");
 			const int previousBackend = fluidPanel.Backend;
 			imguiCombo("", &fluidPanel.Backend, backends, 5, true, fluidPanel.Available);
-			const bool changed = fluidPanel.Backend != previousBackend && fluidPanel.Available[fluidPanel.Backend];
+			const bool backendChanged = fluidPanel.Backend != previousBackend && fluidPanel.Available[fluidPanel.Backend];
+
+			const char* qualities[] = { "Realtime", "High", "Ultra" };
+			imguiLabel("Particle quality");
+			const int previousQuality = fluidPanel.Quality;
+			imguiCombo("", &fluidPanel.Quality, qualities, 3);
+			const bool qualityChanged = fluidPanel.Quality != previousQuality;
+
+			bool paramsChanged = false;
+			paramsChanged = imguiSlider("Fluidity (FLIP)", &fluidPanel.FlipRatio, 0.70f, 0.99f, 0.005f) || paramsChanged;
+			paramsChanged = imguiSlider("Viscosity", &fluidPanel.Viscosity, 0.0f, 0.20f, 0.002f) || paramsChanged;
+			paramsChanged = imguiSlider("Refraction", &fluidPanel.Refraction, 0.0f, 0.10f, 0.002f) || paramsChanged;
+			const bool triggerWave = imguiButton("Wave Slosh");
+
 			snprintf(text, sizeof(text), "Running: %s", backends[fluidPanel.ActualBackend]);
+			imguiValue(text);
+			snprintf(text, sizeof(text), "Particles: %zu", fluidPanel.ParticleCount);
+			imguiValue(text);
+			snprintf(text, sizeof(text), "Solve: %.1f ms", fluidPanel.SolveMilliseconds);
 			imguiValue(text);
 			if (!fluidPanel.Status.empty())
 			{
@@ -2375,11 +2589,26 @@ namespace Riemann
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
 			if (fluidPanel.SceneGeneration == m_ImguiFluidPanel.SceneGeneration)
 			{
-				if (changed)
+				if (backendChanged || qualityChanged)
 				{
 					m_ImguiFluidPanel.Backend = fluidPanel.Backend;
+					m_ImguiFluidPanel.Quality = fluidPanel.Quality;
 					m_ImguiPendingFluidPanel = fluidPanel;
 					m_ImguiPendingFluidApply = true;
+				}
+				if (paramsChanged || triggerWave)
+				{
+					m_ImguiFluidPanel.FlipRatio = fluidPanel.FlipRatio;
+					m_ImguiFluidPanel.Viscosity = fluidPanel.Viscosity;
+					m_ImguiFluidPanel.Refraction = fluidPanel.Refraction;
+					m_ImguiFluidPanel.Foam = fluidPanel.Foam;
+					m_ImguiFluidPanel.Caustics = fluidPanel.Caustics;
+					m_ImguiPendingFluidPanel = fluidPanel;
+					if (triggerWave)
+					{
+						m_ImguiPendingFluidPanel.TriggerWave = true;
+					}
+					m_ImguiPendingFluidParams = true;
 				}
 			}
 			hasDemoSolverSettings = true;
@@ -2988,23 +3217,61 @@ namespace Riemann
 			}
 			m_RenderBindings.push_back(binding);
 		}
+		std::shared_ptr<FluidRenderDesc> initialFluidRender;
 		if (m_FluidDemoActive && m_FluidSimulation != nullptr)
 		{
 			const SceneFieldSimulationDesc& Field = m_World->GetFieldSimulation();
 			const size_t tankMeshBegin = meshes.size();
-			BuildAabbWireMesh(Box3(Field.BoundsMin, Field.BoundsMax), "fluid_demo.tank",
-				Vector4(0.35f, 0.72f, 0.95f, 1.0f), &meshes);
+			if (m_RenderThread && m_RenderThread->SupportsFluidParticles())
+			{
+				BuildFluidTankMeshes(Box3(Field.BoundsMin, Field.BoundsMax), "fluid_demo.tank", &meshes);
+			}
+			else
+			{
+				BuildAabbWireMesh(Box3(Field.BoundsMin, Field.BoundsMax), "fluid_demo.tank",
+					Vector4(0.35f, 0.72f, 0.95f, 1.0f), &meshes);
+			}
 			for (size_t index = tankMeshBegin; index < meshes.size(); ++index)
 			{
 				meshes[index].WorldTransform = m_FluidSimulation->GetContainerTransform()
 					* meshes[index].WorldTransform;
 			}
-			RenderMeshDesc waterSurface;
-			if (BuildWaterSurfaceMesh(*m_FluidSimulation, "fluid_demo.water", &waterSurface))
+			if (m_RenderThread && m_RenderThread->SupportsFluidParticles())
 			{
-				waterSurface.WorldTransform = m_FluidSimulation->GetContainerTransform()
-					* waterSurface.WorldTransform;
-				meshes.push_back(std::move(waterSurface));
+				std::vector<FluidRenderParticle> simParticles;
+				if (m_FluidSimulation->BuildRenderParticles(&simParticles))
+				{
+					initialFluidRender.reset(new FluidRenderDesc());
+					initialFluidRender->Particles.resize(simParticles.size());
+					for (size_t i = 0; i < simParticles.size(); ++i)
+					{
+						initialFluidRender->Particles[i].X = simParticles[i].X;
+						initialFluidRender->Particles[i].Y = simParticles[i].Y;
+						initialFluidRender->Particles[i].Z = simParticles[i].Z;
+						initialFluidRender->Particles[i].PackedAttr = simParticles[i].PackedAttr;
+					}
+					const FluidSimulationSettings& fSettings = m_FluidSimulation->GetSettings();
+					initialFluidRender->ContainerTransform = m_FluidSimulation->GetContainerTransform();
+					initialFluidRender->BoundsMin = fSettings.BoundsMin;
+					initialFluidRender->BoundsMax = fSettings.BoundsMax;
+					initialFluidRender->ParticleSpacing = fSettings.ParticleSpacing;
+					initialFluidRender->ParticleRadius = fSettings.ParticleSpacing * 1.65f;
+					initialFluidRender->Time = m_FluidRenderTime;
+					initialFluidRender->RefractionStrength = m_FluidRefraction;
+					initialFluidRender->FoamIntensity = m_FluidFoam;
+					initialFluidRender->CausticsIntensity = m_FluidCaustics;
+					initialFluidRender->Enabled = true;
+				}
+			}
+			else
+			{
+				RenderMeshDesc waterSurface;
+				if (BuildWaterSurfaceMesh(*m_FluidSimulation, "fluid_demo.water", &waterSurface))
+				{
+					waterSurface.WorldTransform = m_FluidSimulation->GetContainerTransform()
+						* waterSurface.WorldTransform;
+					meshes.push_back(std::move(waterSurface));
+				}
 			}
 		}
 		if (m_Wax)
@@ -3056,7 +3323,7 @@ namespace Riemann
 			}
 			const RenderMode renderMode = m_RenderMode;
 			std::shared_ptr<std::vector<RenderMeshDesc> > renderMeshes(new std::vector<RenderMeshDesc>(std::move(meshes)));
-			m_RenderThread->Submit([renderMeshes, camera, light, renderMode, gasVolume](Renderer& renderer) {
+			m_RenderThread->Submit([renderMeshes, camera, light, renderMode, gasVolume, initialFluidRender](Renderer& renderer) {
 				renderer.Reset();
 				renderer.SetRenderMode(renderMode);
 				renderer.SetCamera(camera);
@@ -3066,7 +3333,13 @@ namespace Riemann
 					renderer.AddMesh(mesh);
 				}
 				if (gasVolume)
-				    renderer.UpdateDensityVolume(*gasVolume);
+				{
+					renderer.UpdateDensityVolume(*gasVolume);
+				}
+				if (initialFluidRender)
+				{
+					renderer.UpdateFluidParticles(*initialFluidRender);
+				}
 			});
 		}
 
@@ -3795,6 +4068,7 @@ namespace Riemann
 		bool pendingAerodynamicsApply = false;
 		FluidPanelState pendingFluid;
 		bool pendingFluidApply = false;
+		bool pendingFluidParams = false;
 		bool pendingBunnyPressChange = false;
 		BunnyPressPanelState pendingBunnyPress;
 		bool pendingRestartScene = false;
@@ -3852,7 +4126,10 @@ namespace Riemann
 			m_ImguiPendingAerodynamicsApply = false;
 			pendingFluid = m_ImguiPendingFluidPanel;
 			pendingFluidApply = m_ImguiPendingFluidApply;
+			pendingFluidParams = m_ImguiPendingFluidParams;
 			m_ImguiPendingFluidApply = false;
+			m_ImguiPendingFluidParams = false;
+			m_ImguiPendingFluidPanel.TriggerWave = false;
 			pendingBunnyPressChange = m_ImguiPendingBunnyPressChange;
 			pendingBunnyPress = m_ImguiPendingBunnyPressPanel;
 			m_ImguiPendingBunnyPressChange = false;
@@ -4053,15 +4330,19 @@ namespace Riemann
 			const SceneFieldSimulationDesc& desc = m_World->GetFieldSimulation();
 			settings.Backend = static_cast<FluidBackend>(std::max(0, std::min(pendingFluid.Backend, 4)));
 			settings.AllowBackendFallback = desc.AllowBackendFallback;
+			m_FluidQuality = std::max(0, std::min(pendingFluid.Quality, 2));
+			ConfigureFluidQualitySettings(m_FluidQuality, settings.Backend, &settings);
 			std::unique_ptr<FluidSimulation> next(new FluidSimulation(settings));
 			bool ready = next->IsInitialized();
 			if (ready)
 			{
+				next->SetContainerTransform(m_FluidSimulation->GetContainerTransform());
 				for (const SceneFieldRegion& region : desc.Regions)
 				{
 					next->AddFluidBox(region.Min, region.Max,
 						region.SetVelocity ? region.Velocity : Vector3::Zero());
 				}
+				SyncSceneRigidObstaclesToFluid(m_World.get(), next.get());
 				FluidRigidCoupling* nextCoupling = nullptr;
 				if (desc.RigidCoupling)
 				{
@@ -4103,8 +4384,26 @@ namespace Riemann
 			}
 			std::lock_guard<std::mutex> lock(m_ImguiMutex);
 			m_ImguiFluidPanel.Status = ready
-				? (m_FluidSimulation->GetBackend() == settings.Backend ? "Fluid backend applied" : "Fluid backend applied on another backend")
+				? (m_FluidSimulation->GetBackend() == settings.Backend ? "Fluid settings applied" : "Applied on fallback backend")
 				: "Backend unavailable";
+		}
+		if (pendingFluidParams && m_FluidSimulation && pendingFluid.SceneGeneration == m_SceneGeneration)
+		{
+			FluidSimulationSettings& mutableSettings = m_FluidSimulation->GetMutableSettings();
+			mutableSettings.FlipRatio = pendingFluid.FlipRatio;
+			mutableSettings.DynamicViscosity = pendingFluid.Viscosity;
+			m_FluidRefraction = pendingFluid.Refraction;
+			m_FluidFoam = pendingFluid.Foam;
+			m_FluidCaustics = pendingFluid.Caustics;
+			if (pendingFluid.TriggerWave)
+			{
+				const Vector3 center = (mutableSettings.BoundsMin + mutableSettings.BoundsMax) * 0.5f;
+				const Vector3 leftWavePos(mutableSettings.BoundsMin.x + 2.2f, mutableSettings.BoundsMin.y + 1.8f, center.z);
+				const Vector3 waveImpulse(mutableSettings.RestDensity * 45.0f, mutableSettings.RestDensity * 14.0f, 0.0f);
+				m_FluidSimulation->ApplyImpulse(m_FluidSimulation->GetContainerTransform().LocalToWorld(leftWavePos),
+					3.4f, m_FluidSimulation->GetContainerTransform().LocalToWorldDirection(waveImpulse));
+			}
+			SubmitFluidSurface();
 		}
 		if (pendingBunnyPressChange && pendingBunnyPress.SceneGeneration == m_SceneGeneration && m_World)
 		{
@@ -4495,10 +4794,24 @@ namespace Riemann
 			{
 				m_ImguiFluidPanel.SceneGeneration = m_SceneGeneration;
 				m_ImguiFluidPanel.Backend = static_cast<int>(m_FluidSimulation->GetBackend());
+				m_ImguiFluidPanel.Quality = m_FluidQuality;
+				m_ImguiFluidPanel.FlipRatio = m_FluidSimulation->GetSettings().FlipRatio;
+				m_ImguiFluidPanel.Viscosity = m_FluidSimulation->GetSettings().DynamicViscosity;
+				m_ImguiFluidPanel.Refraction = m_FluidRefraction;
+				m_ImguiFluidPanel.Foam = m_FluidFoam;
+				m_ImguiFluidPanel.Caustics = m_FluidCaustics;
+				m_ImguiFluidPanel.TriggerWave = false;
 				m_ImguiFluidPanel.Status.clear();
 				m_ImguiPendingFluidApply = false;
+				m_ImguiPendingFluidParams = false;
 			}
 			m_ImguiFluidPanel.ActualBackend = static_cast<int>(m_FluidSimulation->GetBackend());
+			m_ImguiFluidPanel.ParticleCount = m_FluidSimulation->GetParticleCount();
+			m_ImguiFluidPanel.SolveMilliseconds = m_FluidSimulation->GetLastSolveMilliseconds();
+			if (!m_FluidSimulation->GetBackendError().empty())
+			{
+				m_ImguiFluidPanel.Status = m_FluidSimulation->GetBackendError();
+			}
 		}
 		m_ImguiBunnyPressPanel.Active = m_World && m_World->HasBunnyPress();
 		if (m_ImguiBunnyPressPanel.Active && !m_ImguiPendingBunnyPressChange)

@@ -79,6 +79,12 @@ namespace Riemann
 		const std::string& GetName() const { return Name; }
 		void SetName(const std::string& NameIn) { Name = NameIn; }
 
+		virtual TDynamicAttributeBase* Clone(DynamicMesh* NewParent) const
+		{
+			(void)NewParent;
+			return nullptr;
+		}
+
 		virtual void OnNewVertex(int VertexID, bool bInserted) {}
 		virtual void OnRemoveVertex(int VertexID) {}
 		virtual void OnNewTriangle(int TriangleID, bool bInserted) {}
@@ -428,7 +434,7 @@ namespace Riemann
 
 		AttribValueType GetDefaultAttributeValue() const { return (AttribValueType)0; }
 
-	private:
+	protected:
 		void Reparent(DynamicMesh* ParentMeshIn)
 		{
 			ParentMesh = ParentMeshIn;
@@ -549,6 +555,14 @@ namespace Riemann
 		{
 			ResizeAttribStoreIfNeeded(TriangleID);
 		}
+
+		virtual TDynamicAttributeBase* Clone(DynamicMesh* NewParent) const override
+		{
+			TDynamicMeshTriangleAttribute<AttribValueType, AttribDimension>* Copy =
+				new TDynamicMeshTriangleAttribute<AttribValueType, AttribDimension>(*this);
+			Copy->Reparent(NewParent);
+			return Copy;
+		}
 	};
 
 
@@ -601,6 +615,14 @@ namespace Riemann
 			}
 			this->AttribValues[TriangleID] = Value;
 		}
+
+		virtual TDynamicAttributeBase* Clone(DynamicMesh* NewParent) const override
+		{
+			TDynamicMeshScalarTriangleAttribute<RealType>* Copy =
+				new TDynamicMeshScalarTriangleAttribute<RealType>(*this);
+			Copy->Reparent(NewParent);
+			return Copy;
+		}
 	};
 
 	template<typename AttribValueType, int AttribDimension>
@@ -634,9 +656,16 @@ namespace Riemann
 
 		const DynamicMesh* GetParent() const { return Parent; }
 		DynamicMesh* GetParent() { return Parent; }
-	private:
+	protected:
 		void Reparent(DynamicMesh* NewParent) { Parent = NewParent; }
 	public:
+		virtual TDynamicAttributeBase* Clone(DynamicMesh* NewParent) const override
+		{
+			TDynamicVertexAttribute<AttribValueType, AttribDimension>* Copy =
+				new TDynamicVertexAttribute<AttribValueType, AttribDimension>(*this);
+			Copy->Reparent(NewParent);
+			return Copy;
+		}
 		void Initialize(AttribValueType InitialValue = (AttribValueType)0);
 
 		void SetNewValue(int NewVertexID, const AttribValueType* Data);
@@ -1162,6 +1191,7 @@ namespace Riemann
 		friend class DynamicMesh;
 
 		void Initialize(int MaxVertexID, int MaxTriangleID);
+		void Copy(const DynamicMeshAttributeSet& Other);
 
 		void OnNewTriangle(int TriangleID, bool bInserted);
 		void OnNewVertex(int VertexID, bool bInserted);

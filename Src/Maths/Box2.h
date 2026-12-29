@@ -39,6 +39,11 @@ namespace Maths
 
 		explicit TAABB2<T>(const TVector2<T>* v, size_t Num)
 		{
+			if (v == nullptr || Num == 0)
+			{
+				*this = TAABB2<T>::Empty();
+				return;
+			}
 			Min = Max = v[0];
 			for (size_t i = 1; i < Num; ++i)
 			{
@@ -156,12 +161,12 @@ namespace Maths
 
 		inline TVector2<T> GetCenter() const
 		{
-			return (Min + Max) * (T)0.5;
+			return (Min + Max) / (T)2;
 		}
 
 		inline TVector2<T> GetExtent() const
 		{
-			return (Max - Min) * (T)0.5;
+			return (Max - Min) / (T)2;
 		}
 
 		inline TVector2<T> GetSize() const

@@ -630,7 +630,7 @@ namespace Riemann
                                    atIndex:i];
                     }
                     [Encoder setBytes:&constants length:sizeof(constants) atIndex:8];
-                    [Encoder setThreadgroupMemoryLength:256 * sizeof(float) atIndex:0];
+                    [Encoder setThreadgroupMemoryLength:static_cast<NSUInteger>(groupSize) * sizeof(float) atIndex:0];
                     [Encoder dispatchThreadgroups:MTLSizeMake((threads + groupSize - 1) / groupSize, 1, 1)
                             threadsPerThreadgroup:MTLSizeMake(groupSize, 1, 1)];
                 }
@@ -753,6 +753,11 @@ namespace Riemann
 
 			void Reserve(size_t slot, size_t bytes)
 			{
+				if (slot >= m_Buffers.size())
+				{
+					throw std::runtime_error("CUDA workspace slot out of range");
+				}
+				DeviceScope scope(Device);
 				if (bytes > m_Capacity[slot])
 				{
 					void* allocation = nullptr;
@@ -764,15 +769,29 @@ namespace Riemann
 			}
 			void Upload(size_t slot, const void* source, size_t bytes)
 			{
+				DeviceScope scope(Device);
 				Reserve(slot, bytes);
 				Check(cudaMemcpyAsync(m_Buffers[slot], source, bytes, cudaMemcpyHostToDevice, Stream));
 			}
 			void Download(size_t slot, void* output, size_t bytes)
 			{
+				if (slot >= m_Buffers.size())
+				{
+					throw std::runtime_error("CUDA workspace slot out of range");
+				}
+				DeviceScope scope(Device);
 				Check(cudaMemcpyAsync(output, m_Buffers[slot], bytes, cudaMemcpyDeviceToHost, Stream));
 				Check(cudaStreamSynchronize(Stream));
 			}
-			template<class T> T* Data(size_t slot) { return static_cast<T*>(m_Buffers[slot]); }
+			template<class T>
+			T* Data(size_t slot)
+			{
+				if (slot >= m_Buffers.size())
+				{
+					throw std::runtime_error("CUDA workspace slot out of range");
+				}
+				return static_cast<T*>(m_Buffers[slot]);
+			}
 			cudaStream_t Stream = nullptr;
 			int Device = 0;
 

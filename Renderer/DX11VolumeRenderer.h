@@ -65,14 +65,23 @@ namespace Riemann
 			return SUCCEEDED(Device->CreateRasterizerState(&Raster, &m_Raster));
 		}
 
-		void Clear() { m_Texture.Reset(); m_DensityView.Reset(); m_Description = DensityVolumeDesc(); m_ThermalUpload.clear(); }
+		void Clear()
+		{
+			m_Texture.Reset();
+			m_DensityView.Reset();
+			m_Description = DensityVolumeDesc();
+			m_HasThermal = false;
+			m_ThermalUpload.clear();
+		}
 
 		bool Update(ID3D11Device* Device, ID3D11DeviceContext* Context, const DensityVolumeDesc& Volume)
 		{
 		    if (!Volume.IsValid())
+		    {
 			return false;
+		    }
 		    const bool Thermal = !Volume.Incandescence.empty();
-		    if (!m_Texture || Volume.Resolution != m_Description.Resolution || Thermal != !m_Description.Incandescence.empty())
+		    if (!m_Texture || Volume.Resolution != m_Description.Resolution || Thermal != m_HasThermal)
 		    {
 			D3D11_TEXTURE3D_DESC Texture = {};
 			Texture.Width = Volume.Resolution.x;
@@ -85,7 +94,9 @@ namespace Riemann
 			Microsoft::WRL::ComPtr<ID3D11Texture3D> NewTexture;
 			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> NewView;
 			if (FAILED(Device->CreateTexture3D(&Texture, nullptr, &NewTexture)) || FAILED(Device->CreateShaderResourceView(NewTexture.Get(), nullptr, &NewView)))
+			{
 			    return false;
+			}
 			m_Texture = NewTexture;
 			m_DensityView = NewView;
 		    }
@@ -102,7 +113,18 @@ namespace Riemann
 				Data = m_ThermalUpload.data();
 			}
 			Context->UpdateSubresource(m_Texture.Get(), 0, nullptr, Data, Pitch, Pitch * Volume.Resolution.y);
-			m_Description = Volume;
+			m_Description.BoundsMin = Volume.BoundsMin;
+			m_Description.BoundsMax = Volume.BoundsMax;
+			m_Description.Resolution = Volume.Resolution;
+			m_Description.AmbientDensity = Volume.AmbientDensity;
+			m_Description.RelativeThreshold = Volume.RelativeThreshold;
+			m_Description.Extinction = Volume.Extinction;
+			m_Description.StepScale = Volume.StepScale;
+			m_Description.Tracer = Volume.Tracer;
+			m_Description.ShadowStep = Volume.ShadowStep;
+			m_Description.CompressedColor = Volume.CompressedColor;
+			m_Description.RarefiedColor = Volume.RarefiedColor;
+			m_HasThermal = Thermal;
 			return true;
 		}
 
@@ -130,7 +152,7 @@ namespace Riemann
 		    P.Rarefied = m_Description.RarefiedColor;
 		    P.Light = V4(Unit(Light.Direction, Vector3(0, -1, 0)), std::max(0.2f, Light.Ambient));
 		    P.Control = Vector4(Cell * m_Description.StepScale, m_Description.Extinction, (float)Width, (float)Height);
-		    P.Tracer = Vector4(m_Description.Tracer ? 1.0f : 0.0f, m_Description.ShadowStep, m_Description.Incandescence.empty() ? 0.0f : 1.0f, 0);
+		    P.Tracer = Vector4(m_Description.Tracer ? 1.0f : 0.0f, m_Description.ShadowStep, m_HasThermal ? 1.0f : 0.0f, 0);
 		    Context->UpdateSubresource(m_Constants.Get(), 0, nullptr, &P, 0, 0);
 		    ID3D11Buffer *Constants = m_Constants.Get();
 		    Context->PSSetConstantBuffers(1, 1, &Constants);
@@ -163,6 +185,7 @@ namespace Riemann
 			Vector4 Compressed, Rarefied, Light, Control, Tracer;
 		};
 		DensityVolumeDesc m_Description;
+		bool m_HasThermal = false;
 		std::vector<float> m_ThermalUpload;
 		Microsoft::WRL::ComPtr<ID3D11VertexShader> m_VS;
 		Microsoft::WRL::ComPtr<ID3D11PixelShader> m_PS;

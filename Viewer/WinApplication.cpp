@@ -5,7 +5,10 @@
 #include <vector>
 
 #include <windows.h>
+#include <imm.h>
 #include <shellapi.h>
+
+#pragma comment(lib, "imm32.lib")
 
 #include "RenderThread.h"
 #include "Viewer.h"
@@ -186,6 +189,37 @@ namespace
 		input.MouseWheel = wheel;
 		g_Renderer->UpdateImguiInput(input);
 	}
+
+	char ResolveMovementKeyChar(HWND hWnd, WPARAM wParam, LPARAM lParam)
+	{
+		UINT vk = static_cast<UINT>(wParam);
+		if (vk == VK_PROCESSKEY)
+		{
+			vk = ImmGetVirtualKey(hWnd);
+		}
+		if (vk == 0u || vk == VK_PROCESSKEY)
+		{
+			const UINT scanCode = (static_cast<UINT>(lParam) >> 16) & 0xFFu;
+			if (scanCode != 0u)
+			{
+				vk = MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK);
+			}
+		}
+		if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') || vk == VK_SPACE)
+		{
+			return static_cast<char>(vk);
+		}
+		const UINT scanCode = (static_cast<UINT>(lParam) >> 16) & 0xFFu;
+		if (scanCode != 0u)
+		{
+			const UINT mappedVk = MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK);
+			if ((mappedVk >= 'A' && mappedVk <= 'Z') || (mappedVk >= '0' && mappedVk <= '9') || mappedVk == VK_SPACE)
+			{
+				return static_cast<char>(mappedVk);
+			}
+		}
+		return static_cast<char>(wParam);
+	}
 }
 
 HRESULT InitWindow(HINSTANCE hInstance, int nCmdShow)
@@ -226,6 +260,7 @@ HRESULT InitWindow(HINSTANCE hInstance, int nCmdShow)
 		return E_FAIL;
 	}
 
+	ImmAssociateContext(g_hWnd, nullptr);
 	ShowWindow(g_hWnd, nCmdShow);
 	return S_OK;
 }
@@ -371,14 +406,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_KEYDOWN:
 		if (g_Viewer)
 		{
-			g_Viewer->SetMovementKey(static_cast<char>(wParam), true);
+			g_Viewer->SetMovementKey(ResolveMovementKeyChar(hWnd, wParam, lParam), true);
 		}
 		break;
 
 	case WM_KEYUP:
 		if (g_Viewer)
 		{
-			g_Viewer->SetMovementKey(static_cast<char>(wParam), false);
+			g_Viewer->SetMovementKey(ResolveMovementKeyChar(hWnd, wParam, lParam), false);
 		}
 		break;
 

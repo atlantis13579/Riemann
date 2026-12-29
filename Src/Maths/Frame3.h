@@ -34,7 +34,7 @@ namespace Maths
 					Tangent = Normal.Cross(Vector3::UnitY());
 				}
 				Tangent = Tangent.Unit();
-				Binormal = Normal.Cross(Tangent);
+				Binormal = Tangent.Cross(Normal);
 				Binormal = Binormal.Unit();
 			}
 		}

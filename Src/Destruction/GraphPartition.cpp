@@ -195,22 +195,50 @@ namespace metis
 
     void ikvsorti(size_t n, ikv_t* base)
     {
-        std::sort(base, base + 3, [](const ikv_t& a, const ikv_t& b) { return a.key < b.key; });
+        if (n <= 1 || base == nullptr)
+        {
+            return;
+        }
+        std::sort(base, base + n, [](const ikv_t& a, const ikv_t& b)
+        {
+            return a.key < b.key;
+        });
     }
 
     void ikvsortd(size_t n, ikv_t* base)
     {
-        std::sort(base, base + 3, [](const ikv_t& a, const ikv_t& b) { return a.key > b.key; });
+        if (n <= 1 || base == nullptr)
+        {
+            return;
+        }
+        std::sort(base, base + n, [](const ikv_t& a, const ikv_t& b)
+        {
+            return a.key > b.key;
+        });
     }
 
     void isortd(size_t n, int* base)
     {
-        std::sort(base, base + 3, [](int a, int b) { return a > b; });
+        if (n <= 1 || base == nullptr)
+        {
+            return;
+        }
+        std::sort(base, base + n, [](int a, int b)
+        {
+            return a > b;
+        });
     }
 
     void rkvsortd(size_t n, rkv_t* base)
     {
-        std::sort(base, base + 3, [](const rkv_t& a, const rkv_t& b) { return a.key > b.key; });
+        if (n <= 1 || base == nullptr)
+        {
+            return;
+        }
+        std::sort(base, base + n, [](const rkv_t& a, const rkv_t& b)
+        {
+            return a.key > b.key;
+        });
     }
 
     #define ListInsert(n, lind, lptr, i) \
@@ -8755,31 +8783,73 @@ namespace Riemann
 	static bool BuildCsrFromConnectionGraph(const std::vector<int>& nodes, const ConnectionGraph* graph, std::map<int, int>& node_to_index, std::vector<metis::idx_t>& xadj, std::vector<metis::idx_t>& adjncy, std::vector<metis::idx_t>& adjwgt)
 	{
 		node_to_index.clear();
-		for (size_t i = 0; i < nodes.size(); ++i)
+		xadj.clear();
+		adjncy.clear();
+		adjwgt.clear();
+		if (graph == nullptr)
 		{
-			node_to_index[nodes[i]] = (int)i;
+			return false;
 		}
 
-        const ListSet<Bond>& bonds = graph->GetBonds();
+		std::vector<int> uniqueNodes;
+		uniqueNodes.reserve(nodes.size());
 		for (size_t i = 0; i < nodes.size(); ++i)
 		{
-			uint32_t node = nodes[i];
-			xadj.push_back((metis::idx_t)adjncy.size());
-			for (const Bond& b : bonds[node])
+			const int node = nodes[i];
+			if (!graph->IsValidNode(node))
 			{
-				const int other_node = b.GetOther((int)node);
-				std::map<int, int>::const_iterator it = node_to_index.find(other_node);
-				if (it == node_to_index.end())
+				continue;
+			}
+			if (node_to_index.find(node) == node_to_index.end())
+			{
+				const int mappedIndex = (int)uniqueNodes.size();
+				node_to_index[node] = mappedIndex;
+				uniqueNodes.push_back(node);
+			}
+		}
+
+		const size_t vertexCount = uniqueNodes.size();
+		std::vector<std::map<int, metis::idx_t>> symmetricAdj(vertexCount);
+		for (size_t u = 0; u < vertexCount; ++u)
+		{
+			const int node = uniqueNodes[u];
+			const DestructionBondList& list = (*graph)[(size_t)node];
+			for (size_t bIdx = 0; bIdx < list.Bonds.size(); ++bIdx)
+			{
+				const Bond& b = list.Bonds[bIdx];
+				const int otherNode = b.GetOther(node);
+				const std::map<int, int>::const_iterator it = node_to_index.find(otherNode);
+				if (it == node_to_index.end() || it->second == (int)u)
 				{
 					continue;
 				}
-				adjncy.push_back(it->second);
-				adjwgt.push_back(NormalizeWeight(b.strength, 100.0f, 1, 1000));
+				const int v = it->second;
+				const metis::idx_t w = NormalizeWeight(b.strength, 100.0f, 1, 1000);
+				std::map<int, metis::idx_t>::iterator uv = symmetricAdj[u].find(v);
+				if (uv == symmetricAdj[u].end() || w > uv->second)
+				{
+					symmetricAdj[u][v] = w;
+				}
+				std::map<int, metis::idx_t>::iterator vu = symmetricAdj[(size_t)v].find((int)u);
+				if (vu == symmetricAdj[(size_t)v].end() || w > vu->second)
+				{
+					symmetricAdj[(size_t)v][(int)u] = w;
+				}
+			}
+		}
+
+		for (size_t u = 0; u < vertexCount; ++u)
+		{
+			xadj.push_back((metis::idx_t)adjncy.size());
+			for (std::map<int, metis::idx_t>::const_iterator it = symmetricAdj[u].begin(); it != symmetricAdj[u].end(); ++it)
+			{
+				adjncy.push_back((metis::idx_t)it->first);
+				adjwgt.push_back(it->second);
 			}
 		}
 		xadj.push_back((metis::idx_t)adjncy.size());
 
-		return true;
+		return vertexCount > 0;
 	}
 
 	bool PartitionCsrGraph(const std::vector<int>& nodes, std::vector<int>& xadj, std::vector<int>& adjncy, std::vector<int>* adjwgt, int num_part, std::vector<std::vector<int>>& parts)

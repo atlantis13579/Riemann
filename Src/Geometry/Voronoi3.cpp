@@ -5808,11 +5808,39 @@ namespace Riemann
 {
 	voro::container* CreateVoroContrainer(const std::vector<Vector3>& points, const Box3& _Bounds, const float eps)
 	{
-		const double BoundingBoxSlack = 0.01f;
+		if (points.empty())
+		{
+			return nullptr;
+		}
+
+		const float BoundingBoxSlack = 0.01f;
 
 		Box3 Bounds = _Bounds;
+		if (Bounds.Min.x > Bounds.Max.x || Bounds.Min.y > Bounds.Max.y || Bounds.Min.z > Bounds.Max.z)
+		{
+			Bounds = Box3(points.data(), points.size());
+		}
+		else
+		{
+			Bounds.Encapsulate(Box3(points.data(), points.size()));
+		}
 		Bounds = Bounds.Thicken(BoundingBoxSlack);
 		Vector3 BoundingBoxSize = Bounds.GetSize();
+		if (BoundingBoxSize.x < 1.0e-3f)
+		{
+			Bounds.Max.x = Bounds.Min.x + 1.0e-3f;
+			BoundingBoxSize.x = 1.0e-3f;
+		}
+		if (BoundingBoxSize.y < 1.0e-3f)
+		{
+			Bounds.Max.y = Bounds.Min.y + 1.0e-3f;
+			BoundingBoxSize.y = 1.0e-3f;
+		}
+		if (BoundingBoxSize.z < 1.0e-3f)
+		{
+			Bounds.Max.z = Bounds.Min.z + 1.0e-3f;
+			BoundingBoxSize.z = 1.0e-3f;
+		}
 
 		int GridCellsX, GridCellsY, GridCellsZ;
 		voro::guess_optimal((int)points.size(), BoundingBoxSize.x, BoundingBoxSize.y, BoundingBoxSize.z, GridCellsX, GridCellsY, GridCellsZ);
@@ -5822,8 +5850,9 @@ namespace Riemann
 			GridCellsX, GridCellsY, GridCellsZ, false, false, false, 10
 			);
 
-		if (eps > 0)
+		if (eps > 0.0f)
 		{
+			const double epsSq = (double)eps * (double)eps;
 			voro::voro_compute<voro::container> VoroCompute = Container->make_compute();
 			for (size_t i = 0; i < points.size(); ++i)
 			{
@@ -5835,7 +5864,7 @@ namespace Riemann
 					double dx = v.x - EX;
 					double dy = v.y - EY;
 					double dz = v.z - EZ;
-					if (dx * dx + dy * dy + dz * dz < eps)
+					if (dx * dx + dy * dy + dz * dz < epsSq)
 					{
 						continue;
 					}
@@ -5875,22 +5904,41 @@ namespace Riemann
 
 	void Voronoi3::Set(const std::vector<Vector3>& points, const Box3& bounds, const float eps)
 	{
-		mPoints = points;
-		mBounds = bounds;
-		mBounds.Encapsulate(Box3(points.data(), points.size()));
-		mBounds.Thicken(1e-3f);
 		if (mContainer)
 		{
 			delete mContainer;
+			mContainer = nullptr;
 		}
-		mContainer = CreateVoroContrainer(points, bounds, eps);
+		mPoints = points;
 		mNumPoints = points.size();
+		if (points.empty())
+		{
+			mBounds = bounds;
+			return;
+		}
+		if (bounds.Min.x <= bounds.Max.x && bounds.Min.y <= bounds.Max.y && bounds.Min.z <= bounds.Max.z)
+		{
+			mBounds = bounds;
+			mBounds.Encapsulate(Box3(points.data(), points.size()));
+		}
+		else
+		{
+			mBounds = Box3(points.data(), points.size());
+		}
+		mBounds = mBounds.Thicken(1e-3f);
+		mContainer = CreateVoroContrainer(points, mBounds, eps);
 	}
 
 	void Voronoi3::ComputeAllCells(std::vector<Cell>& cells, bool paraller_build)
 	{
+		(void)paraller_build;
+		if (mContainer == nullptr || mNumPoints == 0)
+		{
+			cells.clear();
+			return;
+		}
 		voro::voro_compute<voro::container> c = mContainer->make_compute();
-		cells.resize(mNumPoints);
+		cells.assign(mNumPoints, Cell());
 
 		voro::c_loop_all it(*mContainer);
 		voro::voronoicell_neighbor v;
@@ -5914,9 +5962,15 @@ namespace Riemann
 
 	void Voronoi3::ComputeAllNeighbors(std::vector<std::vector<int>>& neighbors, bool exclude_bounds, bool paraller_build)
 	{
+		(void)paraller_build;
+		if (mContainer == nullptr || mNumPoints == 0)
+		{
+			neighbors.clear();
+			return;
+		}
 		voro::voro_compute<voro::container> c = mContainer->make_compute();
 
-		neighbors.resize(mNumPoints);
+		neighbors.assign(mNumPoints, std::vector<int>());
 
 		voro::c_loop_all it(*mContainer);
 		voro::voronoicell_neighbor v;
@@ -5938,6 +5992,13 @@ namespace Riemann
 
 	void Voronoi3::ComputeAllEdges(std::vector<Edge>& edges, std::vector<int>& members, bool paraller_build)
 	{
+		(void)paraller_build;
+		edges.clear();
+		members.clear();
+		if (mContainer == nullptr || mNumPoints == 0)
+		{
+			return;
+		}
 		std::vector<Vector3> Vertices;
 		std::vector<int> FacesVertices;
 
@@ -5947,10 +6008,6 @@ namespace Riemann
 
 		if (it.start())
 		{
-			if (!it.start())
-			{
-				return;
-			}
 			do
 			{
 				bool success = mContainer->compute_cell(cell, it, c);

@@ -17,8 +17,15 @@ namespace Riemann
 
 		void restore(const StaticStack& rhs)
 		{
+			if (this == &rhs)
+			{
+				return;
+			}
 			m_top = rhs.m_top;
-			memcpy(m_stack, rhs.m_stack, sizeof(T) * m_top);
+			for (int i = 0; i < m_top; ++i)
+			{
+				m_stack[i] = rhs.m_stack[i];
+			}
 		}
 
 		void push(T p)
@@ -144,11 +151,21 @@ namespace Riemann
 
 		T* pop()
 		{
+			if (m_top <= 0)
+			{
+				assert(false);
+				return nullptr;
+			}
 			return m_stack[--m_top];
 		}
 
 		T* top()
 		{
+			if (m_top <= 0)
+			{
+				assert(false);
+				return nullptr;
+			}
 			return m_stack[m_top - 1];
 		}
 
@@ -170,7 +187,7 @@ namespace Riemann
 		class Iterator
 		{
 		public:
-			inline const T& operator*() const
+			inline T* operator*() const
 			{
 				return m_owner->m_stack[m_index];
 			}

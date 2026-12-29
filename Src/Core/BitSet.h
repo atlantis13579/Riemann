@@ -156,7 +156,10 @@ namespace Riemann
 			m_data.resize((m_size + 63) / 64, 0);
 			for (uint32_t i : list)
 			{
-				m_data[i >> 6] |= (1ULL << (i & 63));
+				if ((size_t)i < m_size)
+				{
+					m_data[i >> 6] |= (1ULL << (i & 63));
+				}
 			}
 		}
 
@@ -225,6 +228,7 @@ namespace Riemann
 			if (new_size < m_size)
 			{
 				m_size = new_size;
+				trim_unused_bits();
 			}
 			else
 			{
@@ -241,6 +245,7 @@ namespace Riemann
 					}
 				}
 				m_size = new_size;
+				trim_unused_bits();
 			}
 		}
 
@@ -337,6 +342,7 @@ namespace Riemann
 			{
 				ret.m_data[i] = (i < m_data.size() ? m_data[i] : 0) | (i < rhs.m_data.size() ? rhs.m_data[i] : 0);
 			}
+			ret.trim_unused_bits();
 			return ret;
 		}
 
@@ -350,6 +356,7 @@ namespace Riemann
 			{
 				m_data[i] |= (i < rhs.m_data.size() ? rhs.m_data[i] : 0);
 			}
+			trim_unused_bits();
 		}
 
 		BitSet operator-(const BitSet& rhs) const
@@ -359,6 +366,7 @@ namespace Riemann
 			{
 				ret.m_data[i] = (i < m_data.size() ? m_data[i] : 0) & ~(i < rhs.m_data.size() ? rhs.m_data[i] : 0);
 			}
+			ret.trim_unused_bits();
 			return ret;
 		}
 
@@ -368,6 +376,7 @@ namespace Riemann
 			{
 				m_data[i] &= (~(i < rhs.m_data.size() ? rhs.m_data[i] : 0));
 			}
+			trim_unused_bits();
 		}
 
 		BitSet operator&(const BitSet& rhs) const
@@ -377,6 +386,7 @@ namespace Riemann
 			{
 				ret.m_data[i] = m_data[i] & rhs.m_data[i];
 			}
+			ret.trim_unused_bits();
 			return ret;
 		}
 
@@ -386,6 +396,7 @@ namespace Riemann
 			{
 				m_data[i] &= (i < rhs.m_data.size() ? rhs.m_data[i] : 0);
 			}
+			trim_unused_bits();
 		}
 
 		BitSet set_complement() const
@@ -395,6 +406,7 @@ namespace Riemann
 			{
 				ret.m_data[i] = ~m_data[i];
 			}
+			ret.trim_unused_bits();
 			return ret;
 		}
 

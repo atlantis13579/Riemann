@@ -441,30 +441,124 @@ namespace Riemann
 	{
 		if (!m_Initialized || !IsFiniteVector(Position) || !IsFiniteVector(Impulse)
 			|| !std::isfinite(Radius) || Radius <= 0.0f)
+		{
 			return false;
+		}
 		const float RadiusSquared = Radius * Radius;
 		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
 		{
 			const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
-			float Mass = 0.0f;
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			for (int X = 0; X < m_Settings.Resolution.x; ++X)
+			const int NX = m_Settings.Resolution.x;
+			const int NY = m_Settings.Resolution.y;
+			const int NZ = m_Settings.Resolution.z;
+			Vector3 FaceMassSum = Vector3::Zero();
+			for (int Z = 0; Z < NZ; ++Z)
 			{
-				const int Index = GridIndex(X, Y, Z);
-				if ((GridCellCenter(X, Y, Z) - Position).SquareLength() <= RadiusSquared)
-					Mass += m_GridDensity[(size_t)Index] * CellVolume;
+				for (int Y = 0; Y < NY; ++Y)
+				{
+					for (int X = 0; X < NX; ++X)
+					{
+						const int Index = GridIndex(X, Y, Z);
+						const float MassHere = m_GridDensity[(size_t)Index] * CellVolume;
+						if (X + 1 < NX && (GridFaceCenter(X, Y, Z, 0) - Position).SquareLength() <= RadiusSquared)
+						{
+							const float MassNext = m_GridDensity[(size_t)GridIndex(X + 1, Y, Z)] * CellVolume;
+							FaceMassSum.x += 0.5f * (MassHere + MassNext);
+						}
+						if (Y + 1 < NY && (GridFaceCenter(X, Y, Z, 1) - Position).SquareLength() <= RadiusSquared)
+						{
+							const float MassNext = m_GridDensity[(size_t)GridIndex(X, Y + 1, Z)] * CellVolume;
+							FaceMassSum.y += 0.5f * (MassHere + MassNext);
+						}
+						if (Z + 1 < NZ && (GridFaceCenter(X, Y, Z, 2) - Position).SquareLength() <= RadiusSquared)
+						{
+							const float MassNext = m_GridDensity[(size_t)GridIndex(X, Y, Z + 1)] * CellVolume;
+							FaceMassSum.z += 0.5f * (MassHere + MassNext);
+						}
+					}
+				}
 			}
-			if (!(Mass > SmallValue))
-			    return false;
-			const Vector3 DeltaVelocity = Impulse / Mass;
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			for (int X = 0; X < m_Settings.Resolution.x; ++X)
+
+			bool UseCellFallback = false;
+			if (!(FaceMassSum.x > SmallValue && FaceMassSum.y > SmallValue && FaceMassSum.z > SmallValue))
 			{
-				const int Index = GridIndex(X, Y, Z);
-				if ((GridCellCenter(X, Y, Z) - Position).SquareLength() <= RadiusSquared)
-					m_GridVelocity[(size_t)Index] += DeltaVelocity;
+				UseCellFallback = true;
+				FaceMassSum = Vector3::Zero();
+				for (int Z = 0; Z < NZ; ++Z)
+				{
+					for (int Y = 0; Y < NY; ++Y)
+					{
+						for (int X = 0; X < NX; ++X)
+						{
+							const int Index = GridIndex(X, Y, Z);
+							const bool CellIn = (GridCellCenter(X, Y, Z) - Position).SquareLength() <= RadiusSquared;
+							if (X + 1 < NX && (CellIn || (GridCellCenter(X + 1, Y, Z) - Position).SquareLength() <= RadiusSquared))
+							{
+								FaceMassSum.x += 0.5f * (m_GridDensity[(size_t)Index] + m_GridDensity[(size_t)GridIndex(X + 1, Y, Z)]) * CellVolume;
+							}
+							if (Y + 1 < NY && (CellIn || (GridCellCenter(X, Y + 1, Z) - Position).SquareLength() <= RadiusSquared))
+							{
+								FaceMassSum.y += 0.5f * (m_GridDensity[(size_t)Index] + m_GridDensity[(size_t)GridIndex(X, Y + 1, Z)]) * CellVolume;
+							}
+							if (Z + 1 < NZ && (CellIn || (GridCellCenter(X, Y, Z + 1) - Position).SquareLength() <= RadiusSquared))
+							{
+								FaceMassSum.z += 0.5f * (m_GridDensity[(size_t)Index] + m_GridDensity[(size_t)GridIndex(X, Y, Z + 1)]) * CellVolume;
+							}
+						}
+					}
+				}
+			}
+
+			if (!(FaceMassSum.x > SmallValue || FaceMassSum.y > SmallValue || FaceMassSum.z > SmallValue))
+			{
+				return false;
+			}
+
+			const Vector3 DeltaVelocity(
+				FaceMassSum.x > SmallValue ? Impulse.x / FaceMassSum.x : 0.0f,
+				FaceMassSum.y > SmallValue ? Impulse.y / FaceMassSum.y : 0.0f,
+				FaceMassSum.z > SmallValue ? Impulse.z / FaceMassSum.z : 0.0f);
+
+			for (int Z = 0; Z < NZ; ++Z)
+			{
+				for (int Y = 0; Y < NY; ++Y)
+				{
+					for (int X = 0; X < NX; ++X)
+					{
+						const int Index = GridIndex(X, Y, Z);
+						const bool CellIn = UseCellFallback && ((GridCellCenter(X, Y, Z) - Position).SquareLength() <= RadiusSquared);
+						if (X + 1 < NX)
+						{
+							const bool ActiveX = UseCellFallback
+								? (CellIn || (GridCellCenter(X + 1, Y, Z) - Position).SquareLength() <= RadiusSquared)
+								: ((GridFaceCenter(X, Y, Z, 0) - Position).SquareLength() <= RadiusSquared);
+							if (ActiveX)
+							{
+								m_GridVelocity[(size_t)Index].x += DeltaVelocity.x;
+							}
+						}
+						if (Y + 1 < NY)
+						{
+							const bool ActiveY = UseCellFallback
+								? (CellIn || (GridCellCenter(X, Y + 1, Z) - Position).SquareLength() <= RadiusSquared)
+								: ((GridFaceCenter(X, Y, Z, 1) - Position).SquareLength() <= RadiusSquared);
+							if (ActiveY)
+							{
+								m_GridVelocity[(size_t)Index].y += DeltaVelocity.y;
+							}
+						}
+						if (Z + 1 < NZ)
+						{
+							const bool ActiveZ = UseCellFallback
+								? (CellIn || (GridCellCenter(X, Y, Z + 1) - Position).SquareLength() <= RadiusSquared)
+								: ((GridFaceCenter(X, Y, Z, 2) - Position).SquareLength() <= RadiusSquared);
+							if (ActiveZ)
+							{
+								m_GridVelocity[(size_t)Index].z += DeltaVelocity.z;
+							}
+						}
+					}
+				}
 			}
 			EnforceEulerianBoundaries();
 			return true;
@@ -742,27 +836,7 @@ namespace Riemann
 				}
 			}
 		}
-		if (m_Settings.Backend == FluidBackend::CPU)
-		{
-			m_GridVelocity.swap(NewVelocity);
-			return;
-		}
-		m_VelocityDelta.resize(NewVelocity.size());
-		std::vector<Vector3>& Delta = m_VelocityDelta;
-		for (size_t Index = 0; Index < Delta.size(); ++Index)
-			Delta[Index] = NewVelocity[Index] - OldVelocity[Index];
-		if (!ApplyFluidVelocityDelta(OldVelocity.data(), Delta.data(), Delta.size(),
-			m_GridVelocity.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
-			&m_BackendResult))
-		{
-		    if (m_Settings.AllowBackendFallback)
-			m_GridVelocity.swap(NewVelocity);
-		    else
-		    {
-			m_Initialized = false;
-			return;
-		    }
-		}
+		m_GridVelocity.swap(NewVelocity);
 	}
 
 	void AerodynamicsBarotropicSolver::EnforceEulerianBoundaries()
@@ -1032,40 +1106,19 @@ namespace Riemann
 
 	void AerodynamicsBarotropicSolver::StepLagrangian(float DeltaTime)
 	{
-	    if (m_Particles.empty())
-		return;
-	    // Positions and densities are synchronized at the end of the previous step.
-	    ComputeParticleAccelerations();
-	    m_VelocityScratch.resize(m_Particles.size());
-	    m_VelocityDelta.resize(m_Particles.size());
-	    m_VelocityOutput.resize(m_Particles.size());
-	    std::vector<Vector3> &Velocity = m_VelocityScratch;
-	    std::vector<Vector3> &Delta = m_VelocityDelta;
-	    std::vector<Vector3> &Integrated = m_VelocityOutput;
-	    for (size_t Index = 0; Index < m_Particles.size(); ++Index)
-	    {
-		Velocity[Index] = m_Particles[Index].Velocity;
-		Delta[Index] = m_Particles[Index].Acceleration * DeltaTime;
-	    }
-		if (!ApplyFluidVelocityDelta(Velocity.data(), Delta.data(), Velocity.size(),
-			Integrated.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
-			&m_BackendResult))
+		if (m_Particles.empty())
 		{
-		    if (!m_Settings.AllowBackendFallback)
-		    {
-			m_Initialized = false;
 			return;
-		    }
-			for (size_t Index = 0; Index < Integrated.size(); ++Index)
-				Integrated[Index] = Velocity[Index] + Delta[Index];
 		}
-		for (size_t Index = 0; Index < m_Particles.size(); ++Index)
+		// Positions and densities are synchronized at the end of the previous step.
+		ComputeParticleAccelerations();
+		FluidParallelFor((int)m_Particles.size(), [&](int Index)
 		{
-			AirParticle& Particle = m_Particles[Index];
-			Particle.Velocity = Integrated[Index];
+			AirParticle& Particle = m_Particles[(size_t)Index];
+			Particle.Velocity += Particle.Acceleration * DeltaTime;
 			Particle.Position += Particle.Velocity * DeltaTime;
 			EnforceParticleBoundary(Particle);
-		}
+		});
 		ComputeParticleDensities();
 	}
 

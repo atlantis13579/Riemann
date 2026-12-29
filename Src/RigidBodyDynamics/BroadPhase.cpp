@@ -991,8 +991,9 @@ namespace Riemann
 				{
 					return;
 				}
-				float3 lo = asfloat(Bounds.Load3(24 * row));
-				float3 hi = asfloat(Bounds.Load3(24 * row + 12));
+				float4 lo = asfloat(Bounds.Load4(32 * row));
+				float4 hi = asfloat(Bounds.Load4(32 * row + 16));
+				bool rowMoving = lo.w > 0.5f;
 				uint offset = 0;
 				if (Emit)
 				{
@@ -1001,12 +1002,16 @@ namespace Riemann
 				uint found = 0;
 				for (uint other = row + 1; other < Count; ++other)
 				{
-					float3 b = asfloat(Bounds.Load3(24 * other));
+					float4 b = asfloat(Bounds.Load4(32 * other));
 					if (b.x > hi.x)
 					{
 						break;
 					}
-					float3 t = asfloat(Bounds.Load3(24 * other + 12));
+					if (!rowMoving && b.w <= 0.5f)
+					{
+						continue;
+					}
+					float4 t = asfloat(Bounds.Load4(32 * other + 16));
 					if (all(b.yz <= hi.yz) && all(t.yz >= lo.yz))
 					{
 						if (Emit)
@@ -1053,15 +1058,26 @@ namespace Riemann
 				{
 					return states[a].WorldBounds.Min.x < states[b].WorldBounds.Min.x;
 				});
-				std::vector<Vector3> bounds;
-				bounds.reserve(2 * count);
+				struct PackedSweepBounds
+				{
+					float MinX, MinY, MinZ, Moving;
+					float MaxX, MaxY, MaxZ, Padding;
+				};
+				static_assert(sizeof(PackedSweepBounds) == 32, "Packed sweep bounds layout mismatch");
+				std::vector<PackedSweepBounds> bounds;
+				bounds.reserve(count);
 				for (int index : order)
 				{
-					bounds.push_back(states[index].WorldBounds.Min);
-					bounds.push_back(states[index].WorldBounds.Max);
+					const GeometryWorldState& state = states[index];
+					bounds.push_back({
+						state.WorldBounds.Min.x, state.WorldBounds.Min.y, state.WorldBounds.Min.z,
+						state.MovingRigid ? 1.0f : 0.0f,
+						state.WorldBounds.Max.x, state.WorldBounds.Max.y, state.WorldBounds.Max.z,
+						0.0f
+					});
 				}
 				std::vector<uint32_t> counts(count);
-				m_Device->Count(&bounds.front().x, static_cast<uint32_t>(count), counts.data());
+				m_Device->Count(&bounds.front().MinX, static_cast<uint32_t>(count), counts.data());
 				// Compact consecutive sweep rows in bounded batches without losing dense overlaps.
 				for (size_t first = 0; first < count;)
 				{

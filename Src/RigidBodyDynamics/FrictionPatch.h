@@ -68,6 +68,7 @@ namespace Riemann
 		// Each batch borrows disjoint patches until the next BeginSolve or BeginFrame.
 		std::shared_ptr<Batch> PrepareIsland(const std::vector<Geometry*>& Geometries,
 			const std::vector<ContactManifold*>& Contacts, float Dt);
+		void MergeIslandStatistics(const Batch* Island);
 		float Solve(float Dt, Batch* Island = nullptr);
 		const FrictionPatchStatistics& GetStatistics() const;
 

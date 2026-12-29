@@ -88,39 +88,38 @@ public:
 
 		for (int i = 0; i <= Dim; ++i)
 		{
-			for (int j = 0; j <= Dim; ++j)
+			T sum = (T)0;
+			for (int k = 0; k <= Dim; ++k)
 			{
-				T sum = (T)0;
-				for (int k = 0; k <= Dim; ++k)
-				{
-					sum += (A[(i * (2 * (Dim + 1))) + (k + (Dim + 1))] * B[k]);
-				}
-				coef[i] = sum;
+				sum += (A[(i * (2 * (Dim + 1))) + (k + (Dim + 1))] * B[k]);
 			}
+			coef[i] = sum;
 		}
 
 		return true;
 	}
-	
-	bool Approximate(const SrcFunction<T> &F, const T interval_min, const T interval_max, int samples = 128)
+
+	bool Approximate(const SrcFunction<T>& F, const T interval_min, const T interval_max, int samples = 128)
 	{
 		if (samples <= Dim)
+		{
 			return false;
-		
-		T *buffer = new T[2*samples];
-		T *X = buffer;
-		T *Y = buffer + samples;
-		T di = (interval_max - interval_min) / (samples - 1);
+		}
+
+		T* buffer = new T[2 * samples];
+		T* X = buffer;
+		T* Y = buffer + samples;
+		const T di = (interval_max - interval_min) / (T)(samples - 1);
 		for (int i = 0; i < samples; ++i)
 		{
-			X[i] = i < samples - 1 ? di * i : interval_max;
+			X[i] = (i < samples - 1) ? (interval_min + di * (T)i) : interval_max;
 			Y[i] = F(X[i]);
 		}
-		
-		bool succ = Fit(X, Y, samples);
-		
-		delete []buffer;
-		
+
+		const bool succ = Fit(X, Y, samples);
+
+		delete[] buffer;
+
 		return succ;
 	}
 	

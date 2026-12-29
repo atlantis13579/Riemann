@@ -65,6 +65,10 @@ void TestLBFGS()
 	EXPECT(fabs(miny) < 0.0001);
 	EXPECT(fabs(x[0] - 10.0) < 0.0001);
 	EXPECT(fabs(x[1] - 10.0) < 0.0001);
+
+	double exactX[2] = { 10.0, 10.0 };
+	const double alreadyMin = minimizer.Minimize(&func2, exactX, 2);
+	EXPECT(fabs(alreadyMin) < 1e-6);
 	return;
 }
 
@@ -213,6 +217,10 @@ void TestApproximation()
 	float e2 = expf(1.0f);
 	
 	printf("app : diff(0) = %.2f, diff(0.5) = %.2f, diff(1) = %.2f\n", fabsf(f0 - e0), fabsf(f1 - e1), fabsf(f2 - e2));
+
+	Maths::Optimization::PolynomialApproximation<float, 2> p2Shifted;
+	EXPECT(p2Shifted.Approximate(expf, 1.0f, 2.0f));
+	EXPECT(fabsf(p2Shifted.Eval(1.5f) - expf(1.5f)) < 0.05f);
 	
 	return;
 }

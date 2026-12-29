@@ -30,12 +30,15 @@ void gemm_block_ref(const T* mat1, const T* mat2, int r1, int c1, int c2, int i0
 template<typename T>
 void gemv_block_ref(const T* mat, const T* vec1, int r1, int c1, int i0, int i1, int j0, int j1, T* v)
 {
+	(void)r1;
 	for (int i = i0; i <= i1; ++i)
 	{
 		T dp = (T)0;
-		const T* p = mat + i * c1;
+		const T* p = mat + (size_t)i * (size_t)c1;
 		for (int j = j0; j <= j1; ++j)
+		{
 			dp += p[j] * vec1[j];
+		}
 		v[i] = dp;
 	}
 }
@@ -43,10 +46,14 @@ void gemv_block_ref(const T* mat, const T* vec1, int r1, int c1, int i0, int i1,
 template<typename T>
 void gema_block_ref(const T* mat1, const T* mat2, int r, int c, int i0, int i1, int j0, int j1, T* m)
 {
+	(void)r;
 	for (int i = i0; i <= i1; ++i)
-	for (int j = j0; j <= j1; ++j)
 	{
-		m[i * c + j] = mat1[i * c + j] + mat2[i * c + j];
+		for (int j = j0; j <= j1; ++j)
+		{
+			const size_t idx = (size_t)i * (size_t)c + (size_t)j;
+			m[idx] = mat1[idx] + mat2[idx];
+		}
 	}
 }
 
@@ -117,7 +124,7 @@ void gemm_block(const T* m1, const T* m2, int r1, int c1, int c2, int i0, int i1
 	if (depth != 0 && GemmDetail::TryMultiplySmall(m1 + (size_t)i0 * c1 + j0, m2 + (size_t)j0 * c2 + k0,
 		c1, c2, rows, columns, depth, m + (size_t)i0 * c2 + k0))
 		return;
-	if (depth != 0 && rows <= 16 && columns <= 16 && depth <= 32)
+	if (depth != 0 && ((rows <= 16 && columns <= 16 && depth <= 32) || columns == 1 || rows == 1))
 	{
 		gemm_block_ref<T>(m1, m2, r1, c1, c2, i0, i1, j0, j1, k0, k1, m);
 		return;
@@ -135,6 +142,25 @@ void gemm_block(const T* m1, const T* m2, int r1, int c1, int c2, int i0, int i1
 template<typename T>
 void gemv_block(const T* m1, const T* v1, int r1, int c1, int i0, int i1, int k0, int k1, T* v)
 {
+	if (r1 <= 0 || c1 < 0 || i1 < i0 || !v || i0 < 0 || i1 >= r1)
+	{
+		return;
+	}
+	if (k1 < k0)
+	{
+		std::fill(v + i0, v + i1 + 1, (T)0);
+		return;
+	}
+	if (!m1 || !v1 || k0 < 0 || k1 >= c1)
+	{
+		return;
+	}
+	std::vector<T> vCopy;
+	if (GemmDetail::Overlaps(v1, (size_t)c1, v, (size_t)r1))
+	{
+		vCopy.assign(v1, v1 + c1);
+		v1 = vCopy.data();
+	}
 	gemv_block_ref<T>(m1, v1, r1, c1, i0, i1, k0, k1, v);
 }
 

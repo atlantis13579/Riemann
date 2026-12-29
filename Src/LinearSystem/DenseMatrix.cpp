@@ -16,8 +16,10 @@ namespace LinearAlgebra
 template<>
 bool TDenseMatrix<float>::GetInverse(TDenseMatrix<float>& InvM) const
 {
-	if (!IsSquare())
+	if (!IsSquare() || mRows <= 0 || pData == nullptr)
+	{
 		return false;
+	}
 	InvM.SetSize(mRows, mRows);
 	return GaussianElimination<float>()(pData, mRows, InvM.pData, nullptr);
 }
@@ -25,7 +27,11 @@ bool TDenseMatrix<float>::GetInverse(TDenseMatrix<float>& InvM) const
 template<>
 float TDenseMatrix<float>::Determinant() const
 {
-	float Det;
+	if (!IsSquare() || mRows <= 0 || pData == nullptr)
+	{
+		return 0.0f;
+	}
+	float Det = 0.0f;
 	if (GaussianElimination<float>()(pData, mRows, nullptr, &Det))
 	{
 		return Det;
@@ -36,10 +42,12 @@ float TDenseMatrix<float>::Determinant() const
 template<>
 bool TDenseMatrix<float>::GetPseudoInverse(TDenseMatrix<float>& pinv) const
 {
-	if (!IsSquare())
+	if (mRows <= 0 || mCols <= 0 || pData == nullptr)
+	{
 		return false;
-	pinv.SetSize(mRows, mRows);
-	return MoorePenrosePseudoInverse<float>()(pData, mRows, pinv.pData);
+	}
+	pinv.SetSize(mCols, mRows);
+	return MoorePenrosePseudoInverse<float>()(pData, mRows, mCols, pinv.pData);
 }
 
 template<>
@@ -68,8 +76,10 @@ bool TDenseMatrix<float>::PolarDecompose(TDenseMatrix<float> &U, TDenseMatrix<fl
 template<>
 bool TDenseMatrix<float>::QRDecompose(TDenseMatrix<float>& Q, TDenseMatrix<float>& R) const
 {
-	if (mCols < mRows)
+	if (mRows <= 0 || mCols <= 0 || pData == nullptr)
+	{
 		return false;
+	}
 	Q.SetSize(mRows, mRows);
 	R.SetSize(mRows, mCols);
 	return QRDecomposition<float>()(pData, mRows, mCols, Q.pData, R.pData);
@@ -118,6 +128,10 @@ bool TDenseMatrix<float>::CholeskyDecompose(TDenseMatrix<float>& L) const
 template<>
 bool TDenseMatrix<float>::SolveCholesky(const TDenseVector<float>& B, TDenseVector<float>& X)
 {
+	if (!IsSquare() || mRows <= 0 || B.GetSize() != mRows)
+	{
+		return false;
+	}
 	TDenseMatrix<float> L;
 	if (!CholeskyDecompose(L))
 	{

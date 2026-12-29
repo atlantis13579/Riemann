@@ -329,9 +329,18 @@ namespace Maths
 
 		static TMatrixMxN<T, ROWS, COLS> Zero()
 		{
-			return TMatrixMxN<T, ROWS, COLS>(false);
+			TMatrixMxN<T, ROWS, COLS> Ret;
+			for (int i = 0; i < ROWS; ++i)
+			{
+				for (int j = 0; j < COLS; ++j)
+				{
+					Ret.mData[i * COLS + j] = (T)0;
+				}
+			}
+			return Ret;
 		}
 
+		DIASBLE_DECLARATION_FOR_NON_SQUARE_MATRIX
 		static TMatrixMxN<T, ROWS, COLS> Identity()
 		{
 			return TMatrixMxN<T, ROWS, COLS>(true);

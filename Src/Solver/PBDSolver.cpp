@@ -6,6 +6,7 @@
 #include "../RigidBodyDynamics/Constraints.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <unordered_map>
@@ -89,12 +90,13 @@ namespace Riemann
 		m_Settings.MaxPositionCorrection = std::max(1.0e-6f, NonNegative(Settings.MaxPositionCorrection, 0.2f));
 		m_Settings.MaxAngularCorrection = std::max(1.0e-6f, std::min(0.5f, NonNegative(Settings.MaxAngularCorrection, 0.2f)));
 		m_Settings.RestitutionThreshold = NonNegative(Settings.RestitutionThreshold, 1.0f);
+		m_Settings.SleepTimeThreshold = NonNegative(Settings.SleepTimeThreshold, 0.25f);
 	}
 
 	void PBDSolver::CaptureState(PhysicsStateRecorder& state)
 	{
 		m_Friction.CaptureState(state);
-		state.Save(m_FrictionFrame, m_StepDt, m_Bodies, m_Contacts, m_PreSolveContacts, m_JointContacts, m_Geometries, m_Manifolds);
+		state.Save(m_FrictionFrame, m_StepDt, m_Bodies, m_Contacts, m_PreSolveContacts, m_JointContacts, m_Geometries, m_Manifolds, m_QuietTimes);
 		state.AfterRestore([this]()
 		{
 			m_ManifoldPointers.clear();
@@ -110,6 +112,7 @@ namespace Riemann
 		ClearStep();
 		m_Friction.Reset();
 		m_FrictionFrame = 0;
+		m_QuietTimes.clear();
 	}
 
 	void PBDSolver::ClearStep()
@@ -285,83 +288,111 @@ namespace Riemann
 
 	void PBDSolver::ExecuteBackend(float Dt, PBDBackendStage Stage, bool JointContactsOnly)
 	{
-	    if (m_Contacts.empty())
-		return;
-	    m_BackendBodies.clear();
-	    m_BackendContacts.clear();
-	    m_BackendBodyPointers.clear();
-	    std::unordered_map<RigidBody *, uint32_t> Indices;
-	    struct VectorCallable
-	    {
-
-		PBDBackendVector operator()(const Vector3 &Value, float W = 0.0f) const
+		if (m_Contacts.empty())
 		{
-			return {Value.x, Value.y, Value.z, W};
-		    }
-	    };
-	    VectorCallable Vector{};
-	    struct BodyIndexCallable
-	    {
-		PBDSolver* capturedOwner;
-		std::unordered_map<RigidBody *, uint32_t>& Indices;
-		VectorCallable& Vector;
-
-		uint32_t operator()(RigidBody *Body) const
+			return;
+		}
+		m_BackendBodies.clear();
+		m_BackendContacts.clear();
+		m_BackendBodyPointers.clear();
+		uint32_t NullBodyIndex = std::numeric_limits<uint32_t>::max();
+		struct VectorCallable
 		{
-			const auto Found = Indices.find(Body);
-			if (Found != Indices.end())
-			    return Found->second;
-			const uint32_t Index = (uint32_t)capturedOwner->m_BackendBodies.size();
-			PBDBackendBody Packed = {};
-			Packed.Rotation.w = 1.0f;
-			Packed.LinearVelocity.w = std::numeric_limits<float>::max();
-			if (Body)
+			PBDBackendVector operator()(const Vector3& Value, float W = 0.0f) const
 			{
-			    RigidBodyDynamic *Dynamic = Body->CastDynamic();
-			    const bool Frozen = Dynamic && Dynamic->Freezing;
-			    Packed.Position = Vector(Body->X, InverseMass(Body));
-			    Packed.Rotation = {Body->Q.x, Body->Q.y, Body->Q.z, Body->Q.w};
-			    Packed.LinearVelocity = Vector(Body->V, MaximumImpulse(Body));
-			    Packed.AngularVelocity = Vector(Body->W);
-			    Packed.Flags.x = Dynamic && !Frozen ? 1 : 0;
-			    Packed.Flags.y = Body->mRigidType != RigidType::Static && !Frozen ? 1 : 0;
-			    if (Packed.Flags.x)
-			    {
-				Packed.InverseInertia0 = {Body->InvInertia.mat[0][0], Body->InvInertia.mat[0][1], Body->InvInertia.mat[0][2], 0};
-				Packed.InverseInertia1 = {Body->InvInertia.mat[1][0], Body->InvInertia.mat[1][1], Body->InvInertia.mat[1][2], 0};
-				Packed.InverseInertia2 = {Body->InvInertia.mat[2][0], Body->InvInertia.mat[2][1], Body->InvInertia.mat[2][2], 0};
-			    }
+				return {Value.x, Value.y, Value.z, W};
 			}
-			Indices.emplace(Body, Index);
-			capturedOwner->m_BackendBodies.push_back(Packed);
-			capturedOwner->m_BackendBodyPointers.push_back(Body);
-			return Index;
-		    }
-	    };
-	    BodyIndexCallable BodyIndex{this, Indices, Vector};
-	    m_BackendContacts.reserve(m_Contacts.size());
-	    std::vector<size_t> ContactIndices;
-	    ContactIndices.reserve(m_Contacts.size());
-	    for (size_t Index = 0; Index < m_Contacts.size(); ++Index)
-	    {
-		if (JointContactsOnly && (Index >= m_JointContacts.size() || !m_JointContacts[Index]))
-		    continue;
-		const ContactState &State = m_Contacts[Index];
-		PBDBackendContact Contact = {};
-		Contact.Bodies.x = BodyIndex(State.BodyA);
-		Contact.Bodies.y = BodyIndex(State.BodyB);
-		Contact.Bodies.z = State.SolverSlop >= 0.0f ? 1 : 0;
-		Contact.Bodies.w = m_Friction.GetSettings().Enabled ? 1 : 0;
-		Contact.AnchorA = Vector(State.BodyA ? State.AnchorA - State.BodyA->CM : State.AnchorA, State.SolverSlop);
-		Contact.AnchorB = Vector(State.BodyB ? State.AnchorB - State.BodyB->CM : State.AnchorB);
-		Contact.Normal = Vector(State.Normal);
-		Contact.Tangent = Vector(State.Tangent, State.SurfaceVelocity.Dot(State.Tangent));
-		Contact.Binormal = Vector(State.Binormal, State.SurfaceVelocity.Dot(State.Binormal));
-		Contact.Lambda = {State.PositionLambda, State.VelocityLambda, State.TangentLambda, State.BinormalLambda};
-		Contact.Material = {State.RestitutionVelocity, State.DynamicFriction, State.StaticFriction, State.RestOffset};
-		m_BackendContacts.push_back(Contact);
-		ContactIndices.push_back(Index);
-	    }
+		};
+		VectorCallable Vector{};
+		struct BodyIndexCallable
+		{
+			PBDSolver* capturedOwner;
+			uint32_t& NullBodyIndex;
+			VectorCallable& Vector;
+
+			uint32_t operator()(RigidBody* Body) const
+			{
+				if (Body == nullptr)
+				{
+					if (NullBodyIndex != std::numeric_limits<uint32_t>::max())
+					{
+						return NullBodyIndex;
+					}
+				}
+				else
+				{
+					const int ExistingSlot = Body->m_SolverBodySlot;
+					if (ExistingSlot >= 0
+						&& (size_t)ExistingSlot < capturedOwner->m_BackendBodyPointers.size()
+						&& capturedOwner->m_BackendBodyPointers[(size_t)ExistingSlot] == Body)
+					{
+						return (uint32_t)ExistingSlot;
+					}
+				}
+				const uint32_t Index = (uint32_t)capturedOwner->m_BackendBodies.size();
+				PBDBackendBody Packed = {};
+				Packed.Rotation.w = 1.0f;
+				Packed.LinearVelocity.w = std::numeric_limits<float>::max();
+				if (Body)
+				{
+					RigidBodyDynamic* Dynamic = Body->CastDynamic();
+					const bool Frozen = Dynamic && Dynamic->Freezing;
+					Packed.Position = Vector(Body->X, InverseMass(Body));
+					Packed.Rotation = {Body->Q.x, Body->Q.y, Body->Q.z, Body->Q.w};
+					Packed.LinearVelocity = Vector(Body->V, MaximumImpulse(Body));
+					Packed.AngularVelocity = Vector(Body->W);
+					Packed.Flags.x = Dynamic && !Frozen ? 1 : 0;
+					Packed.Flags.y = Body->mRigidType != RigidType::Static && !Frozen ? 1 : 0;
+					if (Packed.Flags.x)
+					{
+						Packed.InverseInertia0 = {Body->InvInertia.mat[0][0], Body->InvInertia.mat[0][1], Body->InvInertia.mat[0][2], 0};
+						Packed.InverseInertia1 = {Body->InvInertia.mat[1][0], Body->InvInertia.mat[1][1], Body->InvInertia.mat[1][2], 0};
+						Packed.InverseInertia2 = {Body->InvInertia.mat[2][0], Body->InvInertia.mat[2][1], Body->InvInertia.mat[2][2], 0};
+					}
+					Body->m_SolverBodySlot = (int)Index;
+				}
+				else
+				{
+					NullBodyIndex = Index;
+				}
+				capturedOwner->m_BackendBodies.push_back(Packed);
+				capturedOwner->m_BackendBodyPointers.push_back(Body);
+				return Index;
+			}
+		};
+		BodyIndexCallable BodyIndex{this, NullBodyIndex, Vector};
+		m_BackendContacts.reserve(m_Contacts.size());
+		std::vector<size_t> ContactIndices;
+		ContactIndices.reserve(m_Contacts.size());
+		for (size_t Index = 0; Index < m_Contacts.size(); ++Index)
+		{
+			if (JointContactsOnly && (Index >= m_JointContacts.size() || !m_JointContacts[Index]))
+			{
+				continue;
+			}
+			const ContactState& State = m_Contacts[Index];
+			PBDBackendContact Contact = {};
+			Contact.Bodies.x = BodyIndex(State.BodyA);
+			Contact.Bodies.y = BodyIndex(State.BodyB);
+			Contact.Bodies.z = State.SolverSlop >= 0.0f ? 1 : 0;
+			Contact.Bodies.w = m_Friction.GetSettings().Enabled ? 1 : 0;
+			Contact.AnchorA = Vector(State.BodyA ? State.AnchorA - State.BodyA->CM : State.AnchorA, State.SolverSlop);
+			Contact.AnchorB = Vector(State.BodyB ? State.AnchorB - State.BodyB->CM : State.AnchorB);
+			Contact.Normal = Vector(State.Normal);
+			Contact.Tangent = Vector(State.Tangent, State.SurfaceVelocity.Dot(State.Tangent));
+			Contact.Binormal = Vector(State.Binormal, State.SurfaceVelocity.Dot(State.Binormal));
+			Contact.Lambda = {State.PositionLambda, State.VelocityLambda, State.TangentLambda, State.BinormalLambda};
+			Contact.Material = {State.RestitutionVelocity, State.DynamicFriction, State.StaticFriction, State.RestOffset};
+			m_BackendContacts.push_back(Contact);
+			ContactIndices.push_back(Index);
+		}
+		for (RigidBody* PackedBody : m_BackendBodyPointers)
+		{
+			if (PackedBody != nullptr)
+			{
+				PackedBody->m_SolverBodySlot = -1;
+			}
+		}
 	    if (m_BackendContacts.empty())
 		return;
 	    PBDBackendParameters Parameters;
@@ -646,15 +677,43 @@ namespace Riemann
 			Point.PositionWorldB = WorldAnchor(State.BodyB, State.AnchorB);
 			Point.PositionLocalA = State.BodyA ? Point.PositionWorldA - State.BodyA->X : Point.PositionWorldA;
 			Point.PositionLocalB = State.BodyB ? Point.PositionWorldB - State.BodyB->X : Point.PositionWorldB;
-			Point.Normal = State.Normal; Point.Tangent = State.Tangent; Point.Binormal = State.Binormal;
-			Point.PenetrationDepth = State.InitialDepth;
-			Point.RestOffset = State.RestOffset; Point.SolverSlop = State.SolverSlop;
+			Point.Normal = State.Normal;
+			Point.Tangent = State.Tangent;
+			Point.Binormal = State.Binormal;
+			Point.PenetrationDepth = (Point.PositionWorldA - Point.PositionWorldB).Dot(State.Normal) + State.RestOffset;
+			Point.RestOffset = State.RestOffset;
+			Point.SolverSlop = State.SolverSlop;
 			Point.totalImpulseNormal = std::max(0.0f, State.PositionLambda / Dt + State.VelocityLambda);
 			Point.totalImpulseTangent = State.TangentLambda;
 			Point.totalImpulseBinormal = State.BinormalLambda;
 		}
-		for (ContactManifold &Manifold : m_Manifolds)
-		    m_ManifoldPointers.push_back(&Manifold);
+		for (ContactManifold& Manifold : m_Manifolds)
+		{
+			m_ManifoldPointers.push_back(&Manifold);
+		}
+
+		std::unordered_map<const RigidBodyDynamic*, float> NextQuietTimes;
+		NextQuietTimes.reserve(m_Bodies.size());
+		for (const BodyState& State : m_Bodies)
+		{
+			const RigidBodyDynamic* Body = State.Body;
+			if (Body == nullptr || Body->Sleeping || Body->Freezing || Body->SleepThreshold <= 0.0f)
+			{
+				continue;
+			}
+			const float Energy = Body->GetKinematicsEnergy();
+			if (std::isfinite(Energy) && Energy < Body->SleepThreshold)
+			{
+				float PreviousQuiet = 0.0f;
+				std::unordered_map<const RigidBodyDynamic*, float>::const_iterator Found = m_QuietTimes.find(Body);
+				if (Found != m_QuietTimes.end())
+				{
+					PreviousQuiet = Found->second;
+				}
+				NextQuietTimes.emplace(Body, PreviousQuiet + Dt);
+			}
+		}
+		m_QuietTimes.swap(NextQuietTimes);
 	}
 
 	float PBDSolver::GetContactPositionLambda(size_t Index) const
@@ -664,16 +723,17 @@ namespace Riemann
 
 	bool PBDSolver::CanSleep(const RigidBodyDynamic* Body) const
 	{
-	    if (!Body || m_StepDt <= 0.0f || Body->V.SquareLength() + Body->W.SquareLength() > 1.0e-4f)
-		return false;
-	    for (const ContactState &State : m_Contacts)
-	    {
-		if ((State.BodyA == Body || State.BodyB == Body) && State.PositionLambda / m_StepDt + State.VelocityLambda > 1.0e-7f)
-		    return true;
-	    }
-		for (const ContactState& State : m_PreSolveContacts)
-		    if ((State.BodyA == Body || State.BodyB == Body) && State.VelocityLambda > 1.0e-7f)
-			return true;
-		return false;
+		if (Body == nullptr || m_StepDt <= 0.0f || Body->SleepThreshold <= 0.0f)
+		{
+			return false;
+		}
+		const float Energy = Body->GetKinematicsEnergy();
+		if (!std::isfinite(Energy) || Energy >= Body->SleepThreshold)
+		{
+			return false;
+		}
+		std::unordered_map<const RigidBodyDynamic*, float>::const_iterator Found = m_QuietTimes.find(Body);
+		const float QuietTime = Found != m_QuietTimes.end() ? Found->second : 0.0f;
+		return QuietTime >= std::max(0.0f, m_Settings.SleepTimeThreshold);
 	}
 }

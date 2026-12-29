@@ -188,6 +188,27 @@ fragment float4 RiemannMainFS(
 	float specular = pow(saturate(dot(normal, halfVector)), 64.0);
 	float shadow = SampleShadow(in.positionLight, shadowMap, shadowSampler);
 
+	if (uniforms.renderParams.z > 1.5)
+	{
+		float ndotv = saturate(dot(normal, toEye));
+		float fresnel = 0.045 + 0.955 * pow(1.0 - ndotv, 4.0);
+		float3 reflDir = reflect(-toEye, normal);
+		float sunRefl = pow(saturate(dot(reflDir, toLight)), 38.0);
+		float skyGrad = saturate(reflDir.y * 0.5 + 0.5);
+		float3 skyRefl = mix(float3(0.08, 0.14, 0.22), float3(0.72, 0.84, 0.94), skyGrad);
+		float softbox = exp(-pow((reflDir.y - 0.62) * 5.0, 2.0)) * 0.65;
+		float3 rimDir = normalize(float3(-toLight.x, 0.55, -toLight.z));
+		float rimSpec = pow(saturate(dot(reflDir, rimDir)), 20.0) * 0.58;
+		float specSharp = pow(saturate(dot(normal, halfVector)), 220.0) * 1.75;
+		float3 glassTint = uniforms.materialColor.rgb;
+		float3 col = glassTint * (0.24 + 0.38 * fresnel)
+			+ skyRefl * (fresnel * 0.92)
+			+ float3(0.86, 0.93, 1.00) * (softbox * (0.35 + 0.65 * fresnel))
+			+ uniforms.lightColor.rgb * (specSharp + sunRefl * 0.75 + rimSpec);
+		float alpha = saturate(uniforms.materialColor.a + fresnel * 0.28 + softbox * 0.14 + specSharp * 0.65);
+		return float4(col, alpha);
+	}
+
 	if (uniforms.renderParams.z > 0.5)
 	{
 		float3 surface = ShadeSnowSand(in.positionWorld, normal, toLight, toEye, uniforms.lightColor.rgb, shadow, uniforms.lightDir.w, uniforms.renderParams.w);

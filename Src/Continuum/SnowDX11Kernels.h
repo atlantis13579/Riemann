@@ -248,6 +248,10 @@ MSVD MDecompose(MMatrix F)
     U1 /= max(length(U1), 1.e-6);
 
     float3 U2 = cross(U0, U1) * (MDet(Result.V) < 0 ? -1.0 : 1.0);
+    if (dot(MColumn(F, 2), U2) < 0.0)
+    {
+        Result.Stretch.z = -Result.Stretch.z;
+    }
 
     Result.U = MTranspose(MMake(U0, U1, U2));
     return Result;
@@ -274,7 +278,7 @@ MMatrix MStress(MMatrix F, MMatrix C, float Jp, uint4 data[16])
 
     MMatrix Snow = MAdd(MScale(MMultiply(MSub(F, R), MTranspose(F)), 2 * L.x), MScale(MIdentity(), L.y * J * (J - 1)));
 
-    float3 Strain = log(S.Stretch);
+    float3 Strain = log(max(S.Stretch, float3(1.e-6, 1.e-6, 1.e-6)));
     float Trace = Strain.x + Strain.y + Strain.z;
 
     MMatrix Sand = MMultiply(MMultiply(S.U, MDiagonal(2 * L.x * Strain + L.y * Trace)), MTranspose(S.U));
@@ -297,7 +301,7 @@ MProjection MProject(MMatrix Trial, float Jp, float VolumeCorrection, uint4 data
     MSVD S = MDecompose(Trial);
     float2 L = MLame(Jp, data);
 
-    float3 Strain = log(S.Stretch) + VolumeCorrection / 3;
+    float3 Strain = log(max(S.Stretch, float3(1.e-6, 1.e-6, 1.e-6))) + VolumeCorrection / 3;
     float Trace = Strain.x + Strain.y + Strain.z;
 
     float3 Dev = Strain - Trace / 3;

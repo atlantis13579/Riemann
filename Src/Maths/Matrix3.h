@@ -296,7 +296,9 @@ namespace Maths
 			float l1_norm = 0.0f;
 			const float* p = (const float *)this;
 			for (int i = 0; i < 9; ++i)
+			{
 				l1_norm += fabsf(p[i]);
+			}
 			return l1_norm;
 		}
 
@@ -305,8 +307,10 @@ namespace Maths
 			float l2_norm = 0.0f;
 			const float* p = (const float*)this;
 			for (int i = 0; i < 9; ++i)
+			{
 				l2_norm += p[i] * p[i];
-			return l2_norm;
+			}
+			return sqrtf(l2_norm);
 		}
 
 		bool		Invertible() const
@@ -479,7 +483,7 @@ namespace Maths
 			// it does not matter which sign you choose on the square roots.
 
 			float tr = mat[0][0] + mat[1][1] + mat[2][2];
-			float c = 0.5f * (tr - 1.0f);
+			float c = std::min(std::max(0.5f * (tr - 1.0f), -1.0f), 1.0f);
 			float Angle = acosf(c);  // in [0,PI]
 
 			if (Angle > 0.0f)
@@ -489,7 +493,7 @@ namespace Maths
 					Axis.x = mat[2][1] - mat[1][2];
 					Axis.y = mat[0][2] - mat[2][0];
 					Axis.z = mat[1][0] - mat[0][1];
-					Axis.Normalize();
+					Axis.SafeNormalize();
 				}
 				else
 				{
@@ -499,16 +503,16 @@ namespace Maths
 						if (mat[0][0] >= mat[2][2])
 						{
 							// r00 is maximum diagonal term
-							Axis.x = 0.5f * sqrtf(mat[0][0] - mat[1][1] - mat[2][2] + 1.0f);
-							float inv = 0.5f / Axis.x;
+							Axis.x = 0.5f * sqrtf(std::max(0.0f, mat[0][0] - mat[1][1] - mat[2][2] + 1.0f));
+							float inv = Axis.x > 1e-6f ? (0.5f / Axis.x) : 0.0f;
 							Axis.y = inv * mat[0][1];
 							Axis.z = inv * mat[0][2];
 						}
 						else
 						{
 							// r22 is maximum diagonal term
-							Axis.z = 0.5f * sqrtf(mat[2][2] - mat[0][0] - mat[1][1] + 1.0f);
-							float inv = 0.5f / Axis.z;
+							Axis.z = 0.5f * sqrtf(std::max(0.0f, mat[2][2] - mat[0][0] - mat[1][1] + 1.0f));
+							float inv = Axis.z > 1e-6f ? (0.5f / Axis.z) : 0.0f;
 							Axis.x = inv * mat[0][2];
 							Axis.y = inv * mat[1][2];
 						}
@@ -519,16 +523,16 @@ namespace Maths
 						if (mat[1][1] >= mat[2][2])
 						{
 							// r11 is maximum diagonal term
-							Axis.y = 0.5f * sqrtf(mat[1][1] - mat[0][0] - mat[2][2] + 1.0f);
-							float inv = 0.5f / Axis.y;
+							Axis.y = 0.5f * sqrtf(std::max(0.0f, mat[1][1] - mat[0][0] - mat[2][2] + 1.0f));
+							float inv = Axis.y > 1e-6f ? (0.5f / Axis.y) : 0.0f;
 							Axis.x = inv * mat[0][1];
 							Axis.z = inv * mat[1][2];
 						}
 						else
 						{
 							// r22 is maximum diagonal term
-							Axis.z = 0.5f * sqrtf(mat[2][2] - mat[0][0] - mat[1][1] + 1.0f);
-							float inv = 0.5f / Axis.z;
+							Axis.z = 0.5f * sqrtf(std::max(0.0f, mat[2][2] - mat[0][0] - mat[1][1] + 1.0f));
+							float inv = Axis.z > 1e-6f ? (0.5f / Axis.z) : 0.0f;
 							Axis.x = inv * mat[0][2];
 							Axis.y = inv * mat[1][2];
 						}
@@ -573,10 +577,11 @@ namespace Maths
 			//        cz*sx*sy+cx*sz  cx*cz-sx*sy*sz -cy*sx
 			//       -cx*cz*sy+sx*sz  cz*sx+cx*sy*sz  cx*cy
 
-			Pitch = asinf(mat[0][2]);
-			if (Pitch < PI_OVER_2)
+			const float sin_pitch = std::min(std::max(mat[0][2], -1.0f), 1.0f);
+			Pitch = asinf(sin_pitch);
+			if (Pitch < PI_OVER_2 - 1e-6f)
 			{
-				if (Pitch > -PI_OVER_2)
+				if (Pitch > -PI_OVER_2 + 1e-6f)
 				{
 					Yaw = atan2f(-mat[1][2], mat[2][2]);
 					Roll = atan2f(-mat[0][1], mat[0][0]);
@@ -604,6 +609,10 @@ namespace Maths
 		// static
 		static Matrix3	ComputeCovarianceMatrix(const Vector3* v, int n)
 		{
+			if (v == nullptr || n <= 0)
+			{
+				return Matrix3::Zero();
+			}
 			Vector3 mean = Vector3::Zero();
 			for (int i = 0; i < n; ++i)
 			{
@@ -778,9 +787,15 @@ namespace Maths
 			// adjust right
 			float y = mat[0][0] - (fabsf(root1 - t22) <= fabsf(root2 - t22) ? root1 : root2);
 			float z = mat[0][1];
-			float inv = InvSqrt(y * y + z * z);
-			float s = z * inv;
-			float c = -y * inv;
+			float len = sqrtf(y * y + z * z);
+			float s = 0.0f;
+			float c = 1.0f;
+			if (len > 1e-20f)
+			{
+				float inv = 1.0f / len;
+				s = z * inv;
+				c = -y * inv;
+			}
 
 			float t0 = mat[0][0];
 			float t1 = mat[0][1];
@@ -800,9 +815,15 @@ namespace Maths
 			// adjust left
 			y = mat[0][0];
 			z = mat[1][0];
-			inv = InvSqrt(y * y + z * z);
-			s = z * inv;
-			c = -y * inv;
+			len = sqrtf(y * y + z * z);
+			s = 0.0f;
+			c = 1.0f;
+			if (len > 1e-20f)
+			{
+				float inv = 1.0f / len;
+				s = z * inv;
+				c = -y * inv;
+			}
 
 			mat[0][0] = c * mat[0][0] - s * mat[1][0];
 			t0 = mat[0][1];
@@ -823,9 +844,15 @@ namespace Maths
 			// adjust right
 			y = mat[0][1];
 			z = mat[0][2];
-			inv = InvSqrt(y * y + z * z);
-			s = z * inv;
-			c = -y * inv;
+			len = sqrtf(y * y + z * z);
+			s = 0.0f;
+			c = 1.0f;
+			if (len > 1e-20f)
+			{
+				float inv = 1.0f / len;
+				s = z * inv;
+				c = -y * inv;
+			}
 
 			mat[0][1] = c * mat[0][1] - s * mat[0][2];
 			t0 = mat[1][1];
@@ -846,9 +873,15 @@ namespace Maths
 			// adjust left
 			y = mat[1][1];
 			z = mat[2][1];
-			inv = InvSqrt(y * y + z * z);
-			s = z * inv;
-			c = -y * inv;
+			len = sqrtf(y * y + z * z);
+			s = 0.0f;
+			c = 1.0f;
+			if (len > 1e-20f)
+			{
+				float inv = 1.0f / len;
+				s = z * inv;
+				c = -y * inv;
+			}
 
 			mat[1][1] = c * mat[1][1] - s * mat[2][1];
 			t0 = mat[1][2];
@@ -865,16 +898,50 @@ namespace Maths
 			}
 		}
 
+		static void Solve2x2UpperSVD(float p, float q, float r, float& c0, float& s0, float& c1, float& s1, float& sigma0, float& sigma1)
+		{
+			const float theta0 = -0.5f * atan2f(2.0f * q * r, (p * p + q * q) - r * r);
+			c0 = cosf(theta0);
+			s0 = sinf(theta0);
+			const float m00 = c0 * p;
+			const float m01 = c0 * q - s0 * r;
+			const float m10 = s0 * p;
+			const float m11 = s0 * q + c0 * r;
+			const float r0 = sqrtf(m00 * m00 + m01 * m01);
+			const float r1 = sqrtf(m10 * m10 + m11 * m11);
+			if (r0 > 1e-20f)
+			{
+				c1 = m00 / r0;
+				s1 = -m01 / r0;
+			}
+			else if (r1 > 1e-20f)
+			{
+				c1 = m11 / r1;
+				s1 = m10 / r1;
+			}
+			else
+			{
+				c1 = 1.0f;
+				s1 = 0.0f;
+			}
+			sigma0 = m00 * c1 - m01 * s1;
+			sigma1 = m10 * s1 + m11 * c1;
+		}
+
 		void		SingularValueDecompose(Matrix3& U, Vector3& S, Matrix3& V) const
 		{
-			int i, j;
-			const float epsilon = 1e-04f;
-			const int   max_iterations = 32;
+			int i = 0;
+			int j = 0;
+			const float epsilon = 1e-06f;
+			const int   max_iterations = 64;
 
 			Matrix3 A = *this;
 			A.Bidiagonalize(U, V);
+			S[0] = A[0][0];
+			S[1] = A[1][1];
+			S[2] = A[2][2];
 
-			for (uint32_t i = 0; i < max_iterations; i++)
+			for (int iter = 0; iter < max_iterations; iter++)
 			{
 				bool bTest1 = fabsf(A[0][1]) <= epsilon * (fabsf(A[0][0]) + fabsf(A[1][1]));
 				bool bTest2 = fabsf(A[1][2]) <= epsilon * (fabsf(A[1][1]) + fabsf(A[2][2]));
@@ -889,11 +956,13 @@ namespace Maths
 					}
 					else
 					{
-						// 2x2 closed form factorization
-						float t0 = (A[1][1] * A[1][1] - A[2][2] * A[2][2] + A[1][2] * A[1][2]) / (A[1][2] * A[2][2]);
-						float tan0 = 0.5f * (t0 + sqrtf(t0 * t0 + 4.0f));
-						float c0 = InvSqrt(1.0f + tan0 * tan0);
-						float s0 = tan0 * c0;
+						float c0 = 1.0f;
+						float s0 = 0.0f;
+						float c1 = 1.0f;
+						float s1 = 0.0f;
+						float s_1 = 0.0f;
+						float s_2 = 0.0f;
+						Solve2x2UpperSVD(A[1][1], A[1][2], A[2][2], c0, s0, c1, s1, s_1, s_2);
 
 						for (j = 0; j < 3; ++j)
 						{
@@ -902,10 +971,6 @@ namespace Maths
 							U[j][1] = c0 * u1 - s0 * u2;
 							U[j][2] = s0 * u1 + c0 * u2;
 						}
-
-						float tan1 = (A[1][2] - A[2][2] * tan0) / A[1][1];
-						float c1 = InvSqrt(1.0f + tan1 * tan1);
-						float s1 = -tan1 * c1;
 
 						for (i = 0; i < 3; ++i)
 						{
@@ -916,10 +981,8 @@ namespace Maths
 						}
 
 						S[0] = A[0][0];
-						S[1] = c0 * c1 * A[1][1] -
-							s1 * (c0 * A[1][2] - s0 * A[2][2]);
-						S[2] = s0 * s1 * A[1][1] +
-							c1 * (s0 * A[1][2] + c0 * A[2][2]);
+						S[1] = s_1;
+						S[2] = s_2;
 						break;
 					}
 				}
@@ -927,12 +990,13 @@ namespace Maths
 				{
 					if (bTest2)
 					{
-						// 2x2 closed form factorization
-						float t0 = (A[0][0] * A[0][0] + A[1][1] * A[1][1] -
-							A[0][1] * A[0][1]) / (A[0][1] * A[1][1]);
-						float tan0 = 0.5f * (-t0 + sqrtf(t0 * t0 + 4.0f));
-						float c0 = InvSqrt(1.0f + tan0 * tan0);
-						float s0 = tan0 * c0;
+						float c0 = 1.0f;
+						float s0 = 0.0f;
+						float c1 = 1.0f;
+						float s1 = 0.0f;
+						float s_0 = 0.0f;
+						float s_1 = 0.0f;
+						Solve2x2UpperSVD(A[0][0], A[0][1], A[1][1], c0, s0, c1, s1, s_0, s_1);
 
 						for (j = 0; j < 3; ++j)
 						{
@@ -942,10 +1006,6 @@ namespace Maths
 							U[j][1] = s0 * u0 + c0 * u1;
 						}
 
-						float tan1 = (A[0][1] - A[1][1] * tan0) / A[0][0];
-						float c1 = InvSqrt(1.0f + tan1 * tan1);
-						float s1 = -tan1 * c1;
-
 						for (i = 0; i < 3; ++i)
 						{
 							const float v0 = V[0][i];
@@ -954,16 +1014,17 @@ namespace Maths
 							V[1][i] = s1 * v0 + c1 * v1;
 						}
 
-						S[0] = c0 * c1 * A[0][0] -
-							s1 * (c0 * A[0][1] - s0 * A[1][1]);
-						S[1] = s0 * s1 * A[0][0] +
-							c1 * (s0 * A[0][1] + c0 * A[1][1]);
+						S[0] = s_0;
+						S[1] = s_1;
 						S[2] = A[2][2];
 						break;
 					}
 					else
 					{
 						A.GolubKahanStep(U, V);
+						S[0] = A[0][0];
+						S[1] = A[1][1];
+						S[2] = A[2][2];
 					}
 				}
 			}
@@ -971,11 +1032,13 @@ namespace Maths
 			// positize diagonal
 			for (i = 0; i < 3; ++i)
 			{
-				if (S[i] < 0.0)
+				if (S[i] < 0.0f)
 				{
 					S[i] = -S[i];
 					for (j = 0; j < 3; ++j)
+					{
 						V[i][j] = -V[i][j];
+					}
 				}
 			}
 
@@ -989,24 +1052,15 @@ namespace Maths
 
 		void		Orthonormalize()
 		{
-			// Algorithm uses Gram-Schmidt orthogonalization.  If 'this' matrix is
-			//	   [ m0 ]		[ q0 ]
-			// M = | m1 | ==>	| q1 |
-			//	   [ m2 ]		[ q2 ]
-			//	 
-			//   q0 = m0/|m0|
-			//   q1 = (m1-(q0*m1)q0)/|m1-(q0*m1)q0|
-			//   q2 = (m2-(q0*m2)q0-(q1*m2)q1)/|m2-(q0*m2)q0-(q1*m2)q1|
-			//
-			// where |V| indicates length of vector V and A*B indicates dot
-			// product of vectors A and B.
-
 			// compute q0
-			float inv = InvSqrt(mat[0][0] * mat[0][0] + mat[0][1] * mat[0][1] + mat[0][2] * mat[0][2]);
-
-			mat[0][0] *= inv;
-			mat[0][1] *= inv;
-			mat[0][2] *= inv;
+			float len0 = sqrtf(mat[0][0] * mat[0][0] + mat[0][1] * mat[0][1] + mat[0][2] * mat[0][2]);
+			if (len0 > 1e-12f)
+			{
+				float inv = 1.0f / len0;
+				mat[0][0] *= inv;
+				mat[0][1] *= inv;
+				mat[0][2] *= inv;
+			}
 
 			// compute q1
 			float dp0 = mat[0][0] * mat[1][0] + mat[0][1] * mat[1][1] + mat[0][2] * mat[1][2];
@@ -1014,10 +1068,14 @@ namespace Maths
 			mat[1][1] -= dp0 * mat[0][1];
 			mat[1][2] -= dp0 * mat[0][2];
 
-			inv = InvSqrt(mat[1][0] * mat[1][0] + mat[1][1] * mat[1][1] + mat[1][2] * mat[1][2]);
-			mat[1][0] *= inv;
-			mat[1][1] *= inv;
-			mat[1][2] *= inv;
+			float len1 = sqrtf(mat[1][0] * mat[1][0] + mat[1][1] * mat[1][1] + mat[1][2] * mat[1][2]);
+			if (len1 > 1e-12f)
+			{
+				float inv = 1.0f / len1;
+				mat[1][0] *= inv;
+				mat[1][1] *= inv;
+				mat[1][2] *= inv;
+			}
 
 			// q2 = (m2-(q0*m2)q0-(q1*m2)q1)/|m2-(q0*m2)q0-(q1*m2)q1|
 			float dp1 = mat[1][0] * mat[2][0] + mat[1][1] * mat[2][1] + mat[1][2] * mat[2][2];
@@ -1026,10 +1084,14 @@ namespace Maths
 			mat[2][1] -= dp0 * mat[0][1] + dp1 * mat[1][1];
 			mat[2][2] -= dp0 * mat[0][2] + dp1 * mat[1][2];
 
-			inv = InvSqrt(mat[2][0] * mat[2][0] + mat[2][1] * mat[2][1] + mat[2][2] * mat[2][2]);
-			mat[2][0] *= inv;
-			mat[2][1] *= inv;
-			mat[2][2] *= inv;
+			float len2 = sqrtf(mat[2][0] * mat[2][0] + mat[2][1] * mat[2][1] + mat[2][2] * mat[2][2]);
+			if (len2 > 1e-12f)
+			{
+				float inv = 1.0f / len2;
+				mat[2][0] *= inv;
+				mat[2][1] *= inv;
+				mat[2][2] *= inv;
+			}
 		}
 
 		bool		PolarDecomposeUP(Matrix3& U, Matrix3& P) const
@@ -1045,6 +1107,8 @@ namespace Maths
 			oneNorm = Mk.OneNorm();
 			infNorm = Mk.InfNorm();
 
+			const int max_polar_iters = 64;
+			int polar_iter = 0;
 			do
 			{
 				Vector3 v1 = Vector3(Mk(2, 0), Mk(2, 1), Mk(2, 2));
@@ -1059,7 +1123,7 @@ namespace Maths
 					r3.x, r3.y, r3.z);
 
 				det = Mk(0, 0) * MadjTk(0, 0) + Mk(0, 1) * MadjTk(0, 1) + Mk(0, 2) * MadjTk(0, 2);
-				if (fabsf(det) < 1e-6)
+				if (fabsf(det) < 1e-6f)
 				{
 					return false;
 				}
@@ -1071,17 +1135,20 @@ namespace Maths
 				float g2 = 0.5f / (gamma * det);
 
 				for (int i = 0; i < 3; ++i)
-				for (int j = 0; j < 3; ++j)
 				{
-					Ek(i, j) = Mk(i, j);
-					Mk(i, j) = g1 * Mk(i, j) + g2 * MadjTk(i, j);
-					Ek(i, j) -= Mk(i, j);
+					for (int j = 0; j < 3; ++j)
+					{
+						Ek(i, j) = Mk(i, j);
+						Mk(i, j) = g1 * Mk(i, j) + g2 * MadjTk(i, j);
+						Ek(i, j) -= Mk(i, j);
+					}
 				}
 
 				oneNorm2 = Ek.OneNorm();
 				oneNorm = Mk.OneNorm();
 				infNorm = Mk.InfNorm();
-			} while (oneNorm2 > oneNorm * POLAR_TOLERANCE);
+				++polar_iter;
+			} while (oneNorm2 > oneNorm * POLAR_TOLERANCE && polar_iter < max_polar_iters);
 
 			// Q = Mk^T
 
@@ -1115,6 +1182,8 @@ namespace Maths
 			M_oneNorm = Mk.OneNorm();
 			M_infNorm = Mk.InfNorm();
 
+			const int max_polar_iters = 64;
+			int polar_iter = 0;
 			do
 			{
 				Vector3 v1 = Vector3(Mk(2, 0), Mk(2, 1), Mk(2, 2));
@@ -1129,7 +1198,7 @@ namespace Maths
 					r3.x, r3.y, r3.z);
 
 				det = Mk(0, 0) * MadjTk(0, 0) + Mk(0, 1) * MadjTk(0, 1) + Mk(0, 2) * MadjTk(0, 2);
-				if (fabsf(det) < 1e-6)
+				if (fabsf(det) < 1e-6f)
 				{
 					return false;
 				}
@@ -1142,17 +1211,20 @@ namespace Maths
 				float g2 = 0.5f / (gamma * det);
 
 				for (int i = 0; i < 3; i++)
-				for (int j = 0; j < 3; j++)
 				{
-					Ek(i, j) = Mk(i, j);
-					Mk(i, j) = g1 * Mk(i, j) + g2 * MadjTk(i, j);
-					Ek(i, j) -= Mk(i, j);
+					for (int j = 0; j < 3; j++)
+					{
+						Ek(i, j) = Mk(i, j);
+						Mk(i, j) = g1 * Mk(i, j) + g2 * MadjTk(i, j);
+						Ek(i, j) -= Mk(i, j);
+					}
 				}
 
 				E_oneNorm = Ek.OneNorm();
 				M_oneNorm = Mk.OneNorm();
 				M_infNorm = Mk.InfNorm();
-			} while (E_oneNorm > M_oneNorm * POLAR_TOLERANCE);
+				++polar_iter;
+			} while (E_oneNorm > M_oneNorm * POLAR_TOLERANCE && polar_iter < max_polar_iters);
 
 			// Q = Mk^T
 

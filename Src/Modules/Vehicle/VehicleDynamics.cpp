@@ -334,7 +334,10 @@ namespace Riemann
 		{
 		    const float Radius = m_Settings.Wheelbase / std::tan(W.SteeringAngle);
 		    const float WheelRadius = Radius - S.Attachment.Dot(Right);
-		    W.SteeringAngle = std::atan(m_Settings.Wheelbase / (Sign(Radius) * std::max(m_Settings.AxisTolerance, std::abs(WheelRadius))));
+		    const float ClampedRadius = Radius >= 0.0f
+			? std::max(m_Settings.AxisTolerance, WheelRadius)
+			: std::min(-m_Settings.AxisTolerance, WheelRadius);
+		    W.SteeringAngle = std::atan(m_Settings.Wheelbase / ClampedRadius);
 		}
 		const Vector3 Start = m_Chassis->BodyLocalToWorld(S.Attachment);
 		const Vector3 Down = m_Chassis->BodyLocalToWorldDirection(S.SuspensionDirection);
@@ -566,7 +569,19 @@ namespace Riemann
 	void VehicleDynamics::Simulate(float Dt)
 	{
 	    if (!m_Enabled)
+	    {
 		return;
+	    }
+	    for (size_t I = 0; I < m_Wheels.size(); ++I)
+	    {
+		Riemann::VehicleDynamics::WheelRuntime& R = m_Runtime[I];
+		R.NormalImpulse = 0.0f;
+		R.ForwardImpulse = 0.0f;
+		R.SideImpulse = 0.0f;
+		R.BrakeImpulse = 0.0f;
+		m_Wheels[I].DriveTorque = 0.0f;
+		m_Wheels[I].BrakeTorque = 0.0f;
+	    }
 	    UpdateDrivetrain(Dt);
 	    if (m_Chassis->Sleeping || m_Chassis->Freezing)
 		return;

@@ -55,13 +55,16 @@ namespace Riemann
 		struct ContactPoint
 		{
 			size_t Link;
-			Vector3 Local, Normal;
+			Vector3 Local, World, Normal;
+			RigidBody* OtherBody;
 			double Gap;
 			bool Foot;
 		};
 		void GatherBodyContacts(std::vector<ContactPoint>& Points);
 		std::vector<Collider> m_Colliders;
 		std::unique_ptr<NarrowPhase> m_Contacts;
+		std::vector<double> m_ScratchTorque;
+		std::vector<ContactPoint> m_ScratchPoints;
 		PhysicsWorld& m_World;
 		ArticulatedRobotSettings m_Settings;
 		std::unique_ptr<FeatherstoneSolver> m_Dynamics;

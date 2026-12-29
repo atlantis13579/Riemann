@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cfloat>
+#include <cstdint>
+#include <functional>
 #include <math.h>
 #include <vector>
 
@@ -10,13 +13,14 @@ namespace Riemann
 {
 	inline uint32_t hash_id_2d(int x, int y, int bucketSize)
 	{
-		const uint32_t h1 = 0x8da6b343; // large multiplicative constants
-		const uint32_t h2 = 0xd8163841; // here arbitrarialy chosen primes
-		uint32_t n = h1 * x + h2 * y;
-		n = n % bucketSize;
-		if (n < 0)
-		    n += bucketSize;
-		return n;
+		if (bucketSize <= 0)
+		{
+			return 0;
+		}
+		const uint32_t h1 = 0x8da6b343u;
+		const uint32_t h2 = 0xd8163841u;
+		const uint32_t n = h1 * static_cast<uint32_t>(x) + h2 * static_cast<uint32_t>(y);
+		return n % static_cast<uint32_t>(bucketSize);
 	}
 
 	template<class T>
@@ -25,21 +29,24 @@ namespace Riemann
 	public:
 		struct Element
 		{
-			Element(const Vector2& _pos, const T& _value)
+			Element(const Vector2& _pos, const T& _value, int _cx, int _cy)
+				: pos(_pos), value(_value), cx(_cx), cy(_cy)
 			{
-				pos = _pos;
-				value = _value;
 			}
 			Vector2	pos;
 			T		value;
+			int		cx;
+			int		cy;
 		};
 
 		SpatialHashSparse2(float cellsize, int bucket_size)
 		{
+			const float safeCellSize = cellsize > 1.0e-8f ? cellsize : 1.0f;
+			const int safeBucketSize = bucket_size > 0 ? bucket_size : 1;
 			m_Origin = Vector2::Zero();
-			m_CellSize = Vector2(cellsize, cellsize);
+			m_CellSize = Vector2(safeCellSize, safeCellSize);
 			m_InvCellSize = Vector2(1.0f) / m_CellSize;
-			m_Buckets.resize(bucket_size);
+			m_Buckets.resize((size_t)safeBucketSize);
 		}
 
 		~SpatialHashSparse2()
@@ -54,17 +61,21 @@ namespace Riemann
 
 		void Insert(const Vector2& pos, const T& val)
 		{
-			uint32_t idx = ComputeHashBucketIndex2D(pos);
-			m_Buckets[idx].emplace_back(pos, val);
+			const int cx = static_cast<int>(floorf((pos.x - m_Origin.x) * m_InvCellSize.x));
+			const int cy = static_cast<int>(floorf((pos.y - m_Origin.y) * m_InvCellSize.y));
+			const uint32_t idx = hash_id_2d(cx, cy, GetBucketSize());
+			m_Buckets[idx].emplace_back(pos, val, cx, cy);
 		}
 
 		bool Reomve(const Vector2& pos, const T& val)
 		{
-			uint32_t idx = ComputeHashBucketIndex2D(pos);
+			const int cx = static_cast<int>(floorf((pos.x - m_Origin.x) * m_InvCellSize.x));
+			const int cy = static_cast<int>(floorf((pos.y - m_Origin.y) * m_InvCellSize.y));
+			const uint32_t idx = hash_id_2d(cx, cy, GetBucketSize());
 			std::vector<Element>& bucket = m_Buckets[idx];
 			for (size_t i = 0; i < bucket.size(); ++i)
 			{
-				if (bucket[i].value == val)
+				if (bucket[i].cx == cx && bucket[i].cy == cy && bucket[i].value == val)
 				{
 					bucket[i] = bucket[bucket.size() - 1];
 					bucket.pop_back();
@@ -72,6 +83,11 @@ namespace Riemann
 				}
 			}
 			return false;
+		}
+
+		bool Remove(const Vector2& pos, const T& val)
+		{
+			return Reomve(pos, val);
 		}
 
 		void AllIteration(std::function<void(const Vector2&, const T&)> func) const
@@ -89,23 +105,33 @@ namespace Riemann
 
 		void RangeIteration(const Vector2& center, float radius, std::function<void(const Vector2&, const T&)> func) const
 		{
-			const int x1 = static_cast<int>(floorf((center.x - radius) * m_InvCellSize.x));
-			const int y1 = static_cast<int>(floorf((center.y - radius) * m_InvCellSize.y));
-			const int x2 = static_cast<int>(floorf((center.x + radius) * m_InvCellSize.x));
-			const int y2 = static_cast<int>(floorf((center.y + radius) * m_InvCellSize.y));
+			if (m_Buckets.empty() || radius < 0.0f)
+			{
+				return;
+			}
+			const int x1 = static_cast<int>(floorf((center.x - radius - m_Origin.x) * m_InvCellSize.x));
+			const int y1 = static_cast<int>(floorf((center.y - radius - m_Origin.y) * m_InvCellSize.y));
+			const int x2 = static_cast<int>(floorf((center.x + radius - m_Origin.x) * m_InvCellSize.x));
+			const int y2 = static_cast<int>(floorf((center.y + radius - m_Origin.y) * m_InvCellSize.y));
 			const float radius2 = radius * radius;
 			for (int x = x1; x <= x2; ++x)
-			for (int y = y1; y <= y2; ++y)
 			{
-				uint32_t idx = hash_id_2d(x, y, GetBucketSize());
-				const std::vector<Element>& bucket = m_Buckets[idx];
-				for (size_t i = 0; i < bucket.size(); ++i)
+				for (int y = y1; y <= y2; ++y)
 				{
-					const Element &e = bucket[i];
-					const float sqr = (e.pos - center).SquareLength();
-					if (sqr <= radius2)
+					const uint32_t idx = hash_id_2d(x, y, GetBucketSize());
+					const std::vector<Element>& bucket = m_Buckets[idx];
+					for (size_t i = 0; i < bucket.size(); ++i)
 					{
-						func(e.pos, e.value);
+						const Element& e = bucket[i];
+						if (e.cx != x || e.cy != y)
+						{
+							continue;
+						}
+						const float sqr = (e.pos - center).SquareLength();
+						if (sqr <= radius2)
+						{
+							func(e.pos, e.value);
+						}
 					}
 				}
 			}
@@ -155,14 +181,15 @@ namespace Riemann
 
 	inline uint32_t hash_id_3d(int x, int y, int z, int bucketSize)
 	{
-		const uint32_t h1 = 0x8da6b343; // large multiplicative constants
-		const uint32_t h2 = 0xd8163841; // here arbitrarialy chosen primes
-		const uint32_t h3 = 0xcb1ab31f;
-		uint32_t n = h1 * x + h2 * y + h3 * z;
-		n = n % bucketSize;
-		if (n < 0)
-		    n += bucketSize;
-		return n;
+		if (bucketSize <= 0)
+		{
+			return 0;
+		}
+		const uint32_t h1 = 0x8da6b343u;
+		const uint32_t h2 = 0xd8163841u;
+		const uint32_t h3 = 0xcb1ab31fu;
+		const uint32_t n = h1 * static_cast<uint32_t>(x) + h2 * static_cast<uint32_t>(y) + h3 * static_cast<uint32_t>(z);
+		return n % static_cast<uint32_t>(bucketSize);
 	}
 
 	template<typename T>
@@ -171,21 +198,25 @@ namespace Riemann
 	public:
 		struct Element
 		{
-			Element(const Vector3 &_pos, const T &_value)
+			Element(const Vector3 &_pos, const T &_value, int _cx, int _cy, int _cz)
+				: pos(_pos), value(_value), cx(_cx), cy(_cy), cz(_cz)
 			{
-				pos = _pos;
-				value = _value;
 			}
 			Vector3	pos;
 			T		value;
+			int		cx;
+			int		cy;
+			int		cz;
 		};
 
 		SpatialHashSparse3(float cellsize, int bucket_size)
 		{
+			const float safeCellSize = cellsize > 1.0e-8f ? cellsize : 1.0f;
+			const int safeBucketSize = bucket_size > 0 ? bucket_size : 1;
 			m_Origin = Vector3::Zero();
-			m_CellSize = Vector3(cellsize, cellsize, cellsize);
+			m_CellSize = Vector3(safeCellSize, safeCellSize, safeCellSize);
 			m_InvCellSize = Vector3(1.0f) / m_CellSize;
-			m_Buckets.resize(bucket_size);
+			m_Buckets.resize((size_t)safeBucketSize);
 		}
 
 		~SpatialHashSparse3()
@@ -200,17 +231,23 @@ namespace Riemann
 
 		void Insert(const Vector3 &pos, const T& val)
 		{
-			uint32_t idx = ComputeHashBucketIndex3D(pos);
-			m_Buckets[idx].emplace_back(pos, val);
+			const int cx = static_cast<int>(floorf((pos.x - m_Origin.x) * m_InvCellSize.x));
+			const int cy = static_cast<int>(floorf((pos.y - m_Origin.y) * m_InvCellSize.y));
+			const int cz = static_cast<int>(floorf((pos.z - m_Origin.z) * m_InvCellSize.z));
+			const uint32_t idx = hash_id_3d(cx, cy, cz, GetBucketSize());
+			m_Buckets[idx].emplace_back(pos, val, cx, cy, cz);
 		}
 
 		bool Reomve(const Vector3& pos, const T& val)
 		{
-			uint32_t idx = ComputeHashBucketIndex3D(pos);
+			const int cx = static_cast<int>(floorf((pos.x - m_Origin.x) * m_InvCellSize.x));
+			const int cy = static_cast<int>(floorf((pos.y - m_Origin.y) * m_InvCellSize.y));
+			const int cz = static_cast<int>(floorf((pos.z - m_Origin.z) * m_InvCellSize.z));
+			const uint32_t idx = hash_id_3d(cx, cy, cz, GetBucketSize());
 			std::vector<Element> &bucket = m_Buckets[idx];
 			for (size_t i = 0; i < bucket.size(); ++i)
 			{
-				if (bucket[i].value == val)
+				if (bucket[i].cx == cx && bucket[i].cy == cy && bucket[i].cz == cz && bucket[i].value == val)
 				{
 					bucket[i] = bucket[bucket.size() - 1];
 					bucket.pop_back();
@@ -218,6 +255,11 @@ namespace Riemann
 				}
 			}
 			return false;
+		}
+
+		bool Remove(const Vector3& pos, const T& val)
+		{
+			return Reomve(pos, val);
 		}
 
 		void AllIteration(std::function<void(const Vector3&, const T&)> func) const
@@ -235,26 +277,38 @@ namespace Riemann
 
 		void RangeIteration(const Vector3& center, float radius, std::function<void(const Vector3&, const T&)> func) const
 		{
-			const int x1 = static_cast<int>(floorf((center.x - radius) * m_InvCellSize.x));
-			const int y1 = static_cast<int>(floorf((center.y - radius) * m_InvCellSize.y));
-			const int z1 = static_cast<int>(floorf((center.z - radius) * m_InvCellSize.z));
-			const int x2 = static_cast<int>(floorf((center.x + radius) * m_InvCellSize.x));
-			const int y2 = static_cast<int>(floorf((center.y + radius) * m_InvCellSize.y));
-			const int z2 = static_cast<int>(floorf((center.z + radius) * m_InvCellSize.z));
+			if (m_Buckets.empty() || radius < 0.0f)
+			{
+				return;
+			}
+			const int x1 = static_cast<int>(floorf((center.x - radius - m_Origin.x) * m_InvCellSize.x));
+			const int y1 = static_cast<int>(floorf((center.y - radius - m_Origin.y) * m_InvCellSize.y));
+			const int z1 = static_cast<int>(floorf((center.z - radius - m_Origin.z) * m_InvCellSize.z));
+			const int x2 = static_cast<int>(floorf((center.x + radius - m_Origin.x) * m_InvCellSize.x));
+			const int y2 = static_cast<int>(floorf((center.y + radius - m_Origin.y) * m_InvCellSize.y));
+			const int z2 = static_cast<int>(floorf((center.z + radius - m_Origin.z) * m_InvCellSize.z));
 			const float radius2 = radius * radius;
 			for (int x = x1; x <= x2; ++x)
-			for (int y = y1; y <= y2; ++y)
-			for (int z = z1; z <= z2; ++z)
 			{
-				uint32_t idx = hash_id_3d(x, y, z, GetBucketSize());
-				const std::vector<Element>& bucket = m_Buckets[idx];
-				for (size_t i = 0; i < bucket.size(); ++i)
+				for (int y = y1; y <= y2; ++y)
 				{
-					const Element& e = bucket[i];
-					const float sqr = (e.pos - center).SquareLength();
-					if (sqr <= radius2)
+					for (int z = z1; z <= z2; ++z)
 					{
-						func(e.pos, e.value);
+						const uint32_t idx = hash_id_3d(x, y, z, GetBucketSize());
+						const std::vector<Element>& bucket = m_Buckets[idx];
+						for (size_t i = 0; i < bucket.size(); ++i)
+						{
+							const Element& e = bucket[i];
+							if (e.cx != x || e.cy != y || e.cz != z)
+							{
+								continue;
+							}
+							const float sqr = (e.pos - center).SquareLength();
+							if (sqr <= radius2)
+							{
+								func(e.pos, e.value);
+							}
+						}
 					}
 				}
 			}

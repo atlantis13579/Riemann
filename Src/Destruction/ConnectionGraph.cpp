@@ -64,9 +64,13 @@ namespace Riemann
 
 	bool DestructionBondList::SetBondStrength(int OtherNode, float InStrength)
 	{
+		if (OtherNode < 0 || !std::isfinite(InStrength))
+		{
+			return false;
+		}
 		for (Bond& ExistingBond : Bonds)
 		{
-			if (ExistingBond.GetOther(OtherNode) >= 0 || ExistingBond.v0 == OtherNode || ExistingBond.v1 == OtherNode)
+			if (ExistingBond.v1 == OtherNode && ExistingBond.v0 != OtherNode)
 			{
 				ExistingBond.strength = InStrength;
 				return true;
@@ -151,6 +155,32 @@ namespace Riemann
 		return nullptr;
 	}
 
+	bool ConnectionGraph::AddDirectedBondInternal(int FromNode, int ToNode, DestructionBondType Type, float Strength, int BondIndex)
+	{
+		if (FromNode < 0 || ToNode < 0 || FromNode == ToNode)
+		{
+			return false;
+		}
+
+		const size_t NewSize = (size_t)std::max(FromNode, ToNode) + 1;
+		if (mBondLists.size() < NewSize)
+		{
+			mBondLists.resize(NewSize);
+		}
+
+		Bond* ExistingBond = FindBond(FromNode, ToNode);
+		if (ExistingBond != nullptr)
+		{
+			ExistingBond->SetDestructionType(Type);
+			ExistingBond->strength = Strength;
+			ExistingBond->bond_index = BondIndex;
+			return false;
+		}
+
+		mBondLists[(size_t)FromNode].Bonds.emplace_back(FromNode, ToNode, Type, Strength, BondIndex);
+		return true;
+	}
+
 	bool ConnectionGraph::AddBond(int NodeA, int NodeB, DestructionBondType Type, float Strength, int BondIndex)
 	{
 		if (NodeA < 0 || NodeB < 0 || NodeA == NodeB)
@@ -164,7 +194,7 @@ namespace Riemann
 			mBondLists.resize(NewSize);
 		}
 
-		const bool bA = AddDirectedBond(NodeA, NodeB, Type, Strength, BondIndex);
+		const bool bA = AddDirectedBondInternal(NodeA, NodeB, Type, Strength, BondIndex);
 		DestructionBondType ReverseType = Type;
 		if (Type == DestructionBondType::Support)
 		{
@@ -174,7 +204,7 @@ namespace Riemann
 		{
 			ReverseType = DestructionBondType::Support;
 		}
-		const bool bB = AddDirectedBond(NodeB, NodeA, ReverseType, Strength, BondIndex);
+		const bool bB = AddDirectedBondInternal(NodeB, NodeA, ReverseType, Strength, BondIndex);
 		RebuildLegacyBonds();
 		return bA || bB;
 	}
@@ -186,24 +216,9 @@ namespace Riemann
 			return false;
 		}
 
-		const size_t NewSize = (size_t)std::max(FromNode, ToNode) + 1;
-		if (mBondLists.size() < NewSize)
-		{
-			mBondLists.resize(NewSize);
-		}
-
-		if (Bond* ExistingBond = FindBond(FromNode, ToNode))
-		{
-			ExistingBond->SetDestructionType(Type);
-			ExistingBond->strength = Strength;
-			ExistingBond->bond_index = BondIndex;
-			RebuildLegacyBonds();
-			return false;
-		}
-
-		mBondLists[(size_t)FromNode].Bonds.emplace_back(FromNode, ToNode, Type, Strength, BondIndex);
+		const bool bAdded = AddDirectedBondInternal(FromNode, ToNode, Type, Strength, BondIndex);
 		RebuildLegacyBonds();
-		return true;
+		return bAdded;
 	}
 
 	DestructionBondType ConnectionGraph::GetBondType(int NodeA, int NodeB) const
@@ -246,15 +261,21 @@ namespace Riemann
 
 	bool ConnectionGraph::SetBondStrength(int NodeA, int NodeB, float Strength)
 	{
-		bool bChanged = false;
-		if (Bond* ExistingBond = FindBond(NodeA, NodeB))
+		if (NodeA == NodeB || !std::isfinite(Strength))
 		{
-			ExistingBond->strength = Strength;
+			return false;
+		}
+		bool bChanged = false;
+		Bond* ForwardBond = FindBond(NodeA, NodeB);
+		if (ForwardBond != nullptr)
+		{
+			ForwardBond->strength = Strength;
 			bChanged = true;
 		}
-		if (Bond* ExistingBond = FindBond(NodeB, NodeA))
+		Bond* ReverseBond = FindBond(NodeB, NodeA);
+		if (ReverseBond != nullptr)
 		{
-			ExistingBond->strength = Strength;
+			ReverseBond->strength = Strength;
 			bChanged = true;
 		}
 		if (bChanged)
@@ -264,17 +285,25 @@ namespace Riemann
 		return bChanged;
 	}
 
-	void ConnectionGraph::BreakBond(int NodeA, int NodeB) noexcept
+	bool ConnectionGraph::BreakBondInternal(int NodeA, int NodeB) noexcept
 	{
 		if (!HasBond(NodeA, NodeB) && !HasBond(NodeB, NodeA))
 		{
-			return;
+			return false;
 		}
 
 		RemoveDirectedBond(NodeA, NodeB);
 		RemoveDirectedBond(NodeB, NodeA);
 		RecordBrokenBond(NodeA, NodeB);
-		RebuildLegacyBonds();
+		return true;
+	}
+
+	void ConnectionGraph::BreakBond(int NodeA, int NodeB) noexcept
+	{
+		if (BreakBondInternal(NodeA, NodeB))
+		{
+			RebuildLegacyBonds();
+		}
 	}
 
 	void ConnectionGraph::BreakBonds(int Node) noexcept
@@ -316,9 +345,17 @@ namespace Riemann
 			}
 		}
 
+		bool bBrokeAny = false;
 		for (int Neighbor : Neighbors)
 		{
-			BreakBond(Node, Neighbor);
+			if (BreakBondInternal(Node, Neighbor))
+			{
+				bBrokeAny = true;
+			}
+		}
+		if (bBrokeAny)
+		{
+			RebuildLegacyBonds();
 		}
 	}
 
@@ -336,12 +373,20 @@ namespace Riemann
 
 		if (Nodes.size() <= (size_t)PartCount)
 		{
+			bool bBrokeAny = false;
 			for (size_t i = 0; i < Nodes.size(); ++i)
 			{
 				for (size_t j = i + 1; j < Nodes.size(); ++j)
 				{
-					BreakBond(Nodes[i], Nodes[j]);
+					if (BreakBondInternal(Nodes[i], Nodes[j]))
+					{
+						bBrokeAny = true;
+					}
 				}
+			}
+			if (bBrokeAny)
+			{
+				RebuildLegacyBonds();
 			}
 			return DestructionBreakStatus::Success;
 		}
@@ -382,9 +427,17 @@ namespace Riemann
 			}
 		}
 
+		bool bBrokeAny = false;
 		for (const std::pair<int, int>& Pair : BondsToBreak)
 		{
-			BreakBond(Pair.first, Pair.second);
+			if (BreakBondInternal(Pair.first, Pair.second))
+			{
+				bBrokeAny = true;
+			}
+		}
+		if (bBrokeAny)
+		{
+			RebuildLegacyBonds();
 		}
 
 		return DestructionBreakStatus::Success;
@@ -480,11 +533,12 @@ namespace Riemann
 	void ConnectionGraph::ShockPropagation(int Seed, float Strength, float PropagationFactor, std::vector<std::pair<int, int>>& Breaks) const
 	{
 		Breaks.clear();
-		if (!IsValidNode(Seed) || Strength <= 0.0f)
+		if (!IsValidNode(Seed) || !std::isfinite(Strength) || Strength <= 0.0f || !std::isfinite(PropagationFactor))
 		{
 			return;
 		}
 
+		const float Factor = std::max(0.0f, std::min(PropagationFactor, 1.0f));
 		std::vector<float> ShockStrength(mBondLists.size(), -1.0f);
 		std::vector<std::pair<float, int>> Heap;
 		Heap.emplace_back(Strength, Seed);
@@ -501,7 +555,7 @@ namespace Riemann
 				continue;
 			}
 
-			const float NextValue = Top.first * PropagationFactor;
+			const float NextValue = Top.first * Factor;
 			for (const Bond& ExistingBond : mBondLists[(size_t)Node].Bonds)
 			{
 				const int Other = ExistingBond.GetOther(Node);
@@ -528,8 +582,8 @@ namespace Riemann
 				{
 					continue;
 				}
-				const float Peak = std::max(ShockStrength[NodeIdx], ShockStrength[(size_t)Other]) * PropagationFactor;
-				if (Peak >= 1.0f && Peak > ExistingBond.strength)
+				const float Peak = std::max(ShockStrength[NodeIdx], ShockStrength[(size_t)Other]);
+				if (Peak > std::max(0.0f, ExistingBond.strength))
 				{
 					Breaks.emplace_back(Node, Other);
 				}

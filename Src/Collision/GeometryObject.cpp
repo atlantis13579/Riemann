@@ -375,15 +375,25 @@ namespace Riemann
 			std::vector<DistanceFieldContact> Contacts;
 			DistanceFieldCollision::Generate(this, m_Transform, Geom, *Geom->GetTransform(), 0.0f, Contacts);
 			const DistanceFieldContact* Deepest = nullptr;
-			for (const Riemann::DistanceFieldContact &C : Contacts)
-			    if (C.Separation <= 0.0f && (!Deepest || C.Separation < Deepest->Separation))
-				Deepest = &C;
+			for (const Riemann::DistanceFieldContact& C : Contacts)
+			{
+				if (C.Separation <= 0.0f && (!Deepest || C.Separation < Deepest->Separation))
+				{
+					Deepest = &C;
+				}
+			}
 			if (!Deepest)
-			    return false;
-			if (Normal)
-			    *Normal = -Deepest->Normal;
-			if (Depth)
-			    *Depth = -Deepest->Separation;
+			{
+				return false;
+			}
+			if (Normal != nullptr)
+			{
+				*Normal = Deepest->Normal;
+			}
+			if (Depth != nullptr)
+			{
+				*Depth = -Deepest->Separation;
+			}
 			return true;
 		}
 		PenetrationFunc func = GeometryIntersection::GetPenetrationFunc(m_Type, Geom->GetShapeType());
@@ -395,10 +405,13 @@ namespace Riemann
 		func = GeometryIntersection::GetPenetrationFunc(Geom->GetShapeType(), m_Type);
 		if (func)
 		{
-			bool succ = func(Geom->GetShapeObjPtr(), GetShapeObjPtr(), Geom->GetTransform(), &m_Transform, Normal, Depth);
+			const bool succ = func(Geom->GetShapeObjPtr(), GetShapeObjPtr(), Geom->GetTransform(), &m_Transform, Normal, Depth);
 			if (succ)
 			{
-				*Normal = -*Normal;
+				if (Normal != nullptr)
+				{
+					*Normal = -*Normal;
+				}
 				return true;
 			}
 			return false;

@@ -87,107 +87,173 @@ namespace Riemann
 	}
 	void SandSimulation::Displace()
 	{
-		const float Dx=GetCellSize(),Radius=m_Capsule.Radius;
-		const float Speed=sqrtf(m_Capsule.Velocity.x*m_Capsule.Velocity.x+m_Capsule.Velocity.z*m_Capsule.Velocity.z);
-		double Removed=0,Weights=0;
+		const float Dx = GetCellSize();
+		const float Radius = m_Capsule.Radius;
+		const float Speed = sqrtf(m_Capsule.Velocity.x * m_Capsule.Velocity.x + m_Capsule.Velocity.z * m_Capsule.Velocity.z);
+		double Removed = 0.0;
+		double RemovedWater = 0.0;
+		double Weights = 0.0;
 		for (int Z = 0; Z < m_Resolution; ++Z)
-		    for (int X = 0; X < m_Resolution; ++X)
-		    {
-			const int I=Z*m_Resolution+X;
-			const float RX=-4+(X+0.5f)*Dx-m_Capsule.Center.x,RZ=-4+(Z+0.5f)*Dx-m_Capsule.Center.z;
-			const float Distance=sqrtf(RX*RX+RZ*RZ);
-			float Limit=1.5f;
-			if(m_Capsule.Enabled && Distance<Radius)
-				Limit=Clamp(m_Capsule.Center.y-m_Capsule.HalfLength-sqrtf(Radius*Radius-Distance*Distance),0,Limit);
-			m_Limits[I]=Limit;
-			const float Excess=std::max(0.0f,m_Heights[I]-Limit);m_Heights[I]-=Excess;Removed+=Excess;
-			const float Direction=Speed>0.001f && Distance>0 ? (RX*m_Capsule.Velocity.x+RZ*m_Capsule.Velocity.z)/(Distance*Speed) : 0;
-			// A swept tool moves grains forward and sideways, never into an adjacent tray.
-			const float Weight=m_Capsule.Enabled && Distance>Radius+Dx && Distance<Radius+0.65f ?
-				(0.15f+std::max(0.0f,Direction))*std::max(0.0f,1.5f-m_Heights[I]) : 0;
-			m_Weights[I]=Weight;Weights+=Weight;
-		}
-		// Redistribute only into available capacity; no mass is discarded at walls or under the tool.
-		for(int Pass=0;Removed>1.e-9 && Pass<4;++Pass)
 		{
-			if(Weights<1.e-9 || Pass>0)
+			for (int X = 0; X < m_Resolution; ++X)
 			{
-				Weights=0;
+				const int I = Z * m_Resolution + X;
+				const float RX = -4.0f + (X + 0.5f) * Dx - m_Capsule.Center.x;
+				const float RZ = -4.0f + (Z + 0.5f) * Dx - m_Capsule.Center.z;
+				const float Distance = sqrtf(RX * RX + RZ * RZ);
+				float Limit = 1.5f;
+				if (m_Capsule.Enabled && Distance < Radius)
+				{
+					Limit = Clamp(m_Capsule.Center.y - m_Capsule.HalfLength - sqrtf(Radius * Radius - Distance * Distance), 0.0f, Limit);
+				}
+				m_Limits[I] = Limit;
+				const float Excess = std::max(0.0f, m_Heights[I] - Limit);
+				m_Heights[I] -= Excess;
+				Removed += Excess;
+				RemovedWater += (double)Excess * (double)m_Moisture[I];
+				const float Direction = Speed > 0.001f && Distance > 0.0f
+					? (RX * m_Capsule.Velocity.x + RZ * m_Capsule.Velocity.z) / (Distance * Speed)
+					: 0.0f;
+				// A swept tool moves grains forward and sideways, never into an adjacent tray.
+				const float Weight = m_Capsule.Enabled && Distance > Radius + Dx && Distance < Radius + 0.65f
+					? (0.15f + std::max(0.0f, Direction)) * std::max(0.0f, 1.5f - m_Heights[I])
+					: 0.0f;
+				m_Weights[I] = Weight;
+				Weights += Weight;
+			}
+		}
+		const float RemovedMoistureAvg = Removed > 1.0e-9 ? Clamp((float)(RemovedWater / Removed), 0.0f, 1.0f) : 0.0f;
+		// Redistribute only into available capacity; no mass is discarded at walls or under the tool.
+		for (int Pass = 0; Removed > 1.0e-9 && Pass < 4; ++Pass)
+		{
+			if (Weights < 1.0e-9 || Pass > 0)
+			{
+				Weights = 0.0;
 				for (size_t I = 0; I < m_Heights.size(); ++I)
 				{
-				    m_Weights[I] = std::max(0.0f, m_Limits[I] - m_Heights[I]);
-				    Weights += m_Weights[I];
+					m_Weights[I] = std::max(0.0f, m_Limits[I] - m_Heights[I]);
+					Weights += m_Weights[I];
 				}
 			}
-			if(Weights<Removed-1.e-5) // Global capacity is only required on the fallback pass.
+			if (Weights < Removed - 1.0e-5)
 			{
-			    if (Pass > 0)
-				throw std::runtime_error("Sand tray capacity exceeded");
+				if (Pass > 0)
+				{
+					throw std::runtime_error("Sand tray capacity exceeded");
+				}
 			}
-			if (Weights <= 0)
-			    continue;
-			double Deposited=0;
-			for(size_t I=0;I<m_Heights.size();++I)
+			if (Weights <= 0.0)
 			{
-				const float Add=std::min(m_Limits[I]-m_Heights[I],(float)(Removed*m_Weights[I]/Weights));
-				m_Heights[I]+=Add;Deposited+=Add;
+				continue;
 			}
-			Removed=std::max(0.0,Removed-Deposited);
+			double Deposited = 0.0;
+			for (size_t I = 0; I < m_Heights.size(); ++I)
+			{
+				const float OldH = m_Heights[I];
+				const float Add = std::min(m_Limits[I] - OldH, (float)(Removed * m_Weights[I] / Weights));
+				if (Add > 0.0f)
+				{
+					const float NewH = OldH + Add;
+					m_Moisture[I] = Clamp((OldH * m_Moisture[I] + Add * RemovedMoistureAvg) / NewH, 0.0f, 1.0f);
+					m_Heights[I] = NewH;
+					Deposited += Add;
+				}
+			}
+			Removed = std::max(0.0, Removed - Deposited);
 		}
 	}
-	void SandSimulation::RelaxCPU(int Iterations,float Rate,bool Simd)
+	void SandSimulation::RelaxCPU(int Iterations, float Rate, bool Simd)
 	{
-		const int N=m_Resolution;
-		const float Slope=tanf(m_Settings.ReposeAngle*3.14159265359f/180)*GetCellSize();
-		for(int Iteration=0;Iteration<Iterations;++Iteration)
+		const int N = m_Resolution;
+		const float Slope = tanf(m_Settings.ReposeAngle * 3.14159265359f / 180.0f) * GetCellSize();
+		for (int Iteration = 0; Iteration < Iterations; ++Iteration)
 		{
-		    for (int Z = 0; Z < N; ++Z)
-			for (int X = 0; X < N; ++X)
+			for (int Z = 0; Z < N; ++Z)
 			{
-				const int I=Z*N+X;float Difference[8],Flow[8],Sum=0;
-				for(int K=0;K<8;++K)
+				for (int X = 0; X < N; ++X)
 				{
-					const int NX=X+OffsetX[K],NZ=Z+OffsetZ[K],J=NZ*N+NX;
-					const float Wet = NX>=0 && NX<N && NZ>=0 && NZ<N ? std::max(m_Moisture[I],m_Moisture[J]) : 0;
-					const float Yield = std::max(0.25f,1.0f+0.45f*Wet-1.2f*Wet*Wet);
-					const float FlowRate = Rate*(1.0f-0.7f*Wet+1.5f*Wet*Wet*Wet*Wet);
-					Difference[K]=NX>=0 && NX<N && NZ>=0 && NZ<N && m_Heights[J]<m_Limits[J]-1.e-6f ?
-						std::max(0.0f,m_Heights[I]-m_Heights[J]-Slope*Yield*(K<4 ? 1.0f : 1.41421356237f))*FlowRate : 0;
-				}
-				if(Simd)
-				{
-					for(int K=0;K<8;K+=4)
+					const int I = Z * N + X;
+					alignas(16) float Difference[8];
+					alignas(16) float Flow[8];
+					float Sum = 0.0f;
+					for (int K = 0; K < 8; ++K)
 					{
+						const int NX = X + OffsetX[K];
+						const int NZ = Z + OffsetZ[K];
+						if (NX >= 0 && NX < N && NZ >= 0 && NZ < N)
+						{
+							const int J = NZ * N + NX;
+							const float Capacity = m_Limits[J] - m_Heights[J];
+							if (Capacity > 1.0e-6f)
+							{
+								const float Wet = std::max(m_Moisture[I], m_Moisture[J]);
+								const float Yield = std::max(0.25f, 1.0f + 0.45f * Wet - 1.2f * Wet * Wet);
+								const float FlowRate = Rate * (1.0f - 0.7f * Wet + 1.5f * Wet * Wet * Wet * Wet);
+								const float Raw = (m_Heights[I] - m_Heights[J] - Slope * Yield * (K < 4 ? 1.0f : 1.41421356237f)) * FlowRate;
+								Difference[K] = std::min(Raw, Capacity * 0.125f);
+							}
+							else
+							{
+								Difference[K] = 0.0f;
+							}
+						}
+						else
+						{
+							Difference[K] = 0.0f;
+						}
+					}
+					if (Simd)
+					{
+						for (int K = 0; K < 8; K += 4)
+						{
 #if SAND_SSE
-						_mm_storeu_ps(Flow+K,_mm_max_ps(_mm_loadu_ps(Difference+K),_mm_setzero_ps()));
+							_mm_store_ps(Flow + K, _mm_max_ps(_mm_load_ps(Difference + K), _mm_setzero_ps()));
 #elif SAND_NEON
-						vst1q_f32(Flow+K,vmaxq_f32(vld1q_f32(Difference+K),vdupq_n_f32(0)));
+							vst1q_f32(Flow + K, vmaxq_f32(vld1q_f32(Difference + K), vdupq_n_f32(0)));
 #else
-					    for (int L = 0; L < 4; ++L)
-						Flow[K + L] = std::max(0.0f, Difference[K + L]);
+							for (int L = 0; L < 4; ++L)
+							{
+								Flow[K + L] = std::max(0.0f, Difference[K + L]);
+							}
 #endif
+						}
+					}
+					else
+					{
+						for (int K = 0; K < 8; ++K)
+						{
+							Flow[K] = std::max(0.0f, Difference[K]);
+						}
+					}
+					for (int K = 0; K < 8; ++K)
+					{
+						Sum += Flow[K];
+					}
+					const float Scale = Sum > m_Heights[I] ? m_Heights[I] / Sum : 1.0f;
+					for (int K = 0; K < 8; ++K)
+					{
+						m_Flux[I * 8 + K] = Flow[K] * Scale;
 					}
 				}
-				else
-				    for (int K = 0; K < 8; ++K)
-					Flow[K] = std::max(0.0f, Difference[K]);
-				for (float F : Flow)
-				    Sum += F;
-				const float Scale=Sum>m_Heights[I] ? m_Heights[I]/Sum : 1;
-				for (int K = 0; K < 8; ++K)
-				    m_Flux[I * 8 + K] = Flow[K] * Scale;
 			}
-		    for (int Z = 0; Z < N; ++Z)
-			for (int X = 0; X < N; ++X)
+			for (int Z = 0; Z < N; ++Z)
 			{
-				const int I=Z*N+X;float H=m_Heights[I];
-				for(int K=0;K<8;++K)
+				for (int X = 0; X < N; ++X)
 				{
-					H-=m_Flux[I*8+K];const int NX=X+OffsetX[K],NZ=Z+OffsetZ[K];
-					if (NX >= 0 && NX < N && NZ >= 0 && NZ < N)
-					    H += m_Flux[(NZ * N + NX) * 8 + Opposite[K]];
+					const int I = Z * N + X;
+					float H = m_Heights[I];
+					for (int K = 0; K < 8; ++K)
+					{
+						H -= m_Flux[I * 8 + K];
+						const int NX = X + OffsetX[K];
+						const int NZ = Z + OffsetZ[K];
+						if (NX >= 0 && NX < N && NZ >= 0 && NZ < N)
+						{
+							H += m_Flux[(NZ * N + NX) * 8 + Opposite[K]];
+						}
+					}
+					m_Next[I] = std::max(0.0f, H);
 				}
-				m_Next[I]=std::max(0.0f,H);
 			}
 			SeepCPU(m_Settings.Seepage);
 			m_Heights.swap(m_Next);

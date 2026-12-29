@@ -260,6 +260,8 @@ namespace Riemann
 			const Vector3& boundsMin, const Vector3& boundsMax, const Transform& boundsTransform);
 		void ReleaseMouseControl();
 		bool RotateTank(const Vector3& center, const Quaternion& deltaRotation);
+		void EnforceTankContainment(const Transform& containerTransform,
+			const Vector3& boundsMin, const Vector3& boundsMax);
 		std::vector<ConstraintControlState> GetConstraintControls() const;
 		bool ApplyConstraintControl(const ConstraintControlState& state);
 		std::vector<std::string> GetTerrainObjectIds() const;
@@ -488,7 +490,7 @@ namespace Riemann
 		SweepRobotController* m_SweepWalkingRobot = nullptr;
 		std::unique_ptr<FeatherstoneSolver> m_SweepRobotPose;
 		RobotWalkMode m_RobotWalkMode = RobotWalkMode::Policy;
-		bool m_RoboticsWalkingDemo = false, m_RobotAutoWalk = false;
+		bool m_RoboticsWalkingDemo = false, m_RobotAutoWalk = true;
 		Vector3 m_RobotDriveInput = Vector3::Zero(), m_RobotDriveCommand = Vector3::Zero();
 		Vector3 m_SweepRobotPrevious = Vector3::Zero();
 		float m_RobotDriveHeading = 0, m_SweepRobotPhase = 0;

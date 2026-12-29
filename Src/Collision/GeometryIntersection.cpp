@@ -41,20 +41,65 @@ namespace Riemann
 		return false;
 	}
 
-	bool 	IntersectGJKSolver(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2)
+	template <class Shape>
+	static bool IsValidSupportPrimitive(const Shape* shape)
 	{
-		// Hack, see GetShapeObjPtr()
-		const Geometry* Geom1 = reinterpret_cast<const Geometry*>((intptr_t)Obj1 - sizeof(Geometry));
-		const Geometry* Geom2 = reinterpret_cast<const Geometry*>((intptr_t)Obj2 - sizeof(Geometry));
+		return shape != nullptr;
+	}
 
-		GeometryDifference shape(Geom1, Geom2);
+	static bool IsValidSupportPrimitive(const ConvexMesh* shape)
+	{
+		return shape != nullptr && shape->NumVertices > 0 && shape->Vertices != nullptr;
+	}
+
+	template <class Shape1, class Shape2>
+	bool IntersectGJKSolverT(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2)
+	{
+		const Shape1* s1 = static_cast<const Shape1*>(Obj1);
+		const Shape2* s2 = static_cast<const Shape2*>(Obj2);
+		if (!IsValidSupportPrimitive(s1) || !IsValidSupportPrimitive(s2))
+		{
+			return false;
+		}
+		const Transform pose1 = (t1 != nullptr) ? *t1 : Transform();
+		const Transform pose2 = (t2 != nullptr) ? *t2 : Transform();
+		TransformedMinkowskiSum<Shape1, Shape2> shape(s1, pose1, s2, pose2);
 		GJKIntersection gjk;
-		GJK_status gjk_status = gjk.Solve(&shape);
+		const GJK_status gjk_status = gjk.Solve(&shape);
 		if (gjk_status == GJK_status::Intersect)
 		{
 			return true;
 		}
 		return false;
+	}
+
+	template <class Shape>
+	bool IntersectTPlane(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2)
+	{
+		const Shape* shape = static_cast<const Shape*>(Obj1);
+		const Plane3* plane = static_cast<const Plane3*>(Obj2);
+		if (!IsValidSupportPrimitive(shape) || plane == nullptr)
+		{
+			return false;
+		}
+		const Transform2 trans(t1, t2);
+		const Vector3 localNormal = trans.Local2ToLocal1Direction(plane->Normal).SafeUnit();
+		if (localNormal.SquareLength() <= 1e-12f)
+		{
+			return false;
+		}
+		const Vector3 localOrigin = trans.Local2ToLocal1(plane->GetOrigin());
+		const Vector3 minPt = shape->GetSupport(-localNormal);
+		const Vector3 maxPt = shape->GetSupport(localNormal);
+		const float minDist = (minPt - localOrigin).Dot(localNormal);
+		const float maxDist = (maxPt - localOrigin).Dot(localNormal);
+		return minDist <= 1e-6f && maxDist >= -1e-6f;
+	}
+
+	template <class Shape>
+	bool IntersectPlaneT(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2)
+	{
+		return IntersectTPlane<Shape>(Obj2, Obj1, t2, t1);
 	}
 
 	bool	IntersectPlanePlane(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2)
@@ -150,30 +195,91 @@ namespace Riemann
         return false;
     }
 
-	bool	PenetrateEPASolver(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
+	template <class Shape1, class Shape2>
+	bool PenetrateEPASolverT(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
 	{
-		// Hack, see GetShapeObjPtr()
-		const Geometry* Geom1 = reinterpret_cast<const Geometry*>((intptr_t)Obj1 - sizeof(Geometry));
-		const Geometry* Geom2 = reinterpret_cast<const Geometry*>((intptr_t)Obj2 - sizeof(Geometry));
-
-		GeometryDifference shape(Geom1, Geom2);
+		const Shape1* s1 = static_cast<const Shape1*>(Obj1);
+		const Shape2* s2 = static_cast<const Shape2*>(Obj2);
+		if (!IsValidSupportPrimitive(s1) || !IsValidSupportPrimitive(s2))
+		{
+			return false;
+		}
+		const Transform pose1 = (t1 != nullptr) ? *t1 : Transform();
+		const Transform pose2 = (t2 != nullptr) ? *t2 : Transform();
+		TransformedMinkowskiSum<Shape1, Shape2> shape(s1, pose1, s2, pose2);
 		GJKIntersection gjk;
-		GJK_status gjk_status = gjk.Solve(&shape);
+		const GJK_status gjk_status = gjk.Solve(&shape);
 		if (gjk_status != GJK_status::Intersect)
 		{
 			return false;
 		}
 
 		EPAPenetration epa;
-		EPA_status epa_result = epa.Solve(gjk.result);
+		const EPA_status epa_result = epa.Solve(gjk.result);
 		if (epa_result == EPA_status::Failed || epa_result == EPA_status::FallBack)
 		{
 			return false;
 		}
 
-		*n = epa.penetration_normal;
-		*d = epa.penetration_depth;
-		return  true;
+		if (n != nullptr)
+		{
+			*n = epa.penetration_normal;
+		}
+		if (d != nullptr)
+		{
+			*d = epa.penetration_depth;
+		}
+		return true;
+	}
+
+	template <class Shape>
+	bool PenetrateTPlane(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
+	{
+		const Shape* shape = static_cast<const Shape*>(Obj1);
+		const Plane3* plane = static_cast<const Plane3*>(Obj2);
+		if (!IsValidSupportPrimitive(shape) || plane == nullptr)
+		{
+			return false;
+		}
+		const Transform pose1 = (t1 != nullptr) ? *t1 : Transform();
+		const Transform pose2 = (t2 != nullptr) ? *t2 : Transform();
+		const Transform2 trans(&pose1, &pose2);
+		const Vector3 localNormal = trans.Local2ToLocal1Direction(plane->Normal).SafeUnit();
+		if (localNormal.SquareLength() <= 1e-12f)
+		{
+			return false;
+		}
+		const Vector3 localOrigin = trans.Local2ToLocal1(plane->GetOrigin());
+		const Vector3 lowestPt = shape->GetSupport(-localNormal);
+		const float signedDist = (lowestPt - localOrigin).Dot(localNormal);
+		if (signedDist > 0.0f)
+		{
+			return false;
+		}
+		const Vector3 worldPlaneNormal = pose2.LocalToWorldDirection(plane->Normal).SafeUnit();
+		if (n != nullptr)
+		{
+			*n = -worldPlaneNormal;
+		}
+		if (d != nullptr)
+		{
+			*d = -signedDist;
+		}
+		return true;
+	}
+
+	template <class Shape>
+	bool PenetratePlaneT(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
+	{
+		if (PenetrateTPlane<Shape>(Obj2, Obj1, t2, t1, n, d))
+		{
+			if (n != nullptr)
+			{
+				*n = -(*n);
+			}
+			return true;
+		}
+		return false;
 	}
 
 	bool 	PenetrateNotSupport(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
@@ -197,9 +303,31 @@ namespace Riemann
 		const AxisAlignedBox3* box1 = static_cast<const AxisAlignedBox3*>(Obj1);
 		const T* p = static_cast<const T*>(Obj2);
 		OrientedBox3 obb1(trans.Local1ToLocal2(box1->GetCenter()), box1->GetExtent(), trans.Local1ToLocal2RotationMatrix());
-		if (p->PenetrateOBB(obb1.Center, obb1.Extent, obb1.Rotation, n, d))
+		Vector3 localNormal = Vector3::Zero();
+		float depth = 0.0f;
+		if (p->PenetrateOBB(obb1.Center, obb1.Extent, obb1.Rotation, &localNormal, &depth))
 		{
-			*n = t2->LocalToWorldDirection(*n);
+			if (n != nullptr)
+			{
+				*n = t2->LocalToWorldDirection(localNormal);
+			}
+			if (d != nullptr)
+			{
+				*d = depth;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	bool	PenetrateCapsuleBox(const void* Obj1, const void* Obj2, const Transform* t1, const Transform* t2, Vector3* n, float* d)
+	{
+		if (PenetrateBoxT_WS<Capsule3>(Obj2, Obj1, t2, t1, n, d))
+		{
+			if (n != nullptr)
+			{
+				*n = -(*n);
+			}
 			return true;
 		}
 		return false;
@@ -261,11 +389,42 @@ namespace Riemann
 			const Vector3 Separation = Distance.closest.SafeUnit();
 			const float ClosingSpeed = Direction.Dot(Separation);
 			if (ClosingSpeed <= ClosingTolerance)
-			    return false;
+			{
+				return false;
+			}
 			Normal = -Separation;
-			const float NextTime = Time + Distance.distance / ClosingSpeed;
+			const float SupportGap = Separation.Dot(Difference.Support(-Separation));
+			if (SupportGap <= GJK_MIN_DISTANCE)
+			{
+				if (Normal.IsZero())
+				{
+					Normal = Vector3::UnitY();
+				}
+				const Vector3 Support = Pose.LocalToWorld(Moving->GetSupport(Pose.WorldToLocalDirection(-Normal)));
+				Vector3 Point = t2->WorldToLocal(Support);
+				for (int Axis = 0; Axis < 3; ++Axis)
+				{
+					Point[Axis] = std::max(Target->Min[Axis], std::min(Point[Axis], Target->Max[Axis]));
+				}
+				if (p != nullptr)
+				{
+					*p = t1->WorldToLocal(t2->LocalToWorld(Point));
+				}
+				if (n != nullptr)
+				{
+					*n = t1->WorldToLocalDirection(Normal);
+				}
+				if (t != nullptr)
+				{
+					*t = Time;
+				}
+				return true;
+			}
+			const float NextTime = Time + SupportGap / ClosingSpeed;
 			if (!std::isfinite(NextTime) || NextTime <= Time)
-			    return false;
+			{
+				return false;
+			}
 			Time = NextTime;
 		}
 		return false;
@@ -595,7 +754,12 @@ namespace Riemann
 		REG_INTERSECT_FUNC(PrimitiveType::BOX, PrimitiveType::PLANE, IntersectBoxPlane);
 		REG_INTERSECT_FUNC(PrimitiveType::BOX, PrimitiveType::HEIGHTFIELD, IntersectBoxT_WS<HeightField3>);
 		REG_INTERSECT_FUNC(PrimitiveType::BOX, PrimitiveType::TRIANGLE_MESH, IntersectBoxT_WS<TriangleMesh>);
+		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::BOX, IntersectPlaneT<AxisAlignedBox3>);
 		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::PLANE, IntersectPlanePlane);
+		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::SPHERE, IntersectPlaneT<Sphere3>);
+		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::CYLINDER, IntersectPlaneT<Cylinder3>);
+		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::CAPSULE, IntersectPlaneT<Capsule3>);
+		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::CONVEX_MESH, IntersectPlaneT<ConvexMesh>);
 		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::HEIGHTFIELD, IntersectNotSupport);
 		REG_INTERSECT_FUNC(PrimitiveType::PLANE, PrimitiveType::TRIANGLE_MESH, IntersectNotSupport);
 		REG_INTERSECT_FUNC(PrimitiveType::SPHERE, PrimitiveType::BOX, IntersectSphereT<AxisAlignedBox3>);
@@ -604,11 +768,11 @@ namespace Riemann
 		REG_INTERSECT_FUNC(PrimitiveType::SPHERE, PrimitiveType::CAPSULE, IntersectSphereT<Capsule3>);
 		REG_INTERSECT_FUNC(PrimitiveType::SPHERE, PrimitiveType::HEIGHTFIELD, IntersectSphereT<HeightField3>);
 		REG_INTERSECT_FUNC(PrimitiveType::SPHERE, PrimitiveType::TRIANGLE_MESH, IntersectSphereT<TriangleMesh>);
-		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::BOX, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::PLANE, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::SPHERE, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CYLINDER, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CAPSULE, IntersectGJKSolver);
+		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::BOX, (IntersectGJKSolverT<Cylinder3, AxisAlignedBox3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::PLANE, IntersectTPlane<Cylinder3>);
+		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::SPHERE, (IntersectGJKSolverT<Cylinder3, Sphere3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CYLINDER, (IntersectGJKSolverT<Cylinder3, Cylinder3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CAPSULE, (IntersectGJKSolverT<Cylinder3, Capsule3>));
 		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::HEIGHTFIELD, IntersectNotSupport);
 		REG_INTERSECT_FUNC(PrimitiveType::CYLINDER, PrimitiveType::TRIANGLE_MESH, IntersectNotSupport);
 		REG_INTERSECT_FUNC(PrimitiveType::CAPSULE, PrimitiveType::BOX, IntersectCapsuleT<AxisAlignedBox3>);
@@ -616,12 +780,12 @@ namespace Riemann
 		REG_INTERSECT_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CAPSULE, IntersectCapsuleT<Capsule3>);
 		REG_INTERSECT_FUNC(PrimitiveType::CAPSULE, PrimitiveType::HEIGHTFIELD, IntersectCapsuleT<HeightField3>);
 		REG_INTERSECT_FUNC(PrimitiveType::CAPSULE, PrimitiveType::TRIANGLE_MESH, IntersectCapsuleT<TriangleMesh>);
-		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::BOX, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::PLANE, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::SPHERE, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CYLINDER, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CAPSULE, IntersectGJKSolver);
-		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CONVEX_MESH, IntersectGJKSolver);
+		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::BOX, (IntersectGJKSolverT<ConvexMesh, AxisAlignedBox3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::PLANE, IntersectTPlane<ConvexMesh>);
+		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::SPHERE, (IntersectGJKSolverT<ConvexMesh, Sphere3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CYLINDER, (IntersectGJKSolverT<ConvexMesh, Cylinder3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CAPSULE, (IntersectGJKSolverT<ConvexMesh, Capsule3>));
+		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CONVEX_MESH, (IntersectGJKSolverT<ConvexMesh, ConvexMesh>));
 		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::HEIGHTFIELD, IntersectNotSupport);
 		REG_INTERSECT_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::TRIANGLE_MESH, IntersectNotSupport);
 		REG_INTERSECT_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::HEIGHTFIELD, IntersectNotSupport);
@@ -631,30 +795,44 @@ namespace Riemann
 		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::BOX, PenetrateBoxBox);
 		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::PLANE, PenetrateBoxT_WS<Plane3>);
 		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::SPHERE, PenetrateBoxT_WS<Sphere3>);
-		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::CONVEX_MESH, PenetrateEPASolver);
+		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::CAPSULE, PenetrateBoxT_WS<Capsule3>);
+		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::CYLINDER, (PenetrateEPASolverT<AxisAlignedBox3, Cylinder3>));
+		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::CONVEX_MESH, (PenetrateEPASolverT<AxisAlignedBox3, ConvexMesh>));
 		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::HEIGHTFIELD, nullptr);
 		REG_PENETRATE_FUNC(PrimitiveType::BOX, PrimitiveType::TRIANGLE_MESH, nullptr);
+		REG_PENETRATE_FUNC(PrimitiveType::PLANE, PrimitiveType::BOX, PenetratePlaneT<AxisAlignedBox3>);
+		REG_PENETRATE_FUNC(PrimitiveType::PLANE, PrimitiveType::SPHERE, PenetratePlaneT<Sphere3>);
+		REG_PENETRATE_FUNC(PrimitiveType::PLANE, PrimitiveType::CAPSULE, PenetratePlaneT<Capsule3>);
+		REG_PENETRATE_FUNC(PrimitiveType::PLANE, PrimitiveType::CYLINDER, PenetratePlaneT<Cylinder3>);
+		REG_PENETRATE_FUNC(PrimitiveType::PLANE, PrimitiveType::CONVEX_MESH, PenetratePlaneT<ConvexMesh>);
 		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::PLANE, PenetrateSphereT<Plane3>);
 		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::SPHERE, PenetrateSphereT<Sphere3>);
 		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::CAPSULE, PenetrateSphereT<Capsule3>);
-		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::CONVEX_MESH, PenetrateEPASolver);
+		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::CYLINDER, (PenetrateEPASolverT<Sphere3, Cylinder3>));
+		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::CONVEX_MESH, (PenetrateEPASolverT<Sphere3, ConvexMesh>));
 		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::HEIGHTFIELD, nullptr);
 		REG_PENETRATE_FUNC(PrimitiveType::SPHERE, PrimitiveType::TRIANGLE_MESH, nullptr);
-		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::PLANE, nullptr);
+		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::BOX, PenetrateCapsuleBox);
+		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::PLANE, PenetrateTPlane<Capsule3>);
 		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CAPSULE, IntersectCapsuleT<Capsule3>);
-		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CONVEX_MESH, PenetrateEPASolver);
+		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CYLINDER, (PenetrateEPASolverT<Capsule3, Cylinder3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::CONVEX_MESH, (PenetrateEPASolverT<Capsule3, ConvexMesh>));
 		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::HEIGHTFIELD, nullptr);
 		REG_PENETRATE_FUNC(PrimitiveType::CAPSULE, PrimitiveType::TRIANGLE_MESH, nullptr);
-		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::PLANE, PenetrateEPASolver);
-		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::BOX, PenetrateEPASolver);
-		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::SPHERE, PenetrateEPASolver);
-		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CYLINDER, PenetrateEPASolver);
-		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CAPSULE, PenetrateEPASolver);
-		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CONVEX_MESH, PenetrateEPASolver);
+		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::PLANE, PenetrateTPlane<Cylinder3>);
+		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::BOX, (PenetrateEPASolverT<Cylinder3, AxisAlignedBox3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::SPHERE, (PenetrateEPASolverT<Cylinder3, Sphere3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CYLINDER, (PenetrateEPASolverT<Cylinder3, Cylinder3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CAPSULE, (PenetrateEPASolverT<Cylinder3, Capsule3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::CONVEX_MESH, (PenetrateEPASolverT<Cylinder3, ConvexMesh>));
 		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::HEIGHTFIELD, PenetrateNotSupport);
 		REG_PENETRATE_FUNC(PrimitiveType::CYLINDER, PrimitiveType::TRIANGLE_MESH, PenetrateNotSupport);
-		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::PLANE, nullptr);
-		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CONVEX_MESH, PenetrateEPASolver);
+		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::BOX, (PenetrateEPASolverT<ConvexMesh, AxisAlignedBox3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::PLANE, PenetrateTPlane<ConvexMesh>);
+		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::SPHERE, (PenetrateEPASolverT<ConvexMesh, Sphere3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CAPSULE, (PenetrateEPASolverT<ConvexMesh, Capsule3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CYLINDER, (PenetrateEPASolverT<ConvexMesh, Cylinder3>));
+		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::CONVEX_MESH, (PenetrateEPASolverT<ConvexMesh, ConvexMesh>));
 		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::HEIGHTFIELD, nullptr);
 		REG_PENETRATE_FUNC(PrimitiveType::CONVEX_MESH, PrimitiveType::TRIANGLE_MESH, nullptr);
 		REG_PENETRATE_FUNC(PrimitiveType::HEIGHTFIELD, PrimitiveType::HEIGHTFIELD, PenetrateNotSupport);
@@ -787,17 +965,42 @@ namespace Riemann
 		return false;
 	}
 
-	bool GJK_Solve_Shapecast(const Vector3& Direction, Geometry* castGeom, Geometry* Geom, Vector3 *p, Vector3* n, float* t)
+	bool GJK_Solve_Shapecast(const Vector3& Origin, const Vector3& Direction, Geometry* castGeom, Geometry* Geom, Vector3* p, Vector3* n, float* t)
 	{
-		const TransformedGeometry cast_shape(castGeom);
-		const TransformedGeometry shape(Geom);
-		GJKShapecast gjk;
-		const bool success = gjk.Solve(Direction, &cast_shape, &shape, p, n, t);
-		if (success)
+		if (castGeom == nullptr || Geom == nullptr)
 		{
-			// TODO, local to world
+			return false;
+		}
+		Transform castPose = *castGeom->GetTransform();
+		castPose.pos = Origin;
+		TransformedMinkowskiSum<Geometry, Geometry> sum(Geom, Transform(), castGeom, Transform(Origin - castGeom->GetPosition(), Quaternion::One()));
+		GJKRaycast gjk;
+		const GJK_status status = gjk.Solve(Vector3::Zero(), Direction, &sum);
+		if (status == GJK_status::Intersect)
+		{
+			if (t != nullptr)
+			{
+				*t = gjk.time;
+			}
+			if (n != nullptr)
+			{
+				*n = gjk.normal;
+			}
+			if (p != nullptr)
+			{
+				*p = Origin + Direction * gjk.time;
+			}
 			return true;
 		}
 		return false;
+	}
+
+	bool GJK_Solve_Shapecast(const Vector3& Direction, Geometry* castGeom, Geometry* Geom, Vector3* p, Vector3* n, float* t)
+	{
+		if (castGeom == nullptr || Geom == nullptr)
+		{
+			return false;
+		}
+		return GJK_Solve_Shapecast(castGeom->GetPosition(), Direction, castGeom, Geom, p, n, t);
 	}
 }

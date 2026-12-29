@@ -26,6 +26,8 @@ namespace Riemann
 	class ConstraintGraph
 	{
 	public:
+		ConstraintGraph() = default;
+		~ConstraintGraph();
 		void Begin(const std::vector<RigidBodyDynamic*>& Bodies = {});
 		void AddContact(RigidBody* A, RigidBody* B, ContactManifold* Contact = nullptr,
 			size_t Index = std::numeric_limits<size_t>::max());
@@ -44,10 +46,10 @@ namespace Riemann
 			PositionConstraint* Joint;
 			size_t Index;
 		};
+		void ClearNodeSlots();
 		size_t Node(RigidBody* Body);
 		size_t Root(size_t Index);
 		void Connect(size_t A, size_t B);
-		std::unordered_map<RigidBody*, size_t> m_Nodes;
 		std::unordered_map<const void*, size_t> m_ReducedRagdollNodes;
 		std::vector<RigidBodyDynamic*> m_Bodies;
 		std::vector<size_t> m_Parents, m_Ranks;

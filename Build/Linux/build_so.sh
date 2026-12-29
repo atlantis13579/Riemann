@@ -34,7 +34,6 @@ case "${BUILD_TYPE}" in
 esac
 
 mapfile -d '' SOURCES < <(find "${SRC_DIR}" -type f -name '*.cpp' \
-	! -path "${SRC_DIR}/RigidBodyDynamics/AerodynamicsWorld.cpp" \
 	! -path "${SRC_DIR}/Modules/Robotics/RobotDemo.cpp" \
 	! -path "${SRC_DIR}/Modules/Robotics/RoboticsTraining.cpp" \
 	! -path "${SRC_DIR}/Modules/Robotics/RoboticsTrainingController.cpp" \

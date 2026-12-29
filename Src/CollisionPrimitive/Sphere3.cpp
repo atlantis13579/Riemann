@@ -275,49 +275,66 @@ bool Sphere3::PenetrateOBB(const Vector3& rCenter, const Vector3& rExtent, const
 
 	if (outside)
 	{
-		*Normal = Delta - rRot * localDelta;
-		const float sqr = Normal->SquareLength();
+		const Vector3 worldOffset = Delta - rRot * localDelta;
+		const float sqr = worldOffset.SquareLength();
 		if (sqr > Radius * Radius)
+		{
 			return false;
+		}
 		const float len = sqrtf(sqr);
-
-		*Depth = len - Radius;
-		*Normal /= len;
-		return true;
+		if (len > 1e-6f)
+		{
+			if (Normal != nullptr)
+			{
+				*Normal = worldOffset * (1.0f / len);
+			}
+			if (Depth != nullptr)
+			{
+				*Depth = Radius - len;
+			}
+			return true;
+		}
 	}
 
 	Vector3 localNormal;
-	Vector3 d = rExtent - localDelta.Abs();
+	float minFaceDist = 0.0f;
+	const Vector3 d = rExtent - localDelta.Abs();
 
 	if (d.y < d.x)
 	{
 		if (d.y < d.z)
 		{
-			localNormal = Vector3(0.0f, localDelta.y > 0.0f ? 1.0f : -1.0f, 0.0f);
-			*Depth = -d.y;
+			localNormal = Vector3(0.0f, localDelta.y >= 0.0f ? 1.0f : -1.0f, 0.0f);
+			minFaceDist = d.y;
 		}
 		else
 		{
-			localNormal = Vector3(0.0f, 0.0f, localDelta.z > 0.0f ? 1.0f : -1.0f);
-			*Depth = -d.z;
+			localNormal = Vector3(0.0f, 0.0f, localDelta.z >= 0.0f ? 1.0f : -1.0f);
+			minFaceDist = d.z;
 		}
 	}
 	else
 	{
 		if (d.x < d.z)
 		{
-			localNormal = Vector3(localDelta.x > 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f);
-			*Depth = -d.x;
+			localNormal = Vector3(localDelta.x >= 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f);
+			minFaceDist = d.x;
 		}
 		else
 		{
-			localNormal = Vector3(0.0f, 0.0f, localDelta.z > 0.0f ? 1.0f : -1.0f);
-			*Depth = -d.z;
+			localNormal = Vector3(0.0f, 0.0f, localDelta.z >= 0.0f ? 1.0f : -1.0f);
+			minFaceDist = d.z;
 		}
 	}
 
-	*Normal = rRot * localNormal;
-	*Depth -= Radius;
+	if (Normal != nullptr)
+	{
+		*Normal = rRot * localNormal;
+	}
+	if (Depth != nullptr)
+	{
+		*Depth = Radius + std::max(0.0f, minFaceDist);
+	}
 	return true;
 }
 
@@ -367,17 +384,31 @@ bool Sphere3::SweepSphere(const Vector3& Direction, const Vector3& rCenter, floa
 	}
 
 	Sphere3 s1(rCenter, rRadius + Radius);
-	if (s1.IntersectRay(Center, Direction, t))
+	float hitTime = 0.0f;
+	if (s1.IntersectRay(Center, Direction, &hitTime))
 	{
-		const Vector3 pt = Center + Direction * (*t);
+		const Vector3 pt = Center + Direction * hitTime;
 		const Vector3 dir = pt - s1.Center;
-		if (dir.SquareLength() > 1e-6f)
+		Vector3 hitNormal;
+		if (dir.SquareLength() > 1e-12f)
 		{
-			*n = dir.Unit();
+			hitNormal = dir.Unit();
 		}
 		else
 		{
-			*n = -Direction;
+			hitNormal = -Direction.SafeUnit();
+		}
+		if (t != nullptr)
+		{
+			*t = hitTime;
+		}
+		if (n != nullptr)
+		{
+			*n = hitNormal;
+		}
+		if (p != nullptr)
+		{
+			*p = rCenter + hitNormal * rRadius;
 		}
 		return true;
 	}
@@ -386,11 +417,22 @@ bool Sphere3::SweepSphere(const Vector3& Direction, const Vector3& rCenter, floa
 
 bool Sphere3::SweepPlane(const Vector3& Direction, const Vector3& Normal, float D, Vector3* p, Vector3* n, float* t) const
 {
-	float dist = Normal.Dot(Center) + D;
+	const Vector3 unitNormal = Normal.SafeUnit();
+	const float dist = Normal.Dot(Center) + D;
 	if (fabsf(dist) <= Radius)
 	{
-		*t = 0.0f;
-		*n = -Direction;
+		if (t != nullptr)
+		{
+			*t = 0.0f;
+		}
+		if (n != nullptr)
+		{
+			*n = -Direction.SafeUnit();
+		}
+		if (p != nullptr)
+		{
+			*p = Center - unitNormal * dist;
+		}
 		return true;
 	}
 	else
@@ -403,8 +445,20 @@ bool Sphere3::SweepPlane(const Vector3& Direction, const Vector3& Normal, float 
 		else
 		{
 			const float r = dist > 0.0f ? Radius : -Radius;
-			*t = (r - dist) / denom;
-			*n = denom < 0.0f ? Normal : -Normal;
+			const float hitTime = (r - dist) / denom;
+			const Vector3 hitNormal = denom < 0.0f ? unitNormal : -unitNormal;
+			if (t != nullptr)
+			{
+				*t = hitTime;
+			}
+			if (n != nullptr)
+			{
+				*n = hitNormal;
+			}
+			if (p != nullptr)
+			{
+				*p = Center + Direction * hitTime - hitNormal * Radius;
+			}
 			return true;
 		}
 	}
@@ -441,29 +495,51 @@ bool Sphere3::SweepCapsule(const Vector3& Direction, const Vector3& X0, const Ve
 	Sphere3 sp2(Center, Radius);
 	if (sp2.IntersectCapsule(X0, X1, rRadius))
 	{
-		*t = 0.0f;
-		*n = -Direction;
+		if (p != nullptr)
+		{
+			*p = Center;
+		}
+		if (n != nullptr)
+		{
+			*n = -Direction.SafeUnit();
+		}
+		if (t != nullptr)
+		{
+			*t = 0.0f;
+		}
 		return true;
 	}
 
-	if (fabsf((X0 - X1).SquareLength()) < 1e-3f)
+	if ((X0 - X1).SquareLength() < 1e-6f)
 	{
-        return sp2.SweepSphere(Direction, X0, rRadius, p, n, t);
+		return sp2.SweepSphere(Direction, X0, rRadius, p, n, t);
 	}
 
 	Capsule3 capsule(X0, X1, Radius + rRadius);
-
-	if (capsule.IntersectRay(Center, Direction, t))
+	float hitTime = 0.0f;
+	if (capsule.IntersectRay(Center, Direction, &hitTime))
 	{
-		if (*t >= 0.0f)
+		if (hitTime >= 0.0f)
 		{
-			const Vector3 dir = *t * Direction;
-			const Vector3 _X0 = X0 - dir;
-			const Vector3 _X1 = X1 - dir;
-
-			Vector3 closest = Segment3::ClosestPointOnSegmentToPoint(Center, _X0, _X1);
-
-			*n = (closest - Center).Unit();
+			const Vector3 hitSphereCenter = Center + hitTime * Direction;
+			const Vector3 closestOnSegment = Segment3::ClosestPointOnSegmentToPoint(hitSphereCenter, X0, X1);
+			Vector3 hitNormal = (hitSphereCenter - closestOnSegment).SafeUnit();
+			if (hitNormal.SquareLength() <= 1e-12f)
+			{
+				hitNormal = -Direction.SafeUnit();
+			}
+			if (t != nullptr)
+			{
+				*t = hitTime;
+			}
+			if (n != nullptr)
+			{
+				*n = hitNormal;
+			}
+			if (p != nullptr)
+			{
+				*p = closestOnSegment + hitNormal * rRadius;
+			}
 			return true;
 		}
 	}
@@ -706,21 +782,23 @@ bool Sphere3::SweepQuad(const Vector3& Direction, const Vector3 &A, const Vector
     Vector3 Cp = Triangle3::ClosestPointOnTriangleToPoint(center, A, B, C);
     if ((Cp - center).SquareLength() <= r2)
     {
-        *t = 0.0f;
+        FillSphereTriangleSweepHit(center, Direction, 0.0f, A, B, C, p, n, t);
         return true;
     }
 
     Cp = Triangle3::ClosestPointOnTriangleToPoint(center, D, C, B);
-    if((Cp - center).SquareLength() <= r2)
+    if ((Cp - center).SquareLength() <= r2)
     {
-        *t = 0.0f;
+        FillSphereTriangleSweepHit(center, Direction, 0.0f, D, C, B, p, n, t);
         return true;
     }
 
     Vector3 normal = Triangle3::CalculateNormal(A, B, C, false);
     Vector3 R = normal * Radius;
     if (Direction.Dot(R) >= 0.0f)
+    {
         R = -R;
+    }
 
     // The first point of the sphere to hit the quad plane is the point of the sphere nearest to
     // the quad plane. Hence, we use center - (normal*radius) below.
@@ -733,8 +811,30 @@ bool Sphere3::SweepQuad(const Vector3& Direction, const Vector3 &A, const Vector
     if (r == 2)
     {
         if (tt < 0.0f)
+        {
             return false;
-        *t = tt;
+        }
+        if (t != nullptr)
+        {
+            *t = tt;
+        }
+        if (p != nullptr)
+        {
+            *p = center - R + Direction * tt;
+        }
+        if (n != nullptr)
+        {
+            Vector3 hitNormal = normal;
+            if (hitNormal.SafeNormalize() <= 1e-6f)
+            {
+                hitNormal = -Direction.SafeUnit();
+            }
+            if (hitNormal.Dot(Direction) > 0.0f)
+            {
+                hitNormal = -hitNormal;
+            }
+            *n = hitNormal;
+        }
         return true;
     }
 
@@ -813,7 +913,24 @@ bool Sphere3::SweepQuad(const Vector3& Direction, const Vector3 &A, const Vector
         Sphere3 sp(quadVerts[e0], Radius);
         if (sp.IntersectRay(center, Direction, &tt))
         {
-            *t = tt;
+            const Vector3 movedCenter = center + Direction * tt;
+            if (t != nullptr)
+            {
+                *t = tt;
+            }
+            if (p != nullptr)
+            {
+                *p = quadVerts[e0];
+            }
+            if (n != nullptr)
+            {
+                Vector3 hitNormal = (movedCenter - quadVerts[e0]).SafeUnit();
+                if (hitNormal.SquareLength() <= 1e-12f)
+                {
+                    hitNormal = -Direction.SafeUnit();
+                }
+                *n = hitNormal;
+            }
             return true;
         }
     }
@@ -822,7 +939,25 @@ bool Sphere3::SweepQuad(const Vector3& Direction, const Vector3 &A, const Vector
         Capsule3 cap(quadVerts[e0], quadVerts[e1], Radius);
         if (cap.IntersectRay(center, Direction, &tt))
         {
-            *t = tt;
+            const Vector3 movedCenter = center + Direction * tt;
+            const Vector3 closestOnEdge = Segment3::ClosestPointOnSegmentToPoint(movedCenter, quadVerts[e0], quadVerts[e1]);
+            if (t != nullptr)
+            {
+                *t = tt;
+            }
+            if (p != nullptr)
+            {
+                *p = closestOnEdge;
+            }
+            if (n != nullptr)
+            {
+                Vector3 hitNormal = (movedCenter - closestOnEdge).SafeUnit();
+                if (hitNormal.SquareLength() <= 1e-12f)
+                {
+                    hitNormal = -Direction.SafeUnit();
+                }
+                *n = hitNormal;
+            }
             return true;
         }
     }
@@ -1264,10 +1399,13 @@ void Sphere3::GetVertices(int stackCount, int sliceCount, std::vector<Vector3>* 
 		for (int j = 0; j <= sliceCount; j++)
 		{
 			float theta = j * thetaStep;
-			Vector3 p = Vector3(sinf(phi) * cosf(theta), cosf(phi), sinf(phi) * sinf(theta)) * Radius;
+			Vector3 unitDir = Vector3(sinf(phi) * cosf(theta), cosf(phi), sinf(phi) * sinf(theta));
+			Vector3 p = unitDir * Radius;
 			Vertices->push_back(Center + p);
-			if (Normals)
-			    Normals->push_back(p);
+			if (Normals != nullptr)
+			{
+				Normals->push_back(unitDir.SafeUnit());
+			}
 		}
 	}
 	Vertices->push_back(Center + Vector3(0, -Radius, 0));

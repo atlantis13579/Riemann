@@ -110,7 +110,7 @@ namespace Riemann
 		private:
 			friend class LinearSet;
 
-			Iterator(const LinearSet<T>* _owner, bool is_end) : m_owner(_owner)
+			Iterator(const LinearSet<T, BufferSize>* _owner, bool is_end) : m_owner(_owner)
 			{
 				if (is_end)
 				{
@@ -122,7 +122,7 @@ namespace Riemann
 				}
 			}
 
-			const LinearSet<T>*						m_owner;
+			const LinearSet<T, BufferSize>*			m_owner;
 			int										m_index;
 		};
 

@@ -39,7 +39,10 @@ namespace Riemann
 	{
 		m_Initialized = false;
 		m_Surfaces.clear(); m_HasAveragedLoads = false;
-		m_GPU.reset(); m_Backend = FluidBackend::CPU; m_VelocityDirty = false;
+		m_GPU.reset();
+		m_Backend = FluidBackend::CPU;
+		m_VelocityDirty = false;
+		m_ScalarsDirty = false;
 		const Vector3 Size = Settings.BoundsMax - Settings.BoundsMin;
 		if (!Finite(Settings.BoundsMin) || !Finite(Settings.BoundsMax) || !Finite(Size))
 		    return false;
@@ -94,10 +97,21 @@ namespace Riemann
 		{
 			m_GPU = AerodynamicsGPUBackend::CreateCUDA(Settings, m_Solid);
 		}
-		if (Settings.Backend != FluidBackend::CPU && !m_GPU && !Settings.AllowBackendFallback)
-		    return false;
+		const bool ReactiveCPUFallback = ReactiveCells > 0
+			&& (Settings.Backend == FluidBackend::CUDA || Settings.Backend == FluidBackend::Metal)
+			&& (Settings.AllowBackendFallback || IsFluidBackendAvailable(Settings.Backend));
+		if (Settings.Backend != FluidBackend::CPU && !m_GPU && !Settings.AllowBackendFallback && !ReactiveCPUFallback)
+		{
+			return false;
+		}
 		if (m_GPU)
-		    m_Backend = Settings.Backend;
+		{
+			m_Backend = Settings.Backend;
+		}
+		else
+		{
+			m_Backend = FluidBackend::CPU;
+		}
 		m_Initialized = true;
 		Reset();
 		return m_Initialized;
@@ -356,6 +370,7 @@ namespace Riemann
 
 	void AerodynamicsIncompressibleSolver::CaptureState(PhysicsStateRecorder& state)
 	{
+		SyncScalarsFromGPU();
 		state.Save(m_Settings, m_Initialized, m_Time, m_PendingTime, m_Density, m_Temperature, m_Pressure,
 			m_Divergence, m_Fuel, m_BurnRate, m_Velocity, m_Solid, m_Neighbors, m_Diagonal, m_BoundaryVelocity);
 		state.Save(m_CellOwners, m_CellTriangles, m_OccupiedCells, m_SurfaceDistances, m_UpdateMin, m_UpdateMax,
@@ -369,8 +384,12 @@ namespace Riemann
 
 	void AerodynamicsIncompressibleSolver::Reset()
 	{
-		m_Time = m_PendingTime = 0;
-		m_LastStepDt = 0; m_PressureDirty = false; m_HasAveragedLoads = false;
+		m_Time = 0.0;
+		m_PendingTime = 0.0;
+		m_LastStepDt = 0.0f;
+		m_PressureDirty = false;
+		m_ScalarsDirty = false;
+		m_HasAveragedLoads = false;
 		std::fill(m_Density.begin(), m_Density.end(), 0.0f);
 		std::fill(m_Temperature.begin(), m_Temperature.end(), 0.0f);
 		std::fill(m_Fuel.begin(), m_Fuel.end(), 0.0f);
@@ -1035,25 +1054,36 @@ namespace Riemann
 		m_PressureDirty = true;
 		if (m_GPU)
 		{
-		    m_GPU->Step(Dt, (float)m_Time, m_Surfaces.empty(), !DynamicSurface);
-		    if (DynamicSurface)
-		    {
-			if (!ProjectSurfaceMass())
-			    return false;
-		    }
-		    if (!m_Surfaces.empty())
-			m_GPU->TransportScalars();
-		    m_Time += Dt;
-		    m_PendingTime -= Dt;
-		    m_VelocityDirty = true;
-		    if (!m_GPU->Readback(m_Density, m_Temperature, m_Fuel, m_BurnRate))
-		    {
-			m_Initialized = false;
-			return false;
-		    }
-		    if (!Accumulate(Dt))
-			return false;
-		    continue;
+			m_GPU->Step(Dt, (float)m_Time, m_Surfaces.empty(), !DynamicSurface);
+			if (DynamicSurface)
+			{
+				if (!m_BurnRate.empty())
+				{
+					if (!m_GPU->Readback(m_Density, m_Temperature, m_Fuel, m_BurnRate))
+					{
+						m_Initialized = false;
+						return false;
+					}
+					m_ScalarsDirty = false;
+				}
+				if (!ProjectSurfaceMass())
+				{
+					return false;
+				}
+			}
+			if (!m_Surfaces.empty())
+			{
+				m_GPU->TransportScalars();
+			}
+			m_Time += Dt;
+			m_PendingTime -= Dt;
+			m_VelocityDirty = true;
+			m_ScalarsDirty = true;
+			if (!Accumulate(Dt))
+			{
+				return false;
+			}
+			continue;
 		}
 		FluidParallelFor((int)m_Velocity.size(), [&](int I)
 				 {
@@ -1084,19 +1114,34 @@ namespace Riemann
 		if (!Accumulate(Dt))
 		    return false;
 	    }
+		if (m_GPU && m_ScalarsDirty)
+		{
+			if (!m_GPU->Readback(m_Density, m_Temperature, m_Fuel, m_BurnRate))
+			{
+				m_Initialized = false;
+				return false;
+			}
+			m_ScalarsDirty = false;
+		}
 		if (Synchronized)
 		{
 			const float Time = (float)(m_Time - StartTime);
 			if (m_PendingTime > 1e-7 || !(Time > 0))
-			    return false;
-			for (Riemann::AerodynamicsRigidLoad &R : m_AveragedRigidLoads)
 			{
-			    R.Force /= Time;
-			    R.Torque /= Time;
+				return false;
 			}
-			for (std::vector<Maths::TVector3<float>> &C : m_AveragedSurfaceLoads)
-			    for (Vector3 &F : C)
-				F /= Time;
+			for (Riemann::AerodynamicsRigidLoad& R : m_AveragedRigidLoads)
+			{
+				R.Force /= Time;
+				R.Torque /= Time;
+			}
+			for (std::vector<Maths::TVector3<float>>& C : m_AveragedSurfaceLoads)
+			{
+				for (Vector3& F : C)
+				{
+					F /= Time;
+				}
+			}
 			m_HasAveragedLoads = true;
 		}
 		return true;
@@ -1143,11 +1188,48 @@ namespace Riemann
 		return Count ? (float)std::sqrt(Sum / Count) : 0;
 	}
 
+	void AerodynamicsIncompressibleSolver::SyncScalarsFromGPU() const
+	{
+		if (m_GPU && m_ScalarsDirty)
+		{
+			if (m_GPU->Readback(m_Density, m_Temperature, m_Fuel, m_BurnRate))
+			{
+				m_ScalarsDirty = false;
+			}
+		}
+	}
+
+	const std::vector<float>& AerodynamicsIncompressibleSolver::GetTracerDensity() const
+	{
+		SyncScalarsFromGPU();
+		return m_Density;
+	}
+
+	const std::vector<float>& AerodynamicsIncompressibleSolver::GetTemperature() const
+	{
+		SyncScalarsFromGPU();
+		return m_Temperature;
+	}
+
+	const std::vector<float>& AerodynamicsIncompressibleSolver::GetFuel() const
+	{
+		SyncScalarsFromGPU();
+		return m_Fuel;
+	}
+
+	const std::vector<float>& AerodynamicsIncompressibleSolver::GetBurnRate() const
+	{
+		SyncScalarsFromGPU();
+		return m_BurnRate;
+	}
+
 	const std::vector<Vector3>& AerodynamicsIncompressibleSolver::GetVelocity() const
 	{
-	    if (m_GPU && m_VelocityDirty && m_GPU->ReadVelocity(m_Velocity))
-		m_VelocityDirty = false;
-	    return m_Velocity;
+		if (m_GPU && m_VelocityDirty && m_GPU->ReadVelocity(m_Velocity))
+		{
+			m_VelocityDirty = false;
+		}
+		return m_Velocity;
 	}
 
 	const std::vector<float>& AerodynamicsIncompressibleSolver::GetGridDensity() const
@@ -1181,8 +1263,11 @@ namespace Riemann
 		for (int A = 0; A < 3; ++A)
 		    if (Position[A] < m_Settings.BoundsMin[A] || Position[A] > m_Settings.BoundsMax[A])
 			return Result;
+		SyncScalarsFromGPU();
 		const Vector3 P = Divide(Position - m_Settings.BoundsMin, m_CellSize) - Vector3(0.5f);
-		Result.Velocity = Velocity(GetVelocity(), P); Result.TracerDensity = Scalar(m_Density, P); Result.Temperature = Scalar(m_Temperature, P);
+		Result.Velocity = Velocity(GetVelocity(), P);
+		Result.TracerDensity = Scalar(m_Density, P);
+		Result.Temperature = Scalar(m_Temperature, P);
 		if (!m_Fuel.empty())
 		{
 			Result.Fuel = Scalar(m_Fuel, P);

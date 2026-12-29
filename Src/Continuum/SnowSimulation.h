@@ -83,6 +83,7 @@ namespace Riemann
 		float m_PendingTime = 0;
 		SnowBackend m_Backend = SnowBackend::CPU;
 		std::shared_ptr<SnowGPUBackend> m_GPU;
+		bool m_GPUDirty = true;
 		std::string m_BackendError;
 	};
 }

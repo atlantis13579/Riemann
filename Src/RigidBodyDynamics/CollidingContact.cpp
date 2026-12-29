@@ -291,7 +291,7 @@ namespace Riemann
 		struct Point
 		{
 			Contact Value;
-			Vector3 AnchorA, AnchorB, NormalA, TangentA;
+			Vector3 AnchorA, AnchorB, NormalA, TangentA, BinormalA;
 		};
 		struct Pair
 		{
@@ -517,12 +517,17 @@ namespace Riemann
 			if (Best < 0)
 			    continue;
 			Used[Best] = true;
-			const Contact& Old = P->Points[(size_t)Best].Value;
+			const Storage::Point& Matched = P->Points[(size_t)Best];
+			const Contact& Old = Matched.Value;
 			C.PersistentId = Old.PersistentId;
 			if (Impulses)
 			{
-				const Vector3 Impulse = Old.Normal * Old.totalImpulseNormal
-					+ Old.Tangent * Old.totalImpulseTangent + Old.Binormal * Old.totalImpulseBinormal;
+				const Vector3 OldNormal = A.ShapeToWorld.LocalToWorldDirection(Matched.NormalA);
+				const Vector3 OldTangent = A.ShapeToWorld.LocalToWorldDirection(Matched.TangentA);
+				const Vector3 OldBinormal = A.ShapeToWorld.LocalToWorldDirection(Matched.BinormalA);
+				const Vector3 Impulse = OldNormal * Old.totalImpulseNormal
+					+ OldTangent * Old.totalImpulseTangent
+					+ OldBinormal * Old.totalImpulseBinormal;
 				C.totalImpulseNormal = std::max(0.0f, Impulse.Dot(C.Normal));
 				C.totalImpulseTangent = Impulse.Dot(C.Tangent);
 				C.totalImpulseBinormal = Impulse.Dot(C.Binormal);
@@ -577,6 +582,7 @@ namespace Riemann
 			Point.AnchorB = B.ShapeToWorld.WorldToLocal(Point.Value.PositionWorldB);
 			Point.NormalA = A.ShapeToWorld.WorldToLocalDirection(Point.Value.Normal);
 			Point.TangentA = A.ShapeToWorld.WorldToLocalDirection(Point.Value.Tangent);
+			Point.BinormalA = A.ShapeToWorld.WorldToLocalDirection(Point.Value.Binormal);
 			float BestDistance = 2.0f * S.Settings.MatchDistance * S.Settings.MatchDistance;
 			int Best = -1;
 			for (int OldIndex = 0; OldIndex < (int)OldPoints.size(); ++OldIndex)
@@ -598,8 +604,12 @@ namespace Riemann
 			{
 				Used[Best] = true;
 				const Storage::Point& Old = OldPoints[(size_t)Best];
-				const Vector3 Impulse = Old.Value.Normal * Old.Value.totalImpulseNormal
-					+ Old.Value.Tangent * Old.Value.totalImpulseTangent + Old.Value.Binormal * Old.Value.totalImpulseBinormal;
+				const Vector3 OldNormal = A.ShapeToWorld.LocalToWorldDirection(Old.NormalA);
+				const Vector3 OldTangent = A.ShapeToWorld.LocalToWorldDirection(Old.TangentA);
+				const Vector3 OldBinormal = A.ShapeToWorld.LocalToWorldDirection(Old.BinormalA);
+				const Vector3 Impulse = OldNormal * Old.Value.totalImpulseNormal
+					+ OldTangent * Old.Value.totalImpulseTangent
+					+ OldBinormal * Old.Value.totalImpulseBinormal;
 				Point.Value.totalImpulseNormal += std::max(0.0f, Impulse.Dot(Point.Value.Normal));
 				Point.Value.totalImpulseTangent += Impulse.Dot(Point.Value.Tangent);
 				Point.Value.totalImpulseBinormal += Impulse.Dot(Point.Value.Binormal);

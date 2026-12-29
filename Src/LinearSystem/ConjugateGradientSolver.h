@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <string.h>
 
 // given a b, where a is n*n matrix, b is a n*1 matrix
@@ -15,78 +16,107 @@ template<typename T>
 class ConjugateGradientSolver
 {
 public:
-	static bool Solve(const T* A, const T *B, int n, T* X, const int maxIterations = 100, const T Eps = (T)0.0001)
+	static bool Solve(const T* A, const T* B, int n, T* X, const int maxIterations = 100, const T Eps = (T)0.0001)
 	{
-		T stack_mem[1024 * 3 * 3];
-		T *heap_mem = nullptr;
-		if (3 * n > sizeof(stack_mem) / sizeof(stack_mem[0]))
+		if (n <= 0 || A == nullptr || B == nullptr || X == nullptr)
 		{
-			heap_mem = new T[3 * n];
+			return false;
+		}
+
+		T stack_mem[1024 * 3 * 3];
+		T* heap_mem = nullptr;
+		if ((size_t)(3 * n) > sizeof(stack_mem) / sizeof(stack_mem[0]))
+		{
+			heap_mem = new T[(size_t)(3 * n)];
 		}
 		T* r = heap_mem ? heap_mem : stack_mem;
 		T* d = r + n;
 		T* q = r + 2 * n;
 
-		memset(r, 0, sizeof(T) * n);
-		memset(d, 0, sizeof(T) * n);
-		memset(q, 0, sizeof(T) * n);
-
 		for (int i = 0; i < n; ++i)
 		{
-			d[i] = r[i] = B[i] - Dot(A + i * n, X, n);
+			T ri = B[i] - Dot(A + (size_t)i * (size_t)n, X, n);
+			r[i] = ri;
+			d[i] = ri;
+			q[i] = (T)0;
 		}
 
 		int it = 0;
 		T deltaNew = Dot(r, r, n);
 		T delta0 = deltaNew;
-		T alpha = 0, beta = 0;
+		const double epsSq = static_cast<double>(Eps) * static_cast<double>(Eps);
+		const double tolSq = epsSq * (static_cast<double>(delta0) > epsSq ? static_cast<double>(delta0) : 1.0);
 
-		while (it < maxIterations && deltaNew > (T)1e-12)
+		bool converged = (static_cast<double>(deltaNew) <= tolSq);
+		while (!converged && it < maxIterations)
 		{
 			it++;
 			for (int i = 0; i < n; i++)
-				q[i] = Dot(A + i * n, d, n);
+			{
+				q[i] = Dot(A + (size_t)i * (size_t)n, d, n);
+			}
 
-			alpha = deltaNew / Dot(d, q, n);
+			const T dq = Dot(d, q, n);
+			if (std::fabs(static_cast<double>(dq)) <= 1e-30)
+			{
+				break;
+			}
+			const T alpha = deltaNew / dq;
 
 			for (int i = 0; i < n; i++)
+			{
 				X[i] = X[i] + alpha * d[i];
+			}
 
-			if (it % 50 == 0)		// floating point errors ???
+			if (it % 50 == 0)
 			{
 				for (int i = 0; i < n; ++i)
-					r[i] = B[i] - Dot(A + i * n, X, n);
+				{
+					r[i] = B[i] - Dot(A + (size_t)i * (size_t)n, X, n);
+				}
 			}
 			else
 			{
 				for (int i = 0; i < n; ++i)
+				{
 					r[i] = r[i] - alpha * q[i];
+				}
 			}
 
 			T deltaOld = deltaNew;
 			deltaNew = Dot(r, r, n);
-			beta = deltaNew / deltaOld;
-
-			for (int i = 0; i < n; ++i)
-				d[i] = r[i] + beta * d[i];
-
-			if (deltaNew < Eps * Eps * delta0)
+			if (static_cast<double>(deltaNew) <= tolSq)
+			{
+				converged = true;
+				break;
+			}
+			if (std::fabs(static_cast<double>(deltaOld)) <= 1e-30)
 			{
 				break;
+			}
+			const T beta = deltaNew / deltaOld;
+
+			for (int i = 0; i < n; ++i)
+			{
+				d[i] = r[i] + beta * d[i];
 			}
 		}
 
 		if (heap_mem)
-		    delete[] heap_mem;
+		{
+			delete[] heap_mem;
+		}
 
-		return true;
+		return converged;
 	}
 
 	static T Dot(const T* a, const T* b, int n)
 	{
-		T dp = 0;
+		T dp = (T)0;
 		for (int i = 0; i < n; ++i)
+		{
 			dp += a[i] * b[i];
+		}
 		return dp;
 	}
 };

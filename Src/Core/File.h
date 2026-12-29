@@ -30,14 +30,21 @@ namespace Riemann
 			FILE* file = fopen(filename, "rb");
 			if (file)
 			{
-				fseek(file, 0, SEEK_END);
-				size_t size = ftell(file);
-				fseek(file, 0, SEEK_SET);
-
-				if (size > 0)
+				if (fseek(file, 0, SEEK_END) == 0)
 				{
-					buffer_.resize(size);
-					fread(buffer_.data(), 1, size, file);
+					long len = ftell(file);
+					fseek(file, 0, SEEK_SET);
+
+					if (len > 0)
+					{
+						size_t size = static_cast<size_t>(len);
+						buffer_.resize(size);
+						size_t read_bytes = fread(buffer_.data(), 1, size, file);
+						if (read_bytes < size)
+						{
+							buffer_.resize(read_bytes);
+						}
+					}
 				}
 				fclose(file);
 			}
@@ -75,26 +82,80 @@ namespace Riemann
 			FILE* file = fopen(filename, "rb");
 			if (file)
 			{
-				fseek(file, 0, SEEK_END);
-				size_ = ftell(file);
-				fseek(file, 0, SEEK_SET);
-
-				if (size_ > offset)
+				if (fseek(file, 0, SEEK_END) == 0)
 				{
-					size_ = size_ - offset;
+					long len = ftell(file);
+					fseek(file, 0, SEEK_SET);
 
-					const int AlignSize1 = AlignSize - 1;
-					buffer_.resize(size_ + AlignSize1);
-					data_ = buffer_.data();
-					unsigned char* aligned_data = reinterpret_cast<unsigned char*>(
-						(reinterpret_cast<size_t>(data_) + AlignSize1) & ~static_cast<size_t>(AlignSize1)
-						);
-					fseek(file, (long)offset, SEEK_SET);
-					fread(aligned_data, size_, 1, file);
-					data_ = aligned_data;
+					if (len > 0 && static_cast<size_t>(len) > offset)
+					{
+						size_ = static_cast<size_t>(len) - offset;
+
+						const int AlignSize1 = AlignSize - 1;
+						buffer_.resize(size_ + AlignSize1);
+						unsigned char* aligned_data = AlignPointer(buffer_.data());
+						fseek(file, static_cast<long>(offset), SEEK_SET);
+						size_t read_bytes = fread(aligned_data, 1, size_, file);
+						size_ = read_bytes;
+						data_ = aligned_data;
+					}
 				}
 				fclose(file);
 			}
+		}
+
+		MemoryFileAligned(const MemoryFileAligned& rhs) : data_(nullptr), size_(rhs.size_)
+		{
+			if (rhs.size_ > 0 && rhs.data_ != nullptr)
+			{
+				const int AlignSize1 = AlignSize - 1;
+				buffer_.resize(size_ + AlignSize1);
+				data_ = AlignPointer(buffer_.data());
+				for (size_t i = 0; i < size_; ++i)
+				{
+					data_[i] = rhs.data_[i];
+				}
+			}
+		}
+
+		MemoryFileAligned& operator=(const MemoryFileAligned& rhs)
+		{
+			if (this != &rhs)
+			{
+				data_ = nullptr;
+				size_ = rhs.size_;
+				buffer_.clear();
+				if (rhs.size_ > 0 && rhs.data_ != nullptr)
+				{
+					const int AlignSize1 = AlignSize - 1;
+					buffer_.resize(size_ + AlignSize1);
+					data_ = AlignPointer(buffer_.data());
+					for (size_t i = 0; i < size_; ++i)
+					{
+						data_[i] = rhs.data_[i];
+					}
+				}
+			}
+			return *this;
+		}
+
+		MemoryFileAligned(MemoryFileAligned&& rhs) : data_(rhs.data_), size_(rhs.size_), buffer_(std::move(rhs.buffer_))
+		{
+			rhs.data_ = nullptr;
+			rhs.size_ = 0;
+		}
+
+		MemoryFileAligned& operator=(MemoryFileAligned&& rhs)
+		{
+			if (this != &rhs)
+			{
+				data_ = rhs.data_;
+				size_ = rhs.size_;
+				buffer_ = std::move(rhs.buffer_);
+				rhs.data_ = nullptr;
+				rhs.size_ = 0;
+			}
+			return *this;
 		}
 
 		virtual ~MemoryFileAligned() override final
@@ -120,6 +181,14 @@ namespace Riemann
 		}
 
 	private:
+		static unsigned char* AlignPointer(unsigned char* ptr)
+		{
+			const size_t AlignSize1 = static_cast<size_t>(AlignSize - 1);
+			return reinterpret_cast<unsigned char*>(
+				(reinterpret_cast<size_t>(ptr) + AlignSize1) & ~AlignSize1
+				);
+		}
+
 		unsigned char* data_;
 		size_t size_;
 
@@ -168,6 +237,9 @@ namespace Riemann
 
 			close(fd);
 		}
+
+		MmapFile(const MmapFile&) = delete;
+		MmapFile& operator=(const MmapFile&) = delete;
 
 		virtual ~MmapFile() override final
 		{
@@ -222,11 +294,20 @@ namespace Riemann
 			fp_ = fopen(filename, "rb");
 			if (fp_)
 			{
-				fseek(fp_, 0, SEEK_END);
-				size_ = ftell(fp_);
+				if (fseek(fp_, 0, SEEK_END) == 0)
+				{
+					long len = ftell(fp_);
+					if (len > 0)
+					{
+						size_ = static_cast<size_t>(len);
+					}
+				}
 				fseek(fp_, 0, SEEK_SET);
 			}
 		}
+
+		FileReader(const FileReader&) = delete;
+		FileReader& operator=(const FileReader&) = delete;
 
 		virtual ~FileReader() override final
 		{
@@ -249,7 +330,12 @@ namespace Riemann
 
 		virtual size_t	Tell() const override final
 		{
-			return fp_ ? ftell(fp_) : 0;
+			if (!fp_)
+			{
+				return 0;
+			}
+			long pos = ftell(fp_);
+			return pos >= 0 ? static_cast<size_t>(pos) : 0;
 		}
 
 		virtual size_t	Read(void* buf, size_t size) override final
@@ -259,13 +345,17 @@ namespace Riemann
 
 		virtual size_t	Write(const void* buf, size_t size) override final
 		{
+			(void)buf;
+			(void)size;
 			return 0;
 		}
 
 		void	Seek(size_t offset)
 		{
 			if (fp_)
+			{
 				fseek(fp_, (long int)offset, SEEK_SET);
+			}
 		}
 
 		size_t	GetFileSize() const
@@ -285,6 +375,9 @@ namespace Riemann
 		{
 			fp_ = fopen(filename, "wb");
 		}
+
+		FileWriter(const FileWriter&) = delete;
+		FileWriter& operator=(const FileWriter&) = delete;
 
 		virtual ~FileWriter() override final
 		{
@@ -307,11 +400,18 @@ namespace Riemann
 
 		virtual size_t	Tell() const override final
 		{
-			return fp_ ? ftell(fp_) : 0;
+			if (!fp_)
+			{
+				return 0;
+			}
+			long pos = ftell(fp_);
+			return pos >= 0 ? static_cast<size_t>(pos) : 0;
 		}
 
 		virtual size_t	Read(void* buf, size_t size) override final
 		{
+			(void)buf;
+			(void)size;
 			return 0;
 		}
 

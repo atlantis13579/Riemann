@@ -256,6 +256,7 @@ namespace Riemann
 		const std::vector<DestructionChunk>& Chunks = DestructSet.GetChunks();
 		EnsureNodeCount(Chunks.size());
 		bool Disabled = false;
+		bool ChangedAny = false;
 		for (size_t Index = 0; Index < mNodes.size(); ++Index)
 		{
 			if (Index >= Chunks.size() || Chunks[Index].IsFree || Chunks[Index].IsSmashed)
@@ -268,14 +269,65 @@ namespace Riemann
 			const DestructionChunk& Chunk = Chunks[Index];
 			const float Volume = PositiveSetting(Chunk.Volume, 1.0e-3f);
 			const float Mass = PositiveSetting(Chunk.Mass, Volume * Density);
-			SetNodeInfo((int)Index, Mass, Volume, Chunk.Centroid, Chunk.IsStatic);
-			const Vector3 Size = Chunk.Bounds.GetSize();
-			if (!mNodes[Index].CustomInertia && IsFinite(Size) && Size.x > 0.0f && Size.y > 0.0f && Size.z > 0.0f)
+			if (!IsFinite(Chunk.Centroid))
 			{
-				const Vector3 Squared(Size.x * Size.x, Size.y * Size.y, Size.z * Size.z);
-				SetNodeInertia((int)Index, Matrix3(Mass * (Squared.y + Squared.z) / 12.0f,
-					Mass * (Squared.x + Squared.z) / 12.0f, Mass * (Squared.x + Squared.y) / 12.0f));
-				mNodes[Index].CustomInertia = false;
+				continue;
+			}
+			RuntimeNode& Node = mNodes[Index];
+			const bool NodeChanged = !Node.InfoInitialized
+				|| Node.Info.Mass != Mass
+				|| Node.Info.Volume != Volume
+				|| Node.Info.IsStatic != Chunk.IsStatic
+				|| Node.Info.LocalPosition != Chunk.Centroid
+				|| !Node.Enabled;
+			if (NodeChanged)
+			{
+				Node.Info.Mass = Mass;
+				Node.Info.Volume = Volume;
+				Node.Info.LocalPosition = Chunk.Centroid;
+				Node.Info.IsStatic = Chunk.IsStatic;
+				Node.Enabled = true;
+				Node.InfoInitialized = true;
+				ChangedAny = true;
+			}
+			if (!Node.CustomInertia)
+			{
+				const Vector3 Size = Chunk.Bounds.GetSize();
+				Matrix3 NextInertia;
+				Matrix3 NextInverseInertia;
+				if (IsFinite(Size) && Size.x > 0.0f && Size.y > 0.0f && Size.z > 0.0f)
+				{
+					const Vector3 Squared(Size.x * Size.x, Size.y * Size.y, Size.z * Size.z);
+					const float Ix = std::max(Mass * (Squared.y + Squared.z) / 12.0f, 1.0e-12f);
+					const float Iy = std::max(Mass * (Squared.x + Squared.z) / 12.0f, 1.0e-12f);
+					const float Iz = std::max(Mass * (Squared.x + Squared.y) / 12.0f, 1.0e-12f);
+					NextInertia = Matrix3(Ix, Iy, Iz);
+					NextInverseInertia = Matrix3(1.0f / Ix, 1.0f / Iy, 1.0f / Iz);
+				}
+				else
+				{
+					const float Radius = std::cbrt(Volume * 3.0f / (4.0f * 3.14159265358979323846f));
+					const float Inertia = std::max(0.4f * Mass * Radius * Radius, 1.0e-12f);
+					NextInertia = Matrix3(Inertia, Inertia, Inertia);
+					NextInverseInertia = Matrix3(1.0f / Inertia, 1.0f / Inertia, 1.0f / Inertia);
+				}
+				bool InertiaChanged = false;
+				for (int Row = 0; Row < 3; ++Row)
+				{
+					for (int Column = 0; Column < 3; ++Column)
+					{
+						if (Node.Info.Inertia[Row][Column] != NextInertia[Row][Column])
+						{
+							InertiaChanged = true;
+						}
+					}
+				}
+				if (InertiaChanged || NodeChanged)
+				{
+					Node.Info.Inertia = NextInertia;
+					Node.InverseInertia = NextInverseInertia;
+					ChangedAny = true;
+				}
 			}
 		}
 		if (Disabled)
@@ -284,6 +336,10 @@ namespace Riemann
 			{
 				return !IsActiveNode(Bond.Info.Node0) || !IsActiveNode(Bond.Info.Node1);
 			}), mRuntimeBonds.end());
+		}
+		if (ChangedAny || Disabled)
+		{
+			UpdateBondGeometry();
 			ClearSolution();
 		}
 	}

@@ -25,6 +25,11 @@ namespace Maths
 
 		explicit TAABB1<T>(const T* v, size_t Num)
 		{
+			if (v == nullptr || Num == 0)
+			{
+				*this = TAABB1<T>::Empty();
+				return;
+			}
 			Min = Max = v[0];
 			for (size_t i = 1; i < Num; ++i)
 			{
@@ -128,12 +133,12 @@ namespace Maths
 
 		inline T GetCenter() const
 		{
-			return (Min + Max) * (T)0.5;
+			return (Min + Max) / (T)2;
 		}
 
 		inline T GetExtent() const
 		{
-			return (Max - Min) * (T)0.5;
+			return (Max - Min) / (T)2;
 		}
 
 		inline T GetLength() const

@@ -18,39 +18,51 @@ public:
 	{
 	}
 
-	explicit TDenseVector(int nSize) : mSize(nSize), mData(nSize)
+	explicit TDenseVector(int nSize)
+		: mSize(nSize > 0 ? nSize : 0)
+		, mData(nSize > 0 ? nSize : 0)
 	{
-		pData = &mData[0];
+		pData = mData.empty() ? nullptr : mData.data();
 	}
 
-	explicit TDenseVector(int nSize, T Val) : mSize(nSize), mData(nSize, Val)
+	explicit TDenseVector(int nSize, T Val)
+		: mSize(nSize > 0 ? nSize : 0)
+		, mData(nSize > 0 ? nSize : 0, Val)
 	{
-		pData = &mData[0];
+		pData = mData.empty() ? nullptr : mData.data();
 	}
 
-	explicit TDenseVector(const TDenseVector<T>& v) : mSize(v.mSize)
+	TDenseVector(const TDenseVector<T>& v) : mSize(v.mSize)
 	{
 		if (!v.mData.empty())
+		{
 			mData = v.mData;
-		pData = &mData[0];
+		}
+		else if (v.pData != nullptr && v.mSize > 0)
+		{
+			mData.assign(v.pData, v.pData + v.mSize);
+		}
+		pData = mData.empty() ? nullptr : mData.data();
 	}
 
 	TDenseVector(TDenseVector<T>&& v) : mSize(v.mSize)
 	{
 		mData = std::move(v.mData);
-		pData = mData.size() > 0 ? &mData[0] : v.pData;
+		pData = !mData.empty() ? mData.data() : v.pData;
+		v.mSize = 0;
+		v.pData = nullptr;
 	}
 
-	explicit TDenseVector(T* p, int nSize) : mSize(nSize)
+	explicit TDenseVector(T* p, int nSize) : mSize(nSize > 0 ? nSize : 0)
 	{
 		pData = p;
 	}
 	
 	void SetSize(int nSize)
 	{
-		mSize = nSize;
-		mData.resize(nSize);
-		pData = &mData[0];
+		mSize = nSize > 0 ? nSize : 0;
+		mData.resize(mSize);
+		pData = mData.empty() ? nullptr : mData.data();
 	}
 
 	inline int		GetSize() const
@@ -82,12 +94,18 @@ public:
 	{
 		if (!HoldsMemory())
 		{
-			memcpy(pData, rhs.GetData(), mSize * sizeof(T));
+			if (mSize > 0 && pData != nullptr && rhs.GetData() != nullptr && rhs.GetSize() >= mSize)
+			{
+				memcpy(pData, rhs.GetData(), (size_t)mSize * sizeof(T));
+			}
 		}
 		else
 		{
 			SetSize(rhs.GetSize());
-			memcpy(pData, rhs.GetData(), mSize * sizeof(T));
+			if (mSize > 0 && pData != nullptr && rhs.GetData() != nullptr)
+			{
+				memcpy(pData, rhs.GetData(), (size_t)mSize * sizeof(T));
+			}
 		}
 	}
 
@@ -103,17 +121,36 @@ public:
 
 	TDenseVector<T>& operator=(const TDenseVector<T>& v)
 	{
-		mSize = v.mSize;
-		mData = v.mData;
-		pData = mData.size() > 0 ? &mData[0] : v.pData;
+		if (this != &v)
+		{
+			mSize = v.mSize;
+			if (!v.mData.empty())
+			{
+				mData = v.mData;
+			}
+			else if (v.pData != nullptr && v.mSize > 0)
+			{
+				mData.assign(v.pData, v.pData + v.mSize);
+			}
+			else
+			{
+				mData.clear();
+			}
+			pData = mData.empty() ? nullptr : mData.data();
+		}
 		return *this;
 	}
 
 	TDenseVector<T>& operator=(TDenseVector<T>&& v)
 	{
-		mSize = v.mSize;
-		mData = std::move(v.mData);
-		pData = mData.size() > 0 ? &mData[0] : v.pData;
+		if (this != &v)
+		{
+			mSize = v.mSize;
+			mData = std::move(v.mData);
+			pData = !mData.empty() ? mData.data() : v.pData;
+			v.mSize = 0;
+			v.pData = nullptr;
+		}
 		return *this;
 	}
 
@@ -424,6 +461,10 @@ public:
 
 	TDenseVector<T> Min(const TDenseVector<T>& v) const
 	{
+		if (GetSize() != v.GetSize())
+		{
+			return TDenseVector<T>();
+		}
 		TDenseVector<T> Ret(mSize);
 		for (int i = 0; i < GetSize(); ++i)
 		{
@@ -434,6 +475,10 @@ public:
 
 	TDenseVector<T> Max(const TDenseVector<T>& v) const
 	{
+		if (GetSize() != v.GetSize())
+		{
+			return TDenseVector<T>();
+		}
 		TDenseVector<T> Ret(mSize);
 		for (int i = 0; i < GetSize(); ++i)
 		{
@@ -444,8 +489,12 @@ public:
 
 	static TDenseVector<T> Lerp(const TDenseVector<T>& start, const TDenseVector<T>& end, float t)
 	{
+		if (start.mSize != end.mSize)
+		{
+			return TDenseVector<T>();
+		}
 		TDenseVector<T> Ret(start.mSize);
-        for (int i = 0; i < start.mSize; ++i)
+		for (int i = 0; i < start.mSize; ++i)
 		{
 			Ret[i] = start[i] * (1.0f - t) + end[i] * t;
 		}
@@ -484,17 +533,24 @@ public:
 
 	T			LInfinityNorm() const
 	{
-		T maxVal = pData[0];
+		if (mSize <= 0 || pData == nullptr)
+		{
+			return (T)0;
+		}
+		T maxVal = std::abs(pData[0]);
 		for (int i = 1; i < mSize; ++i)
 		{
-			maxVal = std::max(maxVal, pData[i]);
+			maxVal = std::max(maxVal, std::abs(pData[i]));
 		}
 		return maxVal;
 	}
 
 	void		LoadZero()
 	{
-		memset(pData, 0, sizeof(T) * mSize);
+		if (pData != nullptr && mSize > 0)
+		{
+			memset(pData, 0, sizeof(T) * (size_t)mSize);
+		}
 	}
 
 	bool		IsZero(T Eps) const

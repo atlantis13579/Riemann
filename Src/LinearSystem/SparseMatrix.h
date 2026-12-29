@@ -52,6 +52,84 @@ public:
 		}
 	}
 
+	TSparseMatrix(const TSparseMatrix& rhs)
+		: m_Entries(nullptr)
+		, m_Indices(nullptr)
+		, m_NumEntries(rhs.m_NumEntries)
+		, m_Rows(rhs.m_Rows)
+		, m_Cols(rhs.m_Cols)
+	{
+		if (m_NumEntries > 0)
+		{
+			m_Entries = new T[m_NumEntries];
+			m_Indices = new int[m_NumEntries];
+			for (int i = 0; i < m_NumEntries; ++i)
+			{
+				m_Entries[i] = rhs.m_Entries[i];
+				m_Indices[i] = rhs.m_Indices[i];
+			}
+		}
+	}
+
+	TSparseMatrix& operator=(const TSparseMatrix& rhs)
+	{
+		if (this != &rhs)
+		{
+			delete[] m_Entries;
+			delete[] m_Indices;
+			m_Entries = nullptr;
+			m_Indices = nullptr;
+			m_NumEntries = rhs.m_NumEntries;
+			m_Rows = rhs.m_Rows;
+			m_Cols = rhs.m_Cols;
+			if (m_NumEntries > 0)
+			{
+				m_Entries = new T[m_NumEntries];
+				m_Indices = new int[m_NumEntries];
+				for (int i = 0; i < m_NumEntries; ++i)
+				{
+					m_Entries[i] = rhs.m_Entries[i];
+					m_Indices[i] = rhs.m_Indices[i];
+				}
+			}
+		}
+		return *this;
+	}
+
+	TSparseMatrix(TSparseMatrix&& rhs)
+		: m_Entries(rhs.m_Entries)
+		, m_Indices(rhs.m_Indices)
+		, m_NumEntries(rhs.m_NumEntries)
+		, m_Rows(rhs.m_Rows)
+		, m_Cols(rhs.m_Cols)
+	{
+		rhs.m_Entries = nullptr;
+		rhs.m_Indices = nullptr;
+		rhs.m_NumEntries = 0;
+		rhs.m_Rows = 0;
+		rhs.m_Cols = 0;
+	}
+
+	TSparseMatrix& operator=(TSparseMatrix&& rhs)
+	{
+		if (this != &rhs)
+		{
+			delete[] m_Entries;
+			delete[] m_Indices;
+			m_Entries = rhs.m_Entries;
+			m_Indices = rhs.m_Indices;
+			m_NumEntries = rhs.m_NumEntries;
+			m_Rows = rhs.m_Rows;
+			m_Cols = rhs.m_Cols;
+			rhs.m_Entries = nullptr;
+			rhs.m_Indices = nullptr;
+			rhs.m_NumEntries = 0;
+			rhs.m_Rows = 0;
+			rhs.m_Cols = 0;
+		}
+		return *this;
+	}
+
 	~TSparseMatrix()
 	{
 		if (m_Entries)

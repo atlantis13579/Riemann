@@ -193,7 +193,7 @@ private:
 		int m_ViewportHeight = 720;
 		bool m_MovementKeys[4];
 		bool m_RobotKeys[6]{};
-		bool m_RobotInputActive = false, m_RobotAutoWalk = false;
+		bool m_RobotInputActive = false, m_RobotAutoWalk = true;
 #ifdef RIEMANN_ROBOTICS_TRAINING
 		enum class RoboticsPanelMode { Inference, Training };
 		std::unique_ptr<RoboticsTrainingController> m_RoboticsTraining;
@@ -241,6 +241,11 @@ private:
 		unsigned int m_SceneGeneration = 0;
 		bool m_FluidDemoActive;
 		int m_FluidRenderFrame;
+		float m_FluidRenderTime = 0.0f;
+		int m_FluidQuality = 1;
+		float m_FluidRefraction = 0.032f;
+		float m_FluidFoam = 0.0f;
+		float m_FluidCaustics = 0.0f;
 		bool m_GasDemoActive;
 		int m_GasRenderFrame;
 		Vector3 m_LastFlameSliceView = Vector3::Zero();
@@ -260,7 +265,7 @@ private:
 		{
 			RobotDynamicsBackend Backend = RobotDynamicsBackend::SparseJointSpaceDynamics;
 			RobotWalkMode WalkMode = RobotWalkMode::Policy;
-			bool Interactive = false, AutoWalk = false;
+			bool Interactive = false, AutoWalk = true;
 			Vector3 Command = Vector3::Zero();
 			float Heading = 0;
 			unsigned int SceneGeneration = 0;
@@ -311,13 +316,23 @@ private:
 		{
 			bool Available[5]{};
 			bool Active = false;
-			int Backend = 0;
-			int ActualBackend = 0;
+			int Backend = 2;
+			int ActualBackend = 2;
+			int Quality = 1;
+			float FlipRatio = 0.97f;
+			float Viscosity = 0.001f;
+			float Refraction = 0.048f;
+			float Foam = 1.0f;
+			float Caustics = 1.0f;
+			size_t ParticleCount = 0;
+			float SolveMilliseconds = 0.0f;
+			bool TriggerWave = false;
 			unsigned int SceneGeneration = 0;
 			std::string Status;
 		};
 		FluidPanelState m_ImguiFluidPanel, m_ImguiPendingFluidPanel;
 		bool m_ImguiPendingFluidApply = false;
+		bool m_ImguiPendingFluidParams = false;
 		struct BunnyPressPanelState
 		{
 			bool Active = false;

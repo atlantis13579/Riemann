@@ -91,10 +91,19 @@ namespace Riemann
 			return false;
 		}
 
+		float minParticleY = particles.front().Position.y;
+		float maxParticleY = particles.front().Position.y;
+		for (const Particle& p : particles)
+		{
+			minParticleY = std::min(minParticleY, p.Position.y);
+			maxParticleY = std::max(maxParticleY, p.Position.y);
+		}
+		const float postImpactTopY = ground + 0.4f * Spacing + (maxParticleY - minParticleY);
+
 		m_Ground = ground;
 		m_CellSize = cellSize;
 		m_Origin = Vector3(-2.2f, ground - 2 * Dx, -2.2f);
-		const Vector3 high(2.2f, field.GetBounds().Max.y + 4 * Dx, 2.2f);
+		const Vector3 high(2.2f, postImpactTopY + 6 * Dx, 2.2f);
 		for (int a = 0; a < 3; ++a)
 		{
 			m_Size[a] = static_cast<int>(std::ceil((high[a] - m_Origin[a]) * InvDx)) + 1;
@@ -127,10 +136,48 @@ namespace Riemann
 		{
 			return;
 		}
-		const int steps = static_cast<int>(std::ceil(dt / (0.0025f * std::min(1.0f, m_CellSize / 0.08f))));
+		float remainingDt = dt;
+		if (m_Phase == Phase::Falling)
+		{
+			remainingDt = AdvanceFall(remainingDt);
+			if (remainingDt <= 0.0f)
+			{
+				return;
+			}
+		}
+		const int steps = std::max(1, static_cast<int>(std::ceil(remainingDt / (0.0025f * std::min(1.0f, m_CellSize / 0.08f)))));
+		const float stepDt = remainingDt / static_cast<float>(steps);
+		if (m_GPU)
+		{
+			PhaseChangeGPUSettings settings;
+			settings.Origin = {m_Origin.x, m_Origin.y, m_Origin.z};
+			settings.Width = m_Size.x;
+			settings.Height = m_Size.y;
+			settings.Depth = m_Size.z;
+			settings.Substeps = steps;
+			settings.Ground = m_Ground;
+			settings.Dt = stepDt;
+			settings.CellSize = m_CellSize;
+			settings.Phase = m_Phase;
+			settings.Material = m_Material;
+			if (m_GPU->Step(settings, m_Particles, m_BackendError))
+			{
+				float totalLiquid = 0.0f;
+				float maxSpeedSquared = 0.0f;
+				for (const Particle& p : m_Particles)
+				{
+					totalLiquid += m_Material.LiquidFraction(p.Enthalpy);
+					maxSpeedSquared = std::max(maxSpeedSquared, p.Velocity.Dot(p.Velocity));
+				}
+				UpdatePhase(remainingDt, totalLiquid, maxSpeedSquared);
+				return;
+			}
+			m_GPU.reset();
+			m_Backend = PhaseChangeBackend::CPU;
+		}
 		for (int i = 0; i < steps && !IsSettled(); ++i)
 		{
-			Substep(dt / steps);
+			Substep(stepDt);
 		}
 	}
 
@@ -312,8 +359,10 @@ namespace Riemann
 					}
 				}
 			});
-			// Limit FLIP heat transfer to the nodal range at hot/cold interfaces.
-			p.Enthalpy = Clamp(p.Enthalpy + dh, minHeat, maxHeat);
+			// Preserve sub-grid contact heating while preventing overshoot beyond the local stencil bounds.
+			const float loHeat = minHeat <= maxHeat ? std::min(p.Enthalpy, minHeat) : 0.0f;
+			const float hiHeat = minHeat <= maxHeat ? std::max(p.Enthalpy, maxHeat) : 4.0f;
+			p.Enthalpy = Clamp(p.Enthalpy + dh, std::max(0.0f, loHeat), hiHeat);
 			p.Velocity = v;
 			p.Affine = c;
 			p.Deformation = (identity + c * dt) * p.Deformation;
@@ -326,8 +375,12 @@ namespace Riemann
 				const float dilation = std::cbrt(std::max(0.05f, p.Deformation.Determinant()));
 				const float relax = 1 - std::exp(-90 * liquid * dt);
 				const SVD svd = Decompose(p.Deformation);
-				const Vector stretch = svd.Stretch * (1 - relax) + Vector(dilation, dilation, dilation) * relax;
-				const float correction = dilation / std::cbrt(stretch.x * stretch.y * stretch.z);
+				const Vector positiveStretch(
+					std::max(0.05f, svd.Stretch.x),
+					std::max(0.05f, svd.Stretch.y),
+					std::max(0.05f, svd.Stretch.z));
+				const Vector stretch = positiveStretch * (1 - relax) + Vector(dilation, dilation, dilation) * relax;
+				const float correction = dilation / std::cbrt(std::max(1.0e-6f, stretch.x * stretch.y * stretch.z));
 				p.Deformation = svd.U * Diagonal(stretch * correction) * svd.V.Transpose();
 			}
 			p.Position += v * dt;

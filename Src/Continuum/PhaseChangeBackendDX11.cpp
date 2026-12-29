@@ -75,12 +75,16 @@ namespace Riemann
                     m_Readback.resize(particles.size());
                     m_Device->Upload(m_Particles, particles.data(), bytes);
                     const Bindings b{m_Particles, m_Grid, m_Heads, m_Next, m_Momentum};
-                    m_Device->Dispatch(m_Clear, b, p, cells);
-                    m_Device->Dispatch(m_Prepare, b, p, count);
-                    m_Device->Dispatch(m_Order, b, p, cells);
-                    m_Device->Dispatch(m_GridStep, b, p, cells);
-                    m_Device->Dispatch(m_Heat, b, p, cells);
-                    m_Device->Dispatch(m_ParticleStep, b, p, count);
+                    const int substeps = s.Substeps > 1 ? s.Substeps : 1;
+                    for (int sub = 0; sub < substeps; ++sub)
+                    {
+                        m_Device->Dispatch(m_Clear, b, p, cells);
+                        m_Device->Dispatch(m_Prepare, b, p, count);
+                        m_Device->Dispatch(m_Order, b, p, cells);
+                        m_Device->Dispatch(m_GridStep, b, p, cells);
+                        m_Device->Dispatch(m_Heat, b, p, cells);
+                        m_Device->Dispatch(m_ParticleStep, b, p, count);
+                    }
                     m_Device->Download({{m_Particles, m_Readback.data(), bytes}});
                     ValidatePhaseChangeParticles(m_Readback, s);
                     particles.swap(m_Readback);

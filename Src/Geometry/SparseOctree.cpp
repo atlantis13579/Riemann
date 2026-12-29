@@ -47,18 +47,39 @@ namespace Riemann
 
 		if (c.Level == 0 && c.IsExist() == false)
 		{
-			InsertNewRoot(Id, Bounds, c);
-			return true;
+			assert(m_RootCells.Has(c.Index) == false);
+			c.Id = (int)m_Cells.size();
+			m_Cells.push_back(c);
+			int* RootCellElem = m_RootCells.Get(c.Index, true, 0);
+			*RootCellElem = c.Id;
+			m_Objects.resize((size_t)c.Id + 1);
 		}
 
-		int child = GetChildIndex(c, Bounds.GetCenter());
-		if (c.HasChild(child) == false)
+		const Vector3 BoxCenter = Bounds.GetCenter();
+		while (c.Level < MaxTreeDepth)
 		{
-			SparseOctree::Cell NewChildCell = c.MakeChild(child);
-			if (NewChildCell.Level <= MaxTreeDepth && IsFit(NewChildCell, Bounds))
+			const int child = GetChildIndex(c, BoxCenter);
+			if (c.HasChild(child))
 			{
-				InsertNewChildCell(Id, Bounds, c.Id, NewChildCell, child);
-				return true;
+				const SparseOctree::Cell& ExistingChild = m_Cells[c.GetChildID(child)];
+				if (!IsFit(ExistingChild, Bounds))
+				{
+					break;
+				}
+				c = ExistingChild;
+			}
+			else
+			{
+				SparseOctree::Cell NewChildCell = c.MakeChild(child);
+				if (NewChildCell.Level > MaxTreeDepth || !IsFit(NewChildCell, Bounds))
+				{
+					break;
+				}
+				NewChildCell.Id = (int)m_Cells.size();
+				m_Cells.push_back(NewChildCell);
+				m_Objects.resize((size_t)NewChildCell.Id + 1);
+				m_Cells[c.Id].SetChild(child, NewChildCell);
+				c = NewChildCell;
 			}
 		}
 
@@ -213,7 +234,10 @@ namespace Riemann
 			}
 		}
 
-		*Distance = MaxDistance;
+		if (Distance != nullptr)
+		{
+			*Distance = MaxDistance;
+		}
 		return HitObjectID;
 	}
 

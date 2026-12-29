@@ -69,9 +69,6 @@ if(MSVC)
     # Debug instantiations of the world checkpoint records exceed the standard COFF section limit.
     set_property(SOURCE "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/PhysicsWorld.cpp" APPEND PROPERTY COMPILE_OPTIONS /bigobj)
 endif()
-# These methods are implemented in PhysicsWorld.cpp, as in the native projects.
-list(REMOVE_ITEM RIEMANN_SOURCES
-    "${RIEMANN_ROOT_DIR}/Src/RigidBodyDynamics/AerodynamicsWorld.cpp")
 set(RIEMANN_ROBOTICS_DIR "${RIEMANN_ROOT_DIR}/Src/Modules/Robotics")
 list(REMOVE_ITEM RIEMANN_SOURCES
     "${RIEMANN_ROBOTICS_DIR}/RobotDemo.cpp"
@@ -197,7 +194,9 @@ set(RIEMANN_RENDERER_HEADERS
     "${RIEMANN_ROOT_DIR}/Renderer/ImguiInputQueue.h"
     "${RIEMANN_ROOT_DIR}/Renderer/RiemannRenderer.h"
     "${RIEMANN_ROOT_DIR}/Renderer/DensityVolume.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/FluidRenderData.h"
     "${RIEMANN_ROOT_DIR}/Renderer/DX11VolumeRenderer.h"
+    "${RIEMANN_ROOT_DIR}/Renderer/DX11FluidRenderer.h"
     "${RIEMANN_ROOT_DIR}/Renderer/DX11Renderer.h"
     "${RIEMANN_ROOT_DIR}/Renderer/MetalRenderer.h"
     "${RIEMANN_ROOT_DIR}/Renderer/imgui.h"
@@ -205,6 +204,7 @@ set(RIEMANN_RENDERER_HEADERS
 
 set(RIEMANN_RENDERER_SHADERS
     "${RIEMANN_ROOT_DIR}/Renderer/dx11_shader.hlsl"
+    "${RIEMANN_ROOT_DIR}/Renderer/dx11_fluid_shader.hlsl"
     "${RIEMANN_ROOT_DIR}/Renderer/metal_shader.metal"
 )
 set_source_files_properties(${RIEMANN_RENDERER_SHADERS} PROPERTIES HEADER_FILE_ONLY TRUE)

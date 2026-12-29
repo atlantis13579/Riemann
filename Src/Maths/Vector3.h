@@ -353,13 +353,14 @@ namespace Maths
 
 		void DecomposeOrthonormalFrame(TVector3<T>& v0, TVector3<T>& v1, TVector3<T>& v2) const
 		{
-			v0 = Unit();
+			v0 = SafeUnit();
 			v1 = v0.Cross(TVector3<T>::UnitX());
-			if (v1.SquareLength() < 1e-3f)
+			if (v1.SquareLength() < (T)1e-3f)
 			{
 				v1 = v0.Cross(TVector3<T>::UnitY());
 			}
-			v2 = v0.Cross(v1);
+			v1 = v1.SafeUnit();
+			v2 = v0.Cross(v1).SafeUnit();
 			return;
 		}
 
@@ -415,16 +416,28 @@ namespace Maths
 
 		static TVector3<T> UnitLerp(const TVector3<T>& start, const TVector3<T>& end, float t)
 		{
-			return Lerp(start, end, t).Unit();
+			return Lerp(start, end, t).SafeUnit();
 		}
 
 		static TVector3<T> Slerp(const TVector3<T>& start, const TVector3<T>& end, float t)
 		{
-			T innerp = start.Dot(end);
+			float innerp = static_cast<float>(start.Dot(end));
 			innerp = std::min(std::max(-1.0f, innerp), 1.0f);
+			if (innerp >= 1.0f - 1e-5f)
+			{
+				return Lerp(start, end, t).SafeUnit();
+			}
+			if (innerp <= -1.0f + 1e-5f)
+			{
+				TVector3<T> perp1;
+				TVector3<T> perp2;
+				start.SafeUnit().GetPerpVectors(perp1, perp2);
+				float angle = 3.1415926536f * t;
+				return start * static_cast<T>(cosf(angle)) + perp1.SafeUnit() * static_cast<T>(sinf(angle));
+			}
 			float angle = acosf(innerp) * t;
-			TVector3<T> base = (end - start * innerp).Unit();
-			return start * cosf(angle) + base * sinf(angle);
+			TVector3<T> base = (end - start * static_cast<T>(innerp)).SafeUnit();
+			return start * static_cast<T>(cosf(angle)) + base * static_cast<T>(sinf(angle));
 		}
 
 		constexpr static TVector3<T> InfMin()

@@ -77,6 +77,10 @@ namespace Riemann
 		{
 			const Vector3 Center = GetCenter();
 			const float Extent = GetExtent();
+			if (Extent <= 1.0e-8f)
+			{
+				return 0.0f;
+			}
 			const Vector3 Direction = GetDirection();
 			const float ProjT = (Point - Center).Dot(Direction);
 			const float Alpha = ((ProjT / Extent) + 1.0f) * 0.5f;
@@ -124,19 +128,20 @@ namespace Riemann
 			}
 		}
 
-		static float	SqrDistanceSegmentToSegment(const Vector3& A0, const Vector3& A1, const Vector3& B0, const Vector3& B1)
+		static float SqrDistanceSegmentToSegment(const Vector3& A0, const Vector3& A1, const Vector3& B0, const Vector3& B1)
 		{
-			if ((B0 - B1).SquareLength() <= 1e-6f)
+			if ((B0 - B1).SquareLength() <= 1.0e-12f)
 			{
 				return Segment3::SqrDistancePointToSegment(B0, A0, A1);
 			}
 
-			if ((A0 - A1).SquareLength() <= 1e-6f)
+			if ((A0 - A1).SquareLength() <= 1.0e-12f)
 			{
 				return Segment3::SqrDistancePointToSegment(A0, B0, B1);
 			}
 
-			Vector3 X, Y;
+			Vector3 X;
+			Vector3 Y;
 			ClosestPointsBetweenSegments(A0, A1, B0, B1, X, Y);
 			return (X - Y).SquareLength();
 		}
@@ -165,29 +170,47 @@ namespace Riemann
 			return signedDist;
 		}
 
-		static 	void SolveClosestPointsOnSegment(const Vector3& A0, const Vector3& A1, const Vector3& B0, const Vector3& B1, Vector3& P0, Vector3& P1, bool bNearlyParallel)
+		static void SolveClosestPointsOnSegment(const Vector3& A0, const Vector3& A1, const Vector3& B0, const Vector3& B1, Vector3& P0, Vector3& P1, bool bNearlyParallel)
 		{
-			const float kTorSegment = 1e-4f;
-
-			Vector3 V0 = A1 - A0;
-			Vector3 V1 = B1 - B0;
-			Vector3 V2 = A0 - B0;
+			const Vector3 V0 = A1 - A0;
+			const Vector3 V1 = B1 - B0;
+			const Vector3 V2 = A0 - B0;
 
 			const float dp00 = V0.Dot(V0);
+			const float dp11 = V1.Dot(V1);
+			if (dp00 <= 1.0e-12f && dp11 <= 1.0e-12f)
+			{
+				P0 = A0;
+				P1 = B0;
+				return;
+			}
+			if (dp00 <= 1.0e-12f)
+			{
+				P0 = A0;
+				P1 = ClosestPointOnSegmentToPoint(A0, B0, B1);
+				return;
+			}
+			if (dp11 <= 1.0e-12f)
+			{
+				P0 = ClosestPointOnSegmentToPoint(B0, A0, A1);
+				P1 = B0;
+				return;
+			}
+
 			const float dp01 = V0.Dot(V1);
 			const float dp02 = V0.Dot(V2);
-			const float dp11 = V1.Dot(V1);
 			const float dp12 = V1.Dot(V2);
 
 			const float D = dp00 * dp11 - dp01 * dp01;
+			const float parallelTol = 1.0e-7f * dp00 * dp11;
 
 			float D1 = D;
 			float D2 = D;
 
-			float N1;
-			float N2;
+			float N1 = 0.0f;
+			float N2 = 0.0f;
 
-			if (bNearlyParallel || D < kTorSegment)
+			if (bNearlyParallel || D <= parallelTol)
 			{
 				N1 = 0.0f;
 				D1 = 1.0f;
@@ -199,9 +222,9 @@ namespace Riemann
 				N1 = (dp01 * dp12 - dp11 * dp02);
 				N2 = (dp00 * dp12 - dp01 * dp02);
 
-				if (N1 < 0.f)
+				if (N1 < 0.0f)
 				{
-					N1 = 0.f;
+					N1 = 0.0f;
 					N2 = dp12;
 					D2 = dp11;
 				}
@@ -213,12 +236,12 @@ namespace Riemann
 				}
 			}
 
-			if (N2 < 0.f)
+			if (N2 < 0.0f)
 			{
-				N2 = 0.f;
-				if (-dp02 < 0.f)
+				N2 = 0.0f;
+				if (-dp02 < 0.0f)
 				{
-					N1 = 0.f;
+					N1 = 0.0f;
 				}
 				else if (-dp02 > dp00)
 				{
@@ -234,9 +257,9 @@ namespace Riemann
 			{
 				N2 = D2;
 
-				if ((-dp02 + dp01) < 0.f)
+				if ((-dp02 + dp01) < 0.0f)
 				{
-					N1 = 0.f;
+					N1 = 0.0f;
 				}
 				else if ((-dp02 + dp01) > dp00)
 				{
@@ -249,8 +272,8 @@ namespace Riemann
 				}
 			}
 
-			const float T1 = (fabsf(N1) < kTorSegment ? 0.f : N1 / D1);
-			const float T2 = (fabsf(N2) < kTorSegment ? 0.f : N2 / D2);
+			const float T1 = (fabsf(D1) <= 1.0e-20f || fabsf(N1) <= 1.0e-8f * fabsf(D1)) ? 0.0f : (N1 / D1);
+			const float T2 = (fabsf(D2) <= 1.0e-20f || fabsf(N2) <= 1.0e-8f * fabsf(D2)) ? 0.0f : (N2 / D2);
 
 			P0 = A0 + T1 * V0;
 			P1 = B0 + T2 * V1;

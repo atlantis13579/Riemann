@@ -65,10 +65,15 @@ namespace Riemann
 			return PrimitiveType::CONVEX_MESH;
 		}
 
-		void		Release()
+		void Release()
 		{
+			Vertices = nullptr;
+			Edges = nullptr;
+			Faces = nullptr;
+			Indices = nullptr;
 			NumVertices = NumFaces = NumEdges = NumIndices = 0;
 			Buffers.clear();
+			Bounds.SetEmpty();
 		}
 
 		int			EulerNumber() const

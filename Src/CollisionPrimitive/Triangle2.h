@@ -232,21 +232,22 @@ namespace Riemann
 				{
 					if (!intr.IsPoint())
 					{
-						// Segment intersection.
+						Result.Quantity = 2;
 						Result.Type = IntersectionType::Segment;
 						Result.Point0 = Center + intr.Min * Direction;
 						Result.Point1 = Center + intr.Max * Direction;
 					}
-					else if (Result.Quantity == 1)
+					else
 					{
-						// Point intersection.
+						Result.Quantity = 1;
 						Result.Type = IntersectionType::Point;
 						Result.Point0 = Center + intr.Min * Direction;
+						Result.Point1 = Result.Point0;
 					}
 				}
 				else
 				{
-					// No intersections.
+					Result.Quantity = 0;
 					Result.Type = IntersectionType::Empty;
 				}
 

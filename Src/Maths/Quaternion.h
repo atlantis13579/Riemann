@@ -73,12 +73,20 @@ namespace Maths
 		inline Quaternion Inverse() const
 		{
 			float m = SquareLength();
+			if (m <= 1e-12f)
+			{
+				return Quaternion::Zero();
+			}
 			return Quaternion(w / m, Vector3(-x / m, -y / m, -z / m));
 		}
 
 		inline Quaternion Unit() const
 		{
 			float m = Length();
+			if (m <= 1e-12f)
+			{
+				return Quaternion::Zero();
+			}
 			return Quaternion(w / m, Vector3(x / m, y / m, z / m));
 		}
 
@@ -170,6 +178,13 @@ namespace Maths
 			float sqw = w * w;
 
 			float unit = sqx + sqy + sqz + sqw;
+			if (unit <= 1e-12f)
+			{
+				yaw = 0.0f;
+				pitch = 0.0f;
+				roll = 0.0f;
+				return;
+			}
 			float test = w * x - y * z;
 			if (test > 0.4999f * unit)		//  0.4999f OR  0.5f - EPSILON
 			{
@@ -187,8 +202,9 @@ namespace Maths
 			}
 			else
 			{
+				const float sin_p = std::min(std::max(2.0f * test / unit, -1.0f), 1.0f);
 				yaw = atan2f(2.0f * (x * z + w * y), sqz + sqw - sqx - sqy);	// Yaw
-				pitch = asinf(2.0f * test / unit);								// Pitch
+				pitch = asinf(sin_p);											// Pitch
 				roll = atan2f(2.0f * (x * y + w * z), sqy + sqw - sqx - sqz);	// Roll
 			}
 		}
@@ -231,6 +247,11 @@ namespace Maths
 					t = 1.0f + mat[0][0] + mat[1][1] + mat[2][2];
 					q = Quaternion(mat[2][1] - mat[1][2], mat[0][2] - mat[2][0], mat[1][0] - mat[0][1], t);
 				}
+			}
+			if (t <= 1e-12f)
+			{
+				*this = Quaternion::One();
+				return *this;
 			}
 			q *= 0.5f / sqrtf(t);
 			*this = q;
@@ -410,7 +431,7 @@ namespace Maths
 		static Quaternion NSlerp(const Quaternion& start, const Quaternion& end, float t)
 		{
 			float dp = start.Dot(end);
-			if (dp >= 0.99f)
+			if (fabsf(dp) >= 0.99f)
 			{
 				return Nlerp(start, end, t);
 			}
@@ -451,13 +472,17 @@ namespace Maths
 	inline Quaternion DirectionToQuat(const Vector3& dir)
 	{
 		Vector3 axis_x = Vector3::UnitX();
-		Vector3 unitDir = dir.Unit();
+		Vector3 unitDir = dir.SafeUnit();
+		if (unitDir.IsZero())
+		{
+			return Quaternion::One();
+		}
 		float dp = std::min(std::max(axis_x.Dot(unitDir), -1.0f), 1.0f);
-		if (dp > 0.99f)
+		if (dp >= 1.0f - 1e-6f)
 		{
 			return Quaternion(0.0f, 0.0f, 0.0f, 1.0f);
 		}
-		else if (dp < -0.99f)
+		else if (dp <= -1.0f + 1e-6f)
 		{
 			return Quaternion(0.0f, 1.0f, 0.0f, 0.0f);
 		}

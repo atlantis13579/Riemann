@@ -121,7 +121,32 @@ namespace Riemann
 			Vector3 PositionB() const { return Reversed ? Point->PositionWorldA : Point->PositionWorldB; }
 			Vector3 Midpoint() const { return (PositionA() + PositionB()) * 0.5f; }
 		};
-		using Key = std::tuple<uintptr_t, uintptr_t, uint32_t, size_t>;
+		using ShapeKey = std::tuple<uint32_t, uint32_t, uint32_t, uint64_t, uint32_t, uintptr_t>;
+		using Key = std::tuple<ShapeKey, ShapeKey, uint32_t, size_t>;
+		static ShapeKey MakeShapeKey(Geometry* Shape, RigidBody* Body)
+		{
+			const GeometryHandle Handle = Body ? Body->FindGeometryHandle(Shape) : GeometryHandle();
+			if (Handle.IsValid())
+			{
+				return ShapeKey(2u, Handle.Index, Handle.Generation, 0u, 0u, 0u);
+			}
+			const uint64_t Guid = Body ? Body->GetGuid() : 0u;
+			if (Guid != 0u)
+			{
+				const uint32_t ShapeIndex = (uint32_t)Body->FindGeometryIndex(Shape);
+				return ShapeKey(1u, 0u, 0u, Guid, ShapeIndex, 0u);
+			}
+			return ShapeKey(0u, 0u, 0u, 0u, 0u, reinterpret_cast<uintptr_t>(Shape));
+		}
+		static FrictionPatchStatistics AddStatistics(const FrictionPatchStatistics& Left, const FrictionPatchStatistics& Right)
+		{
+			FrictionPatchStatistics Sum;
+			Sum.Patches = Left.Patches + Right.Patches;
+			Sum.Anchors = Left.Anchors + Right.Anchors;
+			Sum.RetainedAnchors = Left.RetainedAnchors + Right.RetainedAnchors;
+			Sum.SlidingAnchors = Left.SlidingAnchors + Right.SlidingAnchors;
+			return Sum;
+		}
 		struct ActivePatch
 		{
 			Key Id;
@@ -133,6 +158,8 @@ namespace Riemann
 		};
 		FrictionPatchSettings Settings;
 		FrictionPatchStatistics Statistics;
+		FrictionPatchStatistics AccumulatedStatistics;
+		FrictionPatchStatistics CurrentStatistics;
 		uint64_t Frame = 1, SolveId = 0;
 		bool WarmStartingEnabled = true;
 		bool CarryNormalLoad = true;
@@ -196,7 +223,7 @@ namespace Riemann
 	void FrictionPatchSolver::CaptureState(PhysicsStateRecorder& state)
 	{
 		Storage& s = *m_Storage;
-		state.Save(s.Settings, s.Statistics, s.Frame, s.SolveId, s.WarmStartingEnabled, s.Patches);
+		state.Save(s.Settings, s.Statistics, s.AccumulatedStatistics, s.CurrentStatistics, s.Frame, s.SolveId, s.WarmStartingEnabled, s.Patches);
 		state.AfterRestore([this]()
 		{
 			m_Storage->Active.clear();
@@ -228,8 +255,12 @@ namespace Riemann
 	const FrictionPatchStatistics& FrictionPatchSolver::GetStatistics() const { return m_Storage->Statistics; }
 	void FrictionPatchSolver::Reset()
 	{
-		m_Storage->Patches.clear(); m_Storage->Active.clear(); m_Storage->Velocities.clear();
+		m_Storage->Patches.clear();
+		m_Storage->Active.clear();
+		m_Storage->Velocities.clear();
 		m_Storage->Statistics = FrictionPatchStatistics();
+		m_Storage->AccumulatedStatistics = FrictionPatchStatistics();
+		m_Storage->CurrentStatistics = FrictionPatchStatistics();
 	}
 	void FrictionPatchSolver::BeginFrame(uint64_t Frame)
 	{
@@ -249,11 +280,20 @@ namespace Riemann
 	{
 		Storage& S = *m_Storage;
 		++S.SolveId;
-		S.CarryNormalLoad = CarryNormalLoad; S.ReducedRagdolls = ReducedRagdolls;
-		S.Active.clear(); S.Velocities.clear();
+		S.CarryNormalLoad = CarryNormalLoad;
+		S.ReducedRagdolls = ReducedRagdolls;
+		S.Active.clear();
+		S.Velocities.clear();
+		S.Statistics = FrictionPatchStatistics();
+		S.AccumulatedStatistics = FrictionPatchStatistics();
+		S.CurrentStatistics = FrictionPatchStatistics();
 		if (S.Settings.Enabled && Velocities)
-		    for (size_t Index = 0; Index < Bodies.size(); ++Index)
-			S.Velocities.emplace(Bodies[Index], Velocities + Index);
+		{
+			for (size_t Index = 0; Index < Bodies.size(); ++Index)
+			{
+				S.Velocities.emplace(Bodies[Index], Velocities + Index);
+			}
+		}
 	}
 	void FrictionPatchSolver::Prepare(const std::vector<Geometry*>& Geometries,
 		const std::vector<ContactManifold*>& Manifolds, float Dt)
@@ -274,41 +314,59 @@ namespace Riemann
 	void FrictionPatchSolver::Prepare(const std::vector<FrictionContact>& Contacts, float Dt)
 	{
 		Storage& S = *m_Storage;
-		S.Active.clear(); S.Statistics = FrictionPatchStatistics();
+		S.AccumulatedStatistics = Storage::AddStatistics(S.AccumulatedStatistics, S.CurrentStatistics);
+		S.CurrentStatistics = FrictionPatchStatistics();
+		S.Active.clear();
+		S.Statistics = S.AccumulatedStatistics;
 		if (!S.Settings.Enabled || !std::isfinite(Dt) || Dt <= 0.0f)
-		    return;
+		{
+			return;
+		}
 		std::map<Storage::Key, size_t> ActiveIndices;
 		for (const FrictionContact& Input : Contacts)
 		{
 			if (!Input.ShapeA || !Input.ShapeB || !Input.Point || !Finite(Input.Point->Normal)
 				|| !Finite(Input.Point->PositionWorldA) || !Finite(Input.Point->PositionWorldB))
+			{
 				continue;
+			}
 			if (!Input.ShapeA->IsSimulationEnabled() || !Input.ShapeB->IsSimulationEnabled()
 				|| Input.ShapeA->IsTriggerEnabled() || Input.ShapeB->IsTriggerEnabled())
+			{
 				continue;
+			}
 			RigidBody* A = Input.ShapeA->GetParent<RigidBody>();
 			RigidBody* B = Input.ShapeB->GetParent<RigidBody>();
 			if (!A || !B || A == B)
-			    continue;
+			{
+				continue;
+			}
 			const bool WritableA = A->CastDynamic() && !A->CastDynamic()->Freezing;
 			const bool WritableB = B->CastDynamic() && !B->CastDynamic()->Freezing;
 			if (!WritableA && !WritableB)
-			    continue;
-			const uintptr_t AddressA = reinterpret_cast<uintptr_t>(Input.ShapeA), AddressB = reinterpret_cast<uintptr_t>(Input.ShapeB);
-			const bool Reversed = AddressA > AddressB;
+			{
+				continue;
+			}
+			const Storage::ShapeKey KeyA = Storage::MakeShapeKey(Input.ShapeA, A);
+			const Storage::ShapeKey KeyB = Storage::MakeShapeKey(Input.ShapeB, B);
+			const bool Reversed = KeyB < KeyA;
 			const Vector3 Normal = (Reversed ? -Input.Point->Normal : Input.Point->Normal).SafeUnit();
 			if (Normal.SquareLength() == 0.0f)
-			    continue;
+			{
+				continue;
+			}
 			size_t Cluster = 0;
 			for (;; ++Cluster)
 			{
-				const Storage::Key Id(std::min(AddressA, AddressB), std::max(AddressA, AddressB), Input.PatchId, Cluster);
+				const Storage::Key Id(Reversed ? KeyB : KeyA, Reversed ? KeyA : KeyB, Input.PatchId, Cluster);
 				const auto Found = ActiveIndices.find(Id);
 				if (Found != ActiveIndices.end())
 				{
 					Storage::ActivePatch& Active = S.Active[Found->second];
 					if (Active.Normal.Dot(Normal) < S.Settings.NormalCosine)
-					    continue;
+					{
+						continue;
+					}
 					Active.Points.push_back({ Input.Point, Reversed });
 				}
 				else
@@ -397,7 +455,7 @@ namespace Riemann
 						Anchor.WarmImpulse -= Active.Normal * Anchor.WarmImpulse.Dot(Active.Normal);
 						Anchor.WarmPending = true;
 						Anchor.Impulse = Vector3::Zero();
-						++S.Statistics.RetainedAnchors;
+						++S.CurrentStatistics.RetainedAnchors;
 					}
 					// A new contact first attempts the static cone. Applied external
 					// forces can create a small pre-solve velocity even at perfect rest.
@@ -406,9 +464,10 @@ namespace Riemann
 			}
 			P.NormalA = A->Q.Conjugate() * Active.Normal;
 			P.Frame = S.Frame; P.SolveId = S.SolveId; P.Dt = Dt;
-			S.Statistics.Anchors += P.Anchors.size();
+			S.CurrentStatistics.Anchors += P.Anchors.size();
 		}
-		S.Statistics.Patches = S.Active.size();
+		S.CurrentStatistics.Patches = S.Active.size();
+		S.Statistics = Storage::AddStatistics(S.AccumulatedStatistics, S.CurrentStatistics);
 	}
 
 	std::shared_ptr<FrictionPatchSolver::Batch> FrictionPatchSolver::PrepareIsland(const std::vector<Geometry*>& Geometries,
@@ -417,16 +476,31 @@ namespace Riemann
 		std::shared_ptr<Batch> Island = std::make_shared<Batch>();
 		Prepare(Geometries, Contacts, Dt);
 		Island->Active.swap(m_Storage->Active);
-		Island->Statistics = m_Storage->Statistics;
+		Island->Statistics = m_Storage->CurrentStatistics;
+		m_Storage->CurrentStatistics = FrictionPatchStatistics();
+		m_Storage->Statistics = m_Storage->AccumulatedStatistics;
 		return Island;
+	}
+
+	void FrictionPatchSolver::MergeIslandStatistics(const Batch* Island)
+	{
+		if (Island == nullptr)
+		{
+			return;
+		}
+		Storage& S = *m_Storage;
+		S.AccumulatedStatistics = Storage::AddStatistics(S.AccumulatedStatistics, Island->Statistics);
+		S.Statistics = Storage::AddStatistics(S.AccumulatedStatistics, S.CurrentStatistics);
 	}
 
 	float FrictionPatchSolver::Solve(float Dt, Batch* Island)
 	{
 		Storage& S = *m_Storage;
 		if (!S.Settings.Enabled || !std::isfinite(Dt) || Dt <= 0.0f)
-		    return 0.0f;
-		FrictionPatchStatistics& Statistics = Island ? Island->Statistics : S.Statistics;
+		{
+			return 0.0f;
+		}
+		FrictionPatchStatistics& Statistics = Island ? Island->Statistics : S.CurrentStatistics;
 		Statistics.SlidingAnchors = 0;
 		float Error = 0.0f;
 		for (Storage::ActivePatch& Active : (Island ? Island->Active : S.Active))
@@ -593,6 +667,10 @@ namespace Riemann
 				Ref.Point->totalImpulseTangent += Reported.Dot(Ref.Point->Tangent);
 				Ref.Point->totalImpulseBinormal += Reported.Dot(Ref.Point->Binormal);
 			}
+		}
+		if (!Island)
+		{
+			S.Statistics = Storage::AddStatistics(S.AccumulatedStatistics, S.CurrentStatistics);
 		}
 		return Error;
 	}

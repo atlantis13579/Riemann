@@ -528,12 +528,14 @@ namespace Riemann
 
 		for (size_t i = 0; i < m_StaticBodies.size(); ++i)
 		{
+			m_StaticBodies[i]->ReleaseGeometries();
 			delete m_StaticBodies[i];
 		}
 		m_StaticBodies.clear();
 
 		for (size_t i = 0; i < m_DynamicBodies.size(); ++i)
 		{
+			m_DynamicBodies[i]->ReleaseGeometries();
 			delete m_DynamicBodies[i];
 		}
 		m_DynamicBodies.clear();
@@ -846,7 +848,8 @@ namespace Riemann
 		for (RigidBodyDynamic* b : m_DynamicBodies)
 		{
 			captureBody(b);
-			state.Save(b->ExtForce, b->ExtTorque, b->m_DeferredForce, b->m_DeferredTorque, b->mMotionType,
+			state.Save(b->ExtForce, b->ExtTorque, b->m_DeferredForce, b->m_DeferredTorque,
+				b->m_StepUserForce, b->m_StepUserTorque, b->mMotionType,
 				b->ReducedRagdoll, b->RagdollLink, b->LinearDamping, b->AngularDamping, b->MaxContactImpulse, b->SleepThreshold, b->FreezeThreshold,
 				b->DisableGravity, b->IslandSleepManaged, b->Sleeping, b->Freezing, b->m_WakeRevision,
 				b->SolverV, b->SolverW, b->CCDPoseResolved, b->CCDTargetPosition, b->CCDTargetRotation,
@@ -995,9 +998,20 @@ namespace Riemann
 		m_SimulationInProgress = true;
 		m_DeformableCouplingActive = !m_DeformableRigidAttachments.empty() || HasDeformableRigidContacts() || HasClothRigidCoupling();
 		if (Count > 1)
-		    for (Riemann::PositionConstraint *Joint : m_Constraints)
-			if (Joint)
-			    Joint->BeginFrame(Dt);
+		{
+			for (Riemann::PositionConstraint* Joint : m_Constraints)
+			{
+				if (Joint)
+				{
+					Joint->BeginFrame(Dt);
+				}
+			}
+			for (Riemann::RigidBodyDynamic* Body : m_DynamicBodies)
+			{
+				Body->m_StepUserForce = Body->ExtForce;
+				Body->m_StepUserTorque = Body->ExtTorque;
+			}
+		}
 		struct RestoreDeferredLoadsCallable
 		{
 			PhysicsWorld* capturedOwner;
@@ -1006,8 +1020,12 @@ namespace Riemann
 			{
 				for (Riemann::RigidBodyDynamic* Body : capturedOwner->m_DynamicBodies)
 				{
-					Body->ExtForce += Body->m_DeferredForce; Body->ExtTorque += Body->m_DeferredTorque;
-					Body->m_DeferredForce.SetZero(); Body->m_DeferredTorque.SetZero();
+					Body->m_StepUserForce.SetZero();
+					Body->m_StepUserTorque.SetZero();
+					Body->ExtForce += Body->m_DeferredForce;
+					Body->ExtTorque += Body->m_DeferredTorque;
+					Body->m_DeferredForce.SetZero();
+					Body->m_DeferredTorque.SetZero();
 				}
 			}
 		};
@@ -1019,6 +1037,14 @@ namespace Riemann
 			for (int Step = 0; Step < Count; ++Step)
 			{
 				m_StepInfo.SubstepIndex = Step;
+				if (Count > 1 && Step > 0)
+				{
+					for (Riemann::RigidBodyDynamic* Body : m_DynamicBodies)
+					{
+						Body->ExtForce = Body->m_StepUserForce;
+						Body->ExtTorque = Body->m_StepUserTorque;
+					}
+				}
 				if (m_ContactHistory)
 				{
 					m_ContactHistory->Observed.clear();
@@ -1291,9 +1317,15 @@ namespace Riemann
 	{
 	    if (!m_IslandSleeping.GetSettings().Enabled)
 		return;
-	    for (Riemann::RigidBodyDynamic *Body : m_DynamicBodies)
-		if (Body->ExtForce != Vector3::Zero() || Body->ExtTorque != Vector3::Zero() || Body->m_DeferredForce != Vector3::Zero() || Body->m_DeferredTorque != Vector3::Zero())
-		    m_IslandSleeping.Activate(Body);
+	    for (Riemann::RigidBodyDynamic* Body : m_DynamicBodies)
+	    {
+		if (Body->ExtForce != Vector3::Zero() || Body->ExtTorque != Vector3::Zero()
+			|| Body->m_DeferredForce != Vector3::Zero() || Body->m_DeferredTorque != Vector3::Zero()
+			|| Body->m_StepUserForce != Vector3::Zero() || Body->m_StepUserTorque != Vector3::Zero())
+		{
+			m_IslandSleeping.Activate(Body);
+		}
+	    }
 	    for (Riemann::Ragdoll *Owner : m_ReducedRagdolls)
 		if (m_JointDrives && Owner->HasActiveDrive())
 		    for (Riemann::RigidBodyDynamic *Body : Owner->GetBodies())
@@ -1789,6 +1821,11 @@ namespace Riemann
 		m_FreeGeometryWorldRecords.clear();
 		m_LastCCDHitCount = 0;
 		m_CCDContinuationStats = CCDContinuationStats();
+		if (m_SceneResource)
+		{
+			delete m_SceneResource;
+			m_SceneResource = nullptr;
+		}
 	}
 
 	GeometryHandle PhysicsWorld::EnsureGeometryHandle(Geometry* Object)
@@ -2179,19 +2216,23 @@ namespace Riemann
 			State.FrameMotion = std::max(State.FrameMotion, (float)std::sqrt(TwiceEnergy * B->InvMass) * Dt);
 		    if (m_PositionSolver)
 			State.FrameMotion += m_PositionSolver->GetSettings().MaxPositionCorrection;
-		    if (const Riemann::RigidBodyDynamic *D = B->CastDynamic())
+		    if (const Riemann::RigidBodyDynamic* D = B->CastDynamic())
 		    {
-			State.FrameMotion += D->ExtForce.Length() * D->InvMass * (Frame.ForcesReady ? Dt * Dt : Dt * 0.5f);
-			if (Frame.ForcesReady)
-			    State.FrameMotion += (B->GetInverseInertia_WorldSpace() * D->ExtTorque).Length() * Dt * Dt * Radius;
-			else if (!D->DisableGravity)
-			    State.FrameMotion += m_GravityAcceleration.Length() * Dt * Dt;
+			State.FrameMotion += D->ExtForce.Length() * D->InvMass * Dt * Dt;
+			if (!D->ExtTorque.IsZero())
+			{
+				State.FrameMotion += (B->GetInverseInertia_WorldSpace() * D->ExtTorque).Length() * Dt * Dt * Radius;
+			}
+			if (!Frame.ForcesReady && !D->DisableGravity)
+			{
+				State.FrameMotion += m_GravityAcceleration.Length() * Dt * Dt;
+			}
 			if (m_AerodynamicsCoupling)
 			{
-			    const Riemann::AerodynamicsRigidCouplingSettings &S = m_AerodynamicsCoupling->GetSettings();
-			    State.FrameMotion += (S.MaxLinearAcceleration + S.MaxAngularAcceleration * Radius) * Dt * Dt;
+				const Riemann::AerodynamicsRigidCouplingSettings& S = m_AerodynamicsCoupling->GetSettings();
+				State.FrameMotion += (S.MaxLinearAcceleration + S.MaxAngularAcceleration * Radius) * Dt * Dt;
 			}
-			}
+		    }
 			State.FrameMotion += Frame.ProjectionTravel[State.Handle.Index];
 		}
 		struct AddProxyCallable
@@ -2700,7 +2741,7 @@ namespace Riemann
 		}
 
 		std::vector<RigidBody*> allBodies;
-		allBodies.reserve(m_StaticBodies.size() + m_DynamicBodies.size());
+		allBodies.reserve(m_StaticBodies.size() + m_DynamicBodies.size() + m_KinematicBodies.size());
 		allBodies.insert(allBodies.end(), m_StaticBodies.begin(), m_StaticBodies.end());
 		allBodies.insert(allBodies.end(), m_DynamicBodies.begin(), m_DynamicBodies.end());
 		allBodies.insert(allBodies.end(), m_KinematicBodies.begin(), m_KinematicBodies.end());
@@ -2819,7 +2860,7 @@ namespace Riemann
 				m_PositionSolver->SolveSpeculativeContacts(Geometries, Manifolds, Dt, {}, 0, !m_ContactGeneration.SpeculativeContacts);
 		}
 		std::vector<RigidBody*> AllBodies;
-		AllBodies.reserve(m_StaticBodies.size() + m_DynamicBodies.size());
+		AllBodies.reserve(m_StaticBodies.size() + m_DynamicBodies.size() + m_KinematicBodies.size());
 		AllBodies.insert(AllBodies.end(), m_StaticBodies.begin(), m_StaticBodies.end());
 		AllBodies.insert(AllBodies.end(), m_DynamicBodies.begin(), m_DynamicBodies.end());
 		AllBodies.insert(AllBodies.end(), m_KinematicBodies.begin(), m_KinematicBodies.end());
@@ -2938,11 +2979,10 @@ namespace Riemann
 		for (size_t i = 0; i < m_DynamicBodies.size(); ++i)
 		{
 			RigidBodyDynamic* Body = m_DynamicBodies[i];
-			Body->ExtForce /= (dt * 2.0f);	 // Force Unit  1 Newton =  1 kg m / s^2
-			// Composable fields bypass this historical input conversion below.
-			Body->ExtTorque /= (dt * 2.0f);
 			if (!Body->Sleeping)
+			{
 				continue;
+			}
 			if (!m_IslandSleeping.GetSettings().Enabled && Body->GetKinematicsEnergy() > Body->SleepThreshold)
 			{
 				Body->Wakeup();
@@ -3179,11 +3219,16 @@ namespace Riemann
 		std::vector<Geometry*> geoms;
 		if (shared_mem)
 		{
-			m_SceneResource = Riemann::LoadPhysxBinaryMmap(name, &collection, &geoms);
-			if (!m_SceneResource)
+			IBinaryData* loadedResource = Riemann::LoadPhysxBinaryMmap(name, &collection, &geoms);
+			if (!loadedResource)
 			{
 				return false;
 			}
+			if (m_SceneResource)
+			{
+				delete m_SceneResource;
+			}
+			m_SceneResource = loadedResource;
 		}
 		else
 		{
@@ -3729,7 +3774,17 @@ namespace Riemann
 
 	void PhysicsWorld::SolvePostIntegrationPositions(float dt)
 	{
-		if (m_Constraints.empty())
+		bool hasActivePositionConstraints = false;
+		for (const PositionConstraint* constraint : m_Constraints)
+		{
+			if (constraint != nullptr && constraint->IsEnabled()
+				&& constraint->GetType() != PositionConstraintType::PoseDrive)
+			{
+				hasActivePositionConstraints = true;
+				break;
+			}
+		}
+		if (!hasActivePositionConstraints)
 		{
 			return;
 		}
@@ -4538,7 +4593,7 @@ namespace Riemann
 	{
 		for (size_t i = 0; i < m_Kinematics.size(); ++i)
 		{
-			if (m_Kinematics[i]->GetName() == filepath)
+			if (m_Kinematics[i]->GetName() == resname)
 			{
 				RetireComponent(m_Kinematics[i]);
 				m_Kinematics.erase(m_Kinematics.begin() + i);

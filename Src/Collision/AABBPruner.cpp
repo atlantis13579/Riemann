@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <float.h>
+#include <mutex>
 
 #include "GeometryQuery.h"
 #include "GeometryObject.h"
@@ -66,7 +67,21 @@ namespace Riemann
 				continue;
 			}
 
-			if (!object->RayCast(ray.Origin, ray.Dir, option, result))
+			if (option->Filter && !option->Filter->IsCollidable(option->FilterData, object->GetFilterData()))
+			{
+				continue;
+			}
+
+			RayCastResult localResult;
+			localResult.Reset();
+			localResult.hitTimeMin = result->hitTimeMin;
+			if (!object->RayCast(ray.Origin, ray.Dir, option, &localResult))
+			{
+				result->AddTestCount(localResult.hitTestCount);
+				continue;
+			}
+			result->AddTestCount(localResult.hitTestCount);
+			if (localResult.hitTime < 0.0f || localResult.hitTime > option->MaxDist)
 			{
 				continue;
 			}
@@ -76,7 +91,10 @@ namespace Riemann
 			if (option->Type == RayCastOption::RAYCAST_ANY)
 			{
 				result->hitGeom = object;
-				result->hitTimeMin = result->hitTime;
+				result->hitTime = localResult.hitTime;
+				result->hitTimeMin = localResult.hitTime;
+				result->hitNormal = localResult.hitNormal;
+				result->hitFaceIndex = localResult.hitFaceIndex;
 				result->hitPoint = ray.PointAt(result->hitTimeMin);
 				return true;
 			}
@@ -86,14 +104,25 @@ namespace Riemann
 				result->hitGeometries.push_back(object);
 				if (option->MaxObjects > 0 && result->hitGeometries.size() >= (size_t)option->MaxObjects)
 				{
+					if (localResult.hitTime < result->hitTimeMin)
+					{
+						result->hitTime = localResult.hitTime;
+						result->hitTimeMin = localResult.hitTime;
+						result->hitGeom = object;
+						result->hitNormal = localResult.hitNormal;
+						result->hitFaceIndex = localResult.hitFaceIndex;
+					}
 					return true;
 				}
 			}
 
-			if (result->hitTime < result->hitTimeMin)
+			if (localResult.hitTime < result->hitTimeMin)
 			{
-				result->hitTimeMin = result->hitTime;
+				result->hitTime = localResult.hitTime;
+				result->hitTimeMin = localResult.hitTime;
 				result->hitGeom = object;
+				result->hitNormal = localResult.hitNormal;
+				result->hitFaceIndex = localResult.hitFaceIndex;
 			}
 		}
 
@@ -157,6 +186,15 @@ namespace Riemann
 				continue;
 			}
 
+			if (option->Filter && !option->Filter->IsCollidable(option->FilterData, object->GetFilterData()))
+			{
+				continue;
+			}
+			if (option->PreFilter && !option->PreFilter(object))
+			{
+				continue;
+			}
+
 			float fastT;
 			const Box3& box = object->GetBounds();
 			if (!geometry->SweepTestFast(direction, box.Min, box.Max, &fastT))
@@ -164,15 +202,23 @@ namespace Riemann
 				continue;
 			}
 
-			if (option->Type != SweepOption::SWEEP_PENETRATE && (fastT >= result->hitTimeMin || fastT >= option->MaxDist))
+			if (option->Type != SweepOption::SWEEP_PENETRATE && (fastT >= result->hitTimeMin || fastT > option->MaxDist))
 			{
 				continue;
 			}
 
-			float t;
-			Vector3 position;
-			Vector3 normal;
+			float t = 0.0f;
+			Vector3 position = Vector3::Zero();
+			Vector3 normal = Vector3::Zero();
 			if (!geometry->Sweep(direction, object, &position, &normal, &t))
+			{
+				continue;
+			}
+			if (t < 0.0f || t > option->MaxDist)
+			{
+				continue;
+			}
+			if (option->PostFilter && !option->PostFilter(object, position, normal, t))
 			{
 				continue;
 			}
@@ -593,6 +639,7 @@ namespace Riemann
 
 		void BuildBuckets() const
 		{
+			std::lock_guard<std::mutex> lock(m_BucketMutex);
 			if (!m_Dirty)
 			{
 				return;
@@ -650,6 +697,7 @@ namespace Riemann
 
 	private:
 		std::vector<Geometry*>			m_Objects;
+		mutable std::mutex				m_BucketMutex;
 		mutable std::vector<Geometry*>	m_SortedObjects;
 		mutable std::vector<Bucket>		m_Buckets;
 		int								m_MaxObjects;

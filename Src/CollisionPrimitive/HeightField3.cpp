@@ -82,6 +82,7 @@ namespace Riemann
 	HeightField3::HeightField3()
 		: nX(0), nZ(0), BV(Vector3::Zero(), Vector3::Zero()), DX(0.0f), DZ(0.0f), InvDX(0.0f), InvDZ(0.0f)
 		, HeightScale(1.0f), Cells(nullptr), Revision(0), mLastEditBounds(Box3::Empty())
+		, mBlockCountX(0), mBlockCountZ(0), mBlocksRevision(0)
 	{
 	}
 
@@ -93,6 +94,10 @@ namespace Riemann
 		BV = Box3(Vector3::Zero(), Vector3::Zero());
 		Cells = nullptr;
 		mCells.clear();
+		mCoarseBlocks.clear();
+		mBlockCountX = 0;
+		mBlockCountZ = 0;
+		mBlocksRevision = 0;
 		Revision = 0;
 		mLastEditBounds = Box3::Empty();
 		if (CountX < 2 || CountZ < 2 || (uint64_t)CountX * (uint64_t)CountZ > (uint64_t)std::numeric_limits<int>::max()
@@ -412,6 +417,100 @@ namespace Riemann
 		}
 		BV.Min.y = minHeight;
 		BV.Max.y = maxHeight;
+		++Revision;
+	}
+
+	void HeightField3::EnsureCoarseBlocks() const
+	{
+		std::lock_guard<std::mutex> lock(mCoarseMutex.Mutex);
+		if (mBlocksRevision == Revision && !mCoarseBlocks.empty())
+		{
+			return;
+		}
+		const uint32_t cellCountX = nX - 1u;
+		const uint32_t cellCountZ = nZ - 1u;
+		mBlockCountX = (cellCountX + kCoarseBlockSize - 1u) / kCoarseBlockSize;
+		mBlockCountZ = (cellCountZ + kCoarseBlockSize - 1u) / kCoarseBlockSize;
+		mCoarseBlocks.resize(static_cast<size_t>(mBlockCountX) * static_cast<size_t>(mBlockCountZ));
+
+		for (uint32_t bz = 0; bz < mBlockCountZ; ++bz)
+		{
+			const uint32_t z0 = bz * kCoarseBlockSize;
+			const uint32_t z1 = std::min(cellCountZ, z0 + kCoarseBlockSize);
+			for (uint32_t bx = 0; bx < mBlockCountX; ++bx)
+			{
+				const uint32_t x0 = bx * kCoarseBlockSize;
+				const uint32_t x1 = std::min(cellCountX, x0 + kCoarseBlockSize);
+				float blkMinY = std::numeric_limits<float>::max();
+				float blkMaxY = -std::numeric_limits<float>::max();
+				for (uint32_t z = z0; z < z1; ++z)
+				{
+					for (uint32_t x = x0; x < x1; ++x)
+					{
+						float cellMinY = 0.0f;
+						float cellMaxY = 0.0f;
+						if (GetHeightRange(static_cast<int>(x), static_cast<int>(z), cellMinY, cellMaxY))
+						{
+							if (cellMinY < blkMinY)
+							{
+								blkMinY = cellMinY;
+							}
+							if (cellMaxY > blkMaxY)
+							{
+								blkMaxY = cellMaxY;
+							}
+						}
+					}
+				}
+				mCoarseBlocks[static_cast<size_t>(bz) * mBlockCountX + bx] = CoarseBlock{blkMinY, blkMaxY};
+			}
+		}
+		mBlocksRevision = Revision;
+	}
+
+	bool HeightField3::IntersectRayCellRange(const Vector3& Origin, const Vector3& Direction, int i, int j, float tStart, float tEnd, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const
+	{
+		float minH = 0.0f;
+		float maxH = 0.0f;
+		if (!GetHeightRange(i, j, minH, maxH))
+		{
+			return false;
+		}
+
+		Result->AddTestCount(1);
+
+		const float y0 = Origin.y + Direction.y * tStart;
+		const float y1 = Origin.y + Direction.y * tEnd;
+		const float yEps = 1e-3f + 1e-5f * (std::fabs(y0) + std::fabs(y1));
+		if (std::max(y0, y1) + yEps < minH || std::min(y0, y1) - yEps > maxH)
+		{
+			return false;
+		}
+
+		bool hit = false;
+		float minT = FLT_MAX;
+
+		Vector3 Tris[6];
+		const int nT = GetCellTriangle(i, j, Tris);
+		for (int k = 0; k < nT; k += 3)
+		{
+			float tt = 0.0f;
+			if (Triangle3::RayIntersectTriangle(Origin, Direction, Tris[k], Tris[k + 1], Tris[k + 2], &tt) && tt < minT)
+			{
+				minT = tt;
+				if (minT < Option.maxDist)
+				{
+					Result->hitTime = minT;
+					Result->cellIndex = static_cast<uint32_t>(j) * nX + static_cast<uint32_t>(i);
+					Result->faceIndex = GetTriangleFaceIndex(i, j, k / 3);
+					Result->hitNormal = (Tris[k + 1] - Tris[k]).Cross(Tris[k + 2] - Tris[k]).SafeUnit();
+					hit = true;
+				}
+			}
+		}
+
+		Result->AddTestCount(nT / 3);
+		return hit;
 	}
 
 	bool HeightField3::IntersectRayCell(const Vector3& Origin, const Vector3& Direction, int i, int j, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const
@@ -521,122 +620,181 @@ namespace Riemann
 		return min_dist != FLT_MAX;
 	}
 
+	namespace
+	{
+		template <typename Visitor>
+		bool TraverseGrid2D(float u0, float du, float v0, float dv,
+			int32_t iMin, int32_t iMax, int32_t jMin, int32_t jMax,
+			float cellU, float cellV, float tStart, float tEnd, Visitor&& visitor)
+		{
+			const float uStart = u0 + du * tStart;
+			const float vStart = v0 + dv * tStart;
+			int32_t i = static_cast<int32_t>(std::floor(uStart / cellU));
+			int32_t j = static_cast<int32_t>(std::floor(vStart / cellV));
+			if (i < iMin)
+			{
+				i = iMin;
+			}
+			else if (i > iMax)
+			{
+				i = iMax;
+			}
+			if (j < jMin)
+			{
+				j = jMin;
+			}
+			else if (j > jMax)
+			{
+				j = jMax;
+			}
+
+			const int32_t stepI = (du > 1e-12f) ? 1 : (du < -1e-12f ? -1 : 0);
+			const int32_t stepJ = (dv > 1e-12f) ? 1 : (dv < -1e-12f ? -1 : 0);
+			const float tDeltaI = (stepI != 0) ? (cellU / std::fabs(du)) : std::numeric_limits<float>::max();
+			const float tDeltaJ = (stepJ != 0) ? (cellV / std::fabs(dv)) : std::numeric_limits<float>::max();
+
+			float tMaxI = std::numeric_limits<float>::max();
+			if (stepI > 0)
+			{
+				tMaxI = (static_cast<float>(i + 1) * cellU - u0) / du;
+			}
+			else if (stepI < 0)
+			{
+				tMaxI = (static_cast<float>(i) * cellU - u0) / du;
+			}
+
+			float tMaxJ = std::numeric_limits<float>::max();
+			if (stepJ > 0)
+			{
+				tMaxJ = (static_cast<float>(j + 1) * cellV - v0) / dv;
+			}
+			else if (stepJ < 0)
+			{
+				tMaxJ = (static_cast<float>(j) * cellV - v0) / dv;
+			}
+
+			float tCurr = tStart;
+			const uint32_t maxSteps = static_cast<uint32_t>((iMax - iMin + 1) + (jMax - jMin + 1) + 2);
+			for (uint32_t step = 0; step < maxSteps; ++step)
+			{
+				const float tNextBoundary = std::min(tMaxI, tMaxJ);
+				const float tCellEnd = std::min(tEnd, std::max(tCurr, tNextBoundary));
+				if (visitor(i, j, tCurr, tCellEnd))
+				{
+					return true;
+				}
+				if (tNextBoundary > tEnd)
+				{
+					break;
+				}
+				if (tNextBoundary > tCurr)
+				{
+					tCurr = tNextBoundary;
+				}
+				if (tMaxI <= tMaxJ)
+				{
+					if (stepI == 0)
+					{
+						break;
+					}
+					i += stepI;
+					tMaxI += tDeltaI;
+					if (i < iMin || i > iMax)
+					{
+						break;
+					}
+				}
+				else
+				{
+					if (stepJ == 0)
+					{
+						break;
+					}
+					j += stepJ;
+					tMaxJ += tDeltaJ;
+					if (j < jMin || j > jMax)
+					{
+						break;
+					}
+				}
+			}
+			return false;
+		}
+	}
+
 	bool HeightField3::IntersectRay(const Vector3& Origin, const Vector3& Direction, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const
 	{
-	    if (!IsValid() || Result == nullptr || !FiniteHeightFieldVector(Origin) || !FiniteHeightFieldVector(Direction))
-		return false;
-	    if (Origin.y > BV.Max.y && Direction.y >= 0)
-	    {
-		return false;
-	    }
-		else if (Origin.y < BV.Min.y && Direction.y <= 0)
+		if (!IsValid() || Result == nullptr || !FiniteHeightFieldVector(Origin) || !FiniteHeightFieldVector(Direction))
+		{
+			return false;
+		}
+		if (Origin.y > BV.Max.y && Direction.y >= 0.0f)
+		{
+			return false;
+		}
+		else if (Origin.y < BV.Min.y && Direction.y <= 0.0f)
 		{
 			return false;
 		}
 
 		if (Direction.ParallelTo(Vector3::UnitY()))
 		{
-			// Handle the most common case
+			// Handle the most common vertical ray case directly.
 			return IntersectRayY(Origin, Direction, Option, Result);
 		}
 
 		Result->AddTestCount(1);
 
-		float t0, t1;
+		float t0 = 0.0f;
+		float t1 = 0.0f;
 		if (!Ray3::RayIntersectAABB2(Origin, Direction, BV.Min, BV.Max, HfCellThickness, Option.maxDist, &t0, &t1))
 		{
 			return false;
 		}
 
-		Vector3 P0 = Origin + Direction * t0;
-		Vector3 P1 = Origin + Direction * t1;
+		EnsureCoarseBlocks();
 
-		const int istart = X_INDEX(P0.x);
-		const int jstart = Z_INDEX(P0.z);
-		const int iend = X_INDEX(P1.x);
-		const int jend = Z_INDEX(P1.z);
-		const int di = Direction.x > 0 ? 1 : (Direction.x < 0 ? -1 : 0);
-		const int dj = Direction.z > 0 ? 1 : (Direction.z < 0 ? -1 : 0);
+		const float tEnter = std::max(0.0f, t0);
+		const float tExit = std::min(Option.maxDist, t1);
+		const float u0 = (Origin.x - BV.Min.x) * InvDX;
+		const float du = Direction.x * InvDX;
+		const float v0 = (Origin.z - BV.Min.z) * InvDZ;
+		const float dv = Direction.z * InvDZ;
+		const float blockSizeF = static_cast<float>(kCoarseBlockSize);
 
-		if (istart < 0 || istart >= (int)nX - 1 || jstart < 0 || jstart >= (int)nZ - 1)
-		{
-			return false;
-		}
-
-		if (iend < 0 || iend >= (int)nX - 1 || jend < 0 || jend >= (int)nZ - 1)
-		{
-			return false;
-		}
-
-		if (istart == iend && jstart == jend)
-		{
-			return IntersectRayCell(Origin, Direction, istart, jstart, Option, Result);
-		}
-
-		int i = istart;
-		int j = jstart;
-
-		if (istart != iend && jstart != jend)
-		{
-			const float minx = BV.Min.x + DX * istart;
-			const float maxx = minx + DX;
-			const float minz = BV.Min.z + DZ * jstart;
-			const float maxz = minz + DZ;
-
-			const float dtx = DX / fabsf(P1.x - P0.x);
-			const float dty = DZ / fabsf(P1.z - P0.z);
-
-			float tx = ((P0.x > P1.x) ? (P0.x - minx) : (maxx - P0.x)) / fabsf(P1.x - P0.x);
-			float ty = ((P0.z > P1.z) ? (P0.z - minz) : (maxz - P0.z)) / fabsf(P1.z - P0.z);
-
-			while (i != iend || j != jend)
+		return TraverseGrid2D(
+			u0, du, v0, dv,
+			0, static_cast<int32_t>(mBlockCountX) - 1,
+			0, static_cast<int32_t>(mBlockCountZ) - 1,
+			blockSizeF, blockSizeF,
+			tEnter, tExit,
+			[&](int32_t bx, int32_t bz, float tb0, float tb1) -> bool
 			{
-				if (IntersectRayCell(Origin, Direction, i, j, Option, Result))
+				const CoarseBlock& blk = mCoarseBlocks[static_cast<size_t>(bz) * mBlockCountX + static_cast<size_t>(bx)];
+				if (blk.MinY > blk.MaxY)
 				{
-					return true;
+					return false;
 				}
-
-				if (tx <= ty)
+				const float y0 = Origin.y + Direction.y * tb0;
+				const float y1 = Origin.y + Direction.y * tb1;
+				const float yEps = 1e-3f + 1e-5f * (std::fabs(y0) + std::fabs(y1));
+				if (std::max(y0, y1) + yEps < blk.MinY || std::min(y0, y1) - yEps > blk.MaxY)
 				{
-					if (i == iend)
-						break;
-					tx += dtx;
-					i += di;
+					return false;
 				}
-				else
-				{
-					if (j == jend)
-						break;
-					ty += dty;
-					j += dj;
-				}
-			}
-		}
-		else if (istart == iend)
-		{
-			while (j != jend)
-			{
-				if (IntersectRayCell(Origin, Direction, i, j, Option, Result))
-				{
-					return true;
-				}
-				j += dj;
-			}
-		}
-		else
-		{
-			// jstart == jend
-			while (i != iend)
-			{
-				if (IntersectRayCell(Origin, Direction, i, j, Option, Result))
-				{
-					return true;
-				}
-				i += di;
-			}
-		}
-
-		return IntersectRayCell(Origin, Direction, iend, jend, Option, Result);
+				const int32_t i0 = bx * static_cast<int32_t>(kCoarseBlockSize);
+				const int32_t j0 = bz * static_cast<int32_t>(kCoarseBlockSize);
+				const int32_t i1 = std::min(static_cast<int32_t>(nX) - 2, i0 + static_cast<int32_t>(kCoarseBlockSize) - 1);
+				const int32_t j1 = std::min(static_cast<int32_t>(nZ) - 2, j0 + static_cast<int32_t>(kCoarseBlockSize) - 1);
+				const float fineStart = std::max(tEnter, tb0 - 1e-4f);
+				const float fineEnd = std::min(tExit, tb1 + 1e-4f);
+				return TraverseGrid2D(
+					u0, du, v0, dv, i0, i1, j0, j1, 1.0f, 1.0f, fineStart, fineEnd,
+					[&](int32_t i, int32_t j, float tc0, float tc1) -> bool
+					{
+						return IntersectRayCellRange(Origin, Direction, i, j, tc0, tc1, Option, Result);
+					});
+			});
 	}
 
 
@@ -657,27 +815,42 @@ namespace Riemann
 
 	bool HeightField3::IntersectAABB(const Vector3& Bmin, const Vector3& Bmax) const
 	{
+		if (!IsValid())
+		{
+			return false;
+		}
 		Box3 Intersect;
 		if (!BV.GetIntersection(Box3(Bmin, Bmax), Intersect))
 		{
 			return false;
 		}
 
-		float minH = Bmin.y;
-		float maxH = Bmax.y;
-
-		const int i0 = std::max(0, std::min((int)nX - 1, X_INDEX(Intersect.Min.x)));
-		const int j0 = std::max(0, std::min((int)nZ - 1, Z_INDEX(Intersect.Min.z)));
-		const int i1 = std::max(0, std::min((int)nX - 1, X_INDEX(Intersect.Max.x)));
-		const int j1 = std::max(0, std::min((int)nZ - 1, Z_INDEX(Intersect.Max.z)));
+		const int i0 = std::max(0, std::min((int)nX - 2, X_INDEX(Intersect.Min.x)));
+		const int j0 = std::max(0, std::min((int)nZ - 2, Z_INDEX(Intersect.Min.z)));
+		const int i1 = std::max(0, std::min((int)nX - 2, X_INDEX(Intersect.Max.x)));
+		const int j1 = std::max(0, std::min((int)nZ - 2, Z_INDEX(Intersect.Max.z)));
 		for (int i = i0; i <= i1; ++i)
 		{
 			for (int j = j0; j <= j1; ++j)
 			{
-				float H = GetHeight(j * nX + i);
-				if (minH <= H && H <= maxH)
+				float cellMinH = 0.0f;
+				float cellMaxH = 0.0f;
+				if (!GetHeightRange(i, j, cellMinH, cellMaxH))
 				{
-					return true;
+					continue;
+				}
+				if (cellMaxH < Bmin.y || cellMinH > Bmax.y)
+				{
+					continue;
+				}
+				Vector3 Tris[6];
+				const int numVerts = GetCellTriangle(i, j, Tris);
+				for (int k = 0; k < numVerts; k += 3)
+				{
+					if (Triangle3::IntersectAABB(Tris[k], Tris[k + 1], Tris[k + 2], Bmin, Bmax))
+					{
+						return true;
+					}
 				}
 			}
 		}

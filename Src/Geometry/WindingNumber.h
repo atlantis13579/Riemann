@@ -50,7 +50,8 @@ namespace Riemann
 	};
 
 	inline void ComputeCoeffs(const DynamicMesh& Mesh,
-		const std::set<int>& Triangles,
+		const int* Triangles,
+		int NumTriangles,
 		const FMeshTriInfoCache& TriCache,
 		Vector3& P,
 		float& R,
@@ -60,23 +61,40 @@ namespace Riemann
 		P = Vector3::Zero();
 		Order1 = Vector3::Zero();
 		Order2 = Matrix3::Zero();
-		R = 0;
+		R = 0.0f;
+		if (Triangles == nullptr || NumTriangles <= 0)
+		{
+			return;
+		}
 
 		Vector3 P0 = Vector3::Zero(), P1 = Vector3::Zero(), P2 = Vector3::Zero();
-		float sum_area = 0;
-		for (int tid : Triangles)
+		float sum_area = 0.0f;
+		for (int i = 0; i < NumTriangles; ++i)
 		{
-			float Area = TriCache.Areas[tid];
+			const int tid = Triangles[i];
+			const float Area = TriCache.Areas[tid];
 			sum_area += Area;
 			P += Area * TriCache.Centroids[tid];
 		}
-		P /= sum_area;
+		if (sum_area > 1.0e-20f)
+		{
+			P /= sum_area;
+		}
+		else
+		{
+			for (int i = 0; i < NumTriangles; ++i)
+			{
+				P += TriCache.Centroids[Triangles[i]];
+			}
+			P /= (float)NumTriangles;
+		}
 
 		Vector3 n, c;
-		float a = 0;
-		float RSq = 0;
-		for (int tid : Triangles)
+		float a = 0.0f;
+		float RSq = 0.0f;
+		for (int i = 0; i < NumTriangles; ++i)
 		{
+			const int tid = Triangles[i];
 			Mesh.GetTriVertices(tid, P0, P1, P2);
 			TriCache.GetCache(tid, n, a, c);
 
@@ -92,10 +110,26 @@ namespace Riemann
 		R = sqrtf(RSq);
 	}
 
+	inline void ComputeCoeffs(const DynamicMesh& Mesh,
+		const std::set<int>& Triangles,
+		const FMeshTriInfoCache& TriCache,
+		Vector3& P,
+		float& R,
+		Vector3& Order1,
+		Matrix3& Order2)
+	{
+		std::vector<int> FlatTriangles(Triangles.begin(), Triangles.end());
+		ComputeCoeffs(Mesh, FlatTriangles.data(), (int)FlatTriangles.size(), TriCache, P, R, Order1, Order2);
+	}
+
 	inline float EvaluateOrder1Approx(const Vector3& Center, const Vector3& Order1Coeff, const Vector3& Q)
 	{
 		Vector3 dpq = (Center - Q);
 		float len = dpq.Length();
+		if (len <= 1.0e-12f)
+		{
+			return 0.0f;
+		}
 
 		return (1.0f / PI_4) * Order1Coeff.Dot(dpq / (len * len * len));
 	}
@@ -104,6 +138,10 @@ namespace Riemann
 	{
 		Vector3 dpq = (Center - Q);
 		float len = dpq.Length();
+		if (len <= 1.0e-12f)
+		{
+			return 0.0f;
+		}
 		float len3 = len * len * len;
 		float fourPi_len3 = 1.0f / (PI_4 * len3);
 
@@ -296,83 +334,54 @@ namespace Riemann
 
 		void build_fast_winding_cache()
 		{
-			int WINDING_CACHE_THRESH = 1;
+			const int WINDING_CACHE_THRESH = 1;
 
 			FMeshTriInfoCache TriCache;
 			TriCache.Build(*Tree->Mesh);
 
 			FastWindingCache.clear();
-			Optional<std::set<int>> root_hash;
-			build_fast_winding_cache(Tree->RootIndex, 0, WINDING_CACHE_THRESH, root_hash, TriCache);
+			if (Tree->RootIndex < 0)
+			{
+				return;
+			}
+			std::vector<int> FlatTriangles;
+			FlatTriangles.reserve((size_t)Tree->Mesh->GetTriangleCount());
+			build_fast_winding_cache(Tree->RootIndex, 0, WINDING_CACHE_THRESH, FlatTriangles, TriCache);
 		}
 
-		int build_fast_winding_cache(int IBox, int Depth, int TriCountThresh, Optional<std::set<int>>& TriHash, const FMeshTriInfoCache& TriCache)
+		int build_fast_winding_cache(int IBox, int Depth, int TriCountThresh, std::vector<int>& FlatTriangles, const FMeshTriInfoCache& TriCache)
 		{
-			TriHash.Clear();
-
-			int idx = Tree->BoxToIndex[IBox];
+			const int StartIdx = (int)FlatTriangles.size();
+			const int idx = Tree->BoxToIndex[IBox];
 			if (idx < Tree->TrianglesEnd)
 			{
-				int num_tris = Tree->IndexList[idx];
+				const int num_tris = Tree->IndexList[idx];
+				for (int i = 1; i <= num_tris; ++i)
+				{
+					FlatTriangles.push_back(Tree->IndexList[idx + i]);
+				}
 				return num_tris;
 			}
-			else
+
+			int iChild1 = Tree->IndexList[idx];
+			if (iChild1 < 0)
 			{
-				int iChild1 = Tree->IndexList[idx];
-				if (iChild1 < 0)
-				{
-					iChild1 = (-iChild1) - 1;
-					int num_child_tris = build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, TriHash, TriCache);
-					return num_child_tris;
-				}
-				else
-				{
-					iChild1 = iChild1 - 1;
-					int iChild2 = Tree->IndexList[idx + 1] - 1;
-
-					Optional<std::set<int>> child2_hash;
-					int num_tris_1 = build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, TriHash, TriCache);
-					int num_tris_2 = build_fast_winding_cache(iChild2, Depth + 1, TriCountThresh, child2_hash, TriCache);
-					bool build_cache = (num_tris_1 + num_tris_2 > TriCountThresh);
-
-					if (Depth == 0)
-					{
-						return num_tris_1 + num_tris_2;
-					}
-
-					if (TriHash.IsSet() || child2_hash.IsSet() || build_cache)
-					{
-						if (!TriHash.IsSet() && child2_hash.IsSet())
-						{
-							collect_triangles(iChild1, child2_hash.GetValue());
-							TriHash = child2_hash;
-						}
-						else
-						{
-							if (!TriHash.IsSet())
-							{
-								TriHash.Set();
-								collect_triangles(iChild1, TriHash.GetValue());
-							}
-							if (!child2_hash.IsSet())
-							{
-								collect_triangles(iChild2, TriHash.GetValue());
-							}
-							else
-							{
-								TriHash.GetValue().insert(child2_hash.GetValue().begin(), child2_hash.GetValue().end());
-							}
-						}
-					}
-					if (build_cache)
-					{
-						assert(TriHash.IsSet());
-						make_box_fast_winding_cache(IBox, TriHash.GetValue(), TriCache);
-					}
-
-					return (num_tris_1 + num_tris_2);
-				}
+				iChild1 = (-iChild1) - 1;
+				return build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, FlatTriangles, TriCache);
 			}
+
+			iChild1 = iChild1 - 1;
+			const int iChild2 = Tree->IndexList[idx + 1] - 1;
+			const int num_tris_1 = build_fast_winding_cache(iChild1, Depth + 1, TriCountThresh, FlatTriangles, TriCache);
+			const int num_tris_2 = build_fast_winding_cache(iChild2, Depth + 1, TriCountThresh, FlatTriangles, TriCache);
+			const int total_tris = num_tris_1 + num_tris_2;
+
+			if (Depth > 0 && total_tris > TriCountThresh)
+			{
+				make_box_fast_winding_cache(IBox, FlatTriangles.data() + StartIdx, total_tris, TriCache);
+			}
+
+			return total_tris;
 		}
 
 		bool can_use_fast_winding_cache(int IBox, const Vector3& Q) const
@@ -394,12 +403,12 @@ namespace Riemann
 			return false;
 		}
 
-		void make_box_fast_winding_cache(int IBox, const std::set<int>& Triangles, const FMeshTriInfoCache& TriCache)
+		void make_box_fast_winding_cache(int IBox, const int* Triangles, int NumTriangles, const FMeshTriInfoCache& TriCache)
 		{
 			assert(FastWindingCache.find(IBox) == FastWindingCache.end());
 
 			FWNInfo cacheInfo;
-			ComputeCoeffs(*Tree->Mesh, Triangles, TriCache, cacheInfo.Center, cacheInfo.R, cacheInfo.Order1Vec, cacheInfo.Order2Mat);
+			ComputeCoeffs(*Tree->Mesh, Triangles, NumTriangles, TriCache, cacheInfo.Center, cacheInfo.R, cacheInfo.Order1Vec, cacheInfo.Order2Mat);
 
 			FastWindingCache[IBox] = cacheInfo;
 		}

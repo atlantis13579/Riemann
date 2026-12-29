@@ -387,7 +387,13 @@ namespace Riemann
 				return false;
 			}
 			fseek(fp, 0, SEEK_END);
-			size_t bufSize = (size_t)ftell(fp);
+			const long tellPos = ftell(fp);
+			if (tellPos <= 0)
+			{
+				fclose(fp);
+				return tellPos == 0;
+			}
+			const size_t bufSize = (size_t)tellPos;
 			fseek(fp, 0, SEEK_SET);
 			buf = new char[bufSize];
 			if (!buf)
@@ -510,13 +516,19 @@ namespace Riemann
 				return false;
 			}
 
-			uint32_t Magic = 0xF24D8017;
+			const uint32_t Magic = 0xF24D8017;
 			fwrite(&Magic, sizeof(Magic), 1, fp);
 			fwrite(&Flags, sizeof(Flags), 1, fp);
 			fwrite(&NumVertices, sizeof(NumVertices), 1, fp);
 			fwrite(&NumTriangles, sizeof(NumTriangles), 1, fp);
-			fwrite(&Vertices[0], sizeof(Vertices[0]), NumVertices, fp);
-			fwrite(&Indices[0], sizeof(Indices[0]), NumTriangles * 3, fp);
+			if (NumVertices > 0 && Vertices != nullptr)
+			{
+				fwrite(Vertices, sizeof(Vertices[0]), NumVertices, fp);
+			}
+			if (NumTriangles > 0 && Indices != nullptr)
+			{
+				fwrite(Indices, sizeof(Indices[0]), (size_t)NumTriangles * 3u * (size_t)GetIndicesWidth(), fp);
+			}
 			fclose(fp);
 			return true;
 		}
@@ -530,29 +542,37 @@ namespace Riemann
 			}
 
 			fseek(fp, 0, SEEK_END);
-			size_t fileSize = (size_t)ftell(fp);
+			const long tellPos = ftell(fp);
 			fseek(fp, 0, SEEK_SET);
 
-			if (fileSize < 12)
+			if (tellPos < 13)
 			{
+				fclose(fp);
 				return false;
 			}
 
-			uint32_t Magic;
+			uint32_t Magic = 0;
 			fread(&Magic, sizeof(Magic), 1, fp);
 			if (Magic != 0xF24D8017)
 			{
+				fclose(fp);
 				return false;
 			}
 			fread(&Flags, sizeof(Flags), 1, fp);
 			fread(&NumVertices, sizeof(NumVertices), 1, fp);
 			fread(&NumTriangles, sizeof(NumTriangles), 1, fp);
 			mVertices.resize(NumVertices);
-			mIndices.resize(NumTriangles * 3 * GetIndicesWidth());
-			Vertices = &mVertices[0];
-			Indices = &mIndices[0];
-			fread(Vertices, sizeof(Vertices[0]), mVertices.size(), fp);
-			fread(Indices, sizeof(Indices[0]), mIndices.size(), fp);
+			mIndices.resize((size_t)NumTriangles * 3u * (size_t)GetIndicesWidth());
+			Vertices = mVertices.empty() ? nullptr : &mVertices[0];
+			Indices = mIndices.empty() ? nullptr : &mIndices[0];
+			if (!mVertices.empty())
+			{
+				fread(Vertices, sizeof(Vertices[0]), mVertices.size(), fp);
+			}
+			if (!mIndices.empty())
+			{
+				fread(Indices, sizeof(Indices[0]), mIndices.size(), fp);
+			}
 			fclose(fp);
 
 			ResourceId = name;
@@ -640,29 +660,32 @@ namespace Riemann
 				const Vector3& v1 = Vertices[i1];
 				const Vector3& v2 = Vertices[i2];
 
-				const Vector3 v20 = (v2 - v0).Unit();
-				const Vector3 v10 = (v1 - v0).Unit();
-				const Vector3 v21 = (v2 - v1).Unit();
-				Vector3 Nor = v20.Cross(v10).Unit();
-				
-				const float w0 = acosf(v20.Dot(v10));
-				const float w1 = acosf(v21.Dot(-v10));
-				const float w2 = acosf(v21.Dot(v20));
+				const Vector3 v20 = (v2 - v0).SafeUnit();
+				const Vector3 v10 = (v1 - v0).SafeUnit();
+				const Vector3 v21 = (v2 - v1).SafeUnit();
+				const Vector3 Nor = v20.Cross(v10).SafeUnit();
+
+				const float w0 = acosf(std::max(-1.0f, std::min(1.0f, v20.Dot(v10))));
+				const float w1 = acosf(std::max(-1.0f, std::min(1.0f, v21.Dot(-v10))));
+				const float w2 = acosf(std::max(-1.0f, std::min(1.0f, v21.Dot(v20))));
 
 				mNormals[i0] += w0 * Nor;
 				Weight[i0] += w0;
-				
+
 				mNormals[i1] += w1 * Nor;
 				Weight[i1] += w1;
-				
+
 				mNormals[i2] += w2 * Nor;
 				Weight[i2] += w2;
 			}
 
 			for (size_t i = 0; i < mNormals.size(); ++i)
 			{
-				mNormals[i] *= 1.0f / Weight[i];
-				mNormals[i].Normalize();
+				if (Weight[i] > 1.0e-12f)
+				{
+					mNormals[i] *= 1.0f / Weight[i];
+				}
+				mNormals[i].SafeNormalize();
 			}
 		}
 

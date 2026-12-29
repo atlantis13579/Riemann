@@ -63,11 +63,13 @@ namespace Riemann
 	{
 		ContactJacobianSolver(GeneralizedVelocity* _phase, int _ia, int _ib, RigidBody* _bodyA, RigidBody* _bodyB, RagdollVelocityContext* Context = nullptr)
 		{
+			m_contact = nullptr;
 			phase = _phase;
 			bodyA = _bodyA;
 			bodyB = _bodyB;
 			indexA = _ia;
 			indexB = _ib;
+			UsePatchFriction = false;
 			ReducedRagdolls = Context;
 		}
 

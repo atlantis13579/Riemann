@@ -8,6 +8,7 @@ namespace Riemann
     {
         MPM::Vector Origin;
         int Width = 0, Height = 0, Depth = 0;
+        int Substeps = 1;
         float Ground = 0, Dt = 0;
         float CellSize = 0.08f;
         PhaseChangePhase Phase = PhaseChangePhase::Heating;

@@ -66,8 +66,20 @@ namespace Riemann
 			{
 				std::atomic_thread_fence(std::memory_order_acquire);
 				if (mFreeOnRelease)
-				    delete this;
+				{
+					delete this;
+				}
 			}
+		}
+
+		bool	IsFreeOnRelease() const
+		{
+			return mFreeOnRelease;
+		}
+
+		void	ResetDependencies()
+		{
+			mDependencies.store(0, std::memory_order_relaxed);
 		}
 
 		void	AddDependency()
@@ -116,37 +128,159 @@ namespace Riemann
 	struct JobGraph : public Graph<Job*>
 	{
 	public:
+		JobGraph() = default;
+
+		~JobGraph()
+		{
+			ReleaseOwnedJobs();
+		}
+
+		JobGraph(const JobGraph& rhs)
+			: Graph<Job*>(rhs)
+			, mDependenciesBuilt(rhs.mDependenciesBuilt)
+			, mExecuted(rhs.mExecuted)
+		{
+			RetainOwnedJobs();
+		}
+
+		JobGraph& operator=(const JobGraph& rhs)
+		{
+			if (this != &rhs)
+			{
+				rhs.RetainOwnedJobs();
+				ReleaseOwnedJobs();
+				nodes = rhs.nodes;
+				edges = rhs.edges;
+				mDependenciesBuilt = rhs.mDependenciesBuilt;
+				mExecuted = rhs.mExecuted;
+			}
+			return *this;
+		}
+
+		JobGraph(JobGraph&& rhs)
+			: Graph<Job*>(std::move(rhs))
+			, mDependenciesBuilt(rhs.mDependenciesBuilt)
+			, mExecuted(rhs.mExecuted)
+		{
+			rhs.nodes.clear();
+			rhs.edges.clear();
+			rhs.mDependenciesBuilt = false;
+			rhs.mExecuted = false;
+		}
+
+		JobGraph& operator=(JobGraph&& rhs)
+		{
+			if (this != &rhs)
+			{
+				ReleaseOwnedJobs();
+				nodes = std::move(rhs.nodes);
+				edges = std::move(rhs.edges);
+				mDependenciesBuilt = rhs.mDependenciesBuilt;
+				mExecuted = rhs.mExecuted;
+				rhs.nodes.clear();
+				rhs.edges.clear();
+				rhs.mDependenciesBuilt = false;
+				rhs.mExecuted = false;
+			}
+			return *this;
+		}
+
 		void AddJob(const char* name, const JobFunction& func)
 		{
 			Job* job = Job::Create(name, func);
 			AddNode(job);
+			mDependenciesBuilt = false;
 		}
 
 		void AddDependency(int s, int e)
 		{
 			AddEdge(s, e);
+			mDependenciesBuilt = false;
 		}
 
 		void BuildDependencys()
 		{
-			for (size_t i = 0; i < edges.size(); ++i)
+			BuildDependenciesIfNeeded();
+		}
+
+		void BuildDependenciesIfNeeded() const
+		{
+			if (mDependenciesBuilt)
 			{
-				Graph<Job*>::Edge p = edges[i];
-				nodes[p.n0]->AddChild(nodes[p.n1]);
+				return;
 			}
+			if (!edges.empty())
+			{
+				for (size_t i = 0; i < nodes.size(); ++i)
+				{
+					if (nodes[i] != nullptr)
+					{
+						nodes[i]->mChildJobs.clear();
+						nodes[i]->ResetDependencies();
+					}
+				}
+				for (size_t i = 0; i < edges.size(); ++i)
+				{
+					Graph<Job*>::Edge p = edges[i];
+					if (p.n0 >= 0 && (size_t)p.n0 < nodes.size() && p.n1 >= 0 && (size_t)p.n1 < nodes.size())
+					{
+						if (nodes[p.n0] != nullptr && nodes[p.n1] != nullptr)
+						{
+							nodes[p.n0]->AddChild(nodes[p.n1]);
+						}
+					}
+				}
+			}
+			mDependenciesBuilt = true;
 		}
 
 		void CreateParallelJobs(const std::vector<Job*>& _jobs)
 		{
+			ReleaseOwnedJobs();
 			nodes = _jobs;
+			edges.clear();
+			mDependenciesBuilt = false;
+			mExecuted = false;
 		}
 
 		void CreateSequentialJobs(const std::vector<Job*>& _jobs)
 		{
+			ReleaseOwnedJobs();
 			nodes = _jobs;
+			edges.clear();
 			for (int i = 1; i < (int)_jobs.size(); ++i)
 			{
 				edges.emplace_back(i - 1, i);
+			}
+			mDependenciesBuilt = false;
+			mExecuted = false;
+		}
+
+		mutable bool mDependenciesBuilt = false;
+		mutable bool mExecuted = false;
+
+	private:
+		void RetainOwnedJobs() const
+		{
+			for (size_t i = 0; i < nodes.size(); ++i)
+			{
+				Job* job = nodes[i];
+				if (job != nullptr && job->IsFreeOnRelease())
+				{
+					job->AddRefCount();
+				}
+			}
+		}
+
+		void ReleaseOwnedJobs()
+		{
+			for (size_t i = 0; i < nodes.size(); ++i)
+			{
+				Job* job = nodes[i];
+				if (job != nullptr && job->IsFreeOnRelease())
+				{
+					job->Release();
+				}
 			}
 		}
 	};
@@ -196,8 +330,12 @@ namespace Riemann
 				}
 				return;
 			}
+			struct alignas(64) AlignedErrorSlot
+			{
+				std::exception_ptr Error;
+			};
 			std::atomic<size_t> Next{0};
-			std::vector<std::exception_ptr> Errors(Jobs);
+			std::vector<AlignedErrorSlot> Errors(Jobs);
 			JobGraph Graph;
 			std::vector<std::unique_ptr<Job>> Workers;
 			Workers.reserve(Jobs);
@@ -225,7 +363,7 @@ namespace Riemann
 					}
 					catch (...)
 					{
-						Errors[J] = std::current_exception();
+						Errors[J].Error = std::current_exception();
 					}
 				}));
 				Graph.AddNode(Workers.back().get());
@@ -234,11 +372,11 @@ namespace Riemann
 			{
 				throw std::logic_error("Worker pool is stopped");
 			}
-			for (const std::exception_ptr& Error : Errors)
+			for (size_t J = 0; J < Errors.size(); ++J)
 			{
-				if (Error)
+				if (Errors[J].Error)
 				{
-					std::rethrow_exception(Error);
+					std::rethrow_exception(Errors[J].Error);
 				}
 			}
 		}
@@ -292,20 +430,31 @@ namespace Riemann
 				Job* Work = mReady.back();
 				mReady.pop_back();
 				Lock.unlock();
-				Work->Execute();
+				try
+				{
+					Work->Execute();
+				}
+				catch (...)
+				{
+					Work->mStatus = Job::Finished;
+				}
 				Lock.lock();
-				bool ReleasedChildren = false;
+				size_t ReleasedChildren = 0;
 				for (Job* Child : Work->mChildJobs)
 				{
 					if (Child->RemoveDependency())
 					{
 						Child->mStatus = Job::Queueing;
 						mReady.push_back(Child);
-						ReleasedChildren = true;
+						++ReleasedChildren;
 					}
 				}
 				Work->Release();
-				if (ReleasedChildren)
+				if (ReleasedChildren == 1)
+				{
+					mWorkAvailable.notify_one();
+				}
+				else if (ReleasedChildren > 1)
 				{
 					mWorkAvailable.notify_all();
 				}
@@ -324,23 +473,72 @@ namespace Riemann
 			{
 				return false;
 			}
+			if (Graph.nodes.empty())
+			{
+				return true;
+			}
+			if (!Graph.edges.empty() && Graph.HasCycle())
+			{
+				return false;
+			}
+			Graph.BuildDependenciesIfNeeded();
+			if (Graph.mExecuted)
+			{
+				for (size_t i = 0; i < Graph.nodes.size(); ++i)
+				{
+					if (Graph.nodes[i] != nullptr)
+					{
+						Graph.nodes[i]->ResetDependencies();
+					}
+				}
+				for (size_t i = 0; i < Graph.nodes.size(); ++i)
+				{
+					Job* Parent = Graph.nodes[i];
+					if (Parent != nullptr)
+					{
+						for (size_t j = 0; j < Parent->mChildJobs.size(); ++j)
+						{
+							if (Parent->mChildJobs[j] != nullptr)
+							{
+								Parent->mChildJobs[j]->AddDependency();
+							}
+						}
+					}
+				}
+			}
+			Graph.mExecuted = true;
+
 			// Reserve for descendants too, so releasing dependencies cannot allocate.
 			mReady.reserve(mPending + Graph.nodes.size());
-			mPending += Graph.nodes.size();
+			size_t ReadyCount = 0;
 			for (auto It = Graph.nodes.rbegin(); It != Graph.nodes.rend(); ++It)
 			{
 				Job* Work = *It;
+				if (Work == nullptr)
+				{
+					continue;
+				}
+				Work->AddRefCount();
+				++mPending;
 				if (Work->GetDependencies() == 0)
 				{
 					Work->mStatus = Job::Queueing;
 					mReady.push_back(Work);
+					++ReadyCount;
 				}
 				else
 				{
 					Work->mStatus = Job::WaitDependency;
 				}
 			}
-			mWorkAvailable.notify_all();
+			if (ReadyCount == 1)
+			{
+				mWorkAvailable.notify_one();
+			}
+			else if (ReadyCount > 1)
+			{
+				mWorkAvailable.notify_all();
+			}
 			return true;
 		}
 

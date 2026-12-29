@@ -289,18 +289,28 @@ namespace Maths
 				start.y * (1.0f - t) + end.y * t);
 		}
 
-		static TVector2<T> UnitLerp(TVector2<T>& start, TVector2<T>& end, float t)
+		static TVector2<T> UnitLerp(const TVector2<T>& start, const TVector2<T>& end, float t)
 		{
-			return Lerp(start, end, t).Unit();
+			return Lerp(start, end, t).SafeUnit();
 		}
 
-		static TVector2<T> Slerp(TVector2<T>& start, TVector2<T>& end, float t)
+		static TVector2<T> Slerp(const TVector2<T>& start, const TVector2<T>& end, float t)
 		{
-			float innerp = start.Dot(end);
+			float innerp = static_cast<float>(start.Dot(end));
 			innerp = std::min(std::max(-1.0f, innerp), 1.0f);
+			if (innerp >= 1.0f - 1e-5f)
+			{
+				return Lerp(start, end, t).SafeUnit();
+			}
+			if (innerp <= -1.0f + 1e-5f)
+			{
+				TVector2<T> ortho = start.PerpCCW().SafeUnit();
+				float angle = 3.1415926536f * t;
+				return start * static_cast<T>(cosf(angle)) + ortho * static_cast<T>(sinf(angle));
+			}
 			float angle = acosf(innerp) * t;
-			TVector2<T> base = (end - start * innerp).Unit();
-			return start * cosf(angle) + base * sinf(angle);
+			TVector2<T> base = (end - start * static_cast<T>(innerp)).SafeUnit();
+			return start * static_cast<T>(cosf(angle)) + base * static_cast<T>(sinf(angle));
 		}
 
 		constexpr static TVector2<T> Zero()

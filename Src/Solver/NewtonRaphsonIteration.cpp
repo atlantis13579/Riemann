@@ -1,6 +1,7 @@
 
 #include "NewtonRaphsonIteration.h"
 
+#include <cmath>
 #include <math.h>
 #include <functional>
 
@@ -18,10 +19,18 @@ float NewtonRaphson::FindRoot(const std::function<float(float)> &f, const std::f
 {
 	float x = x0;
 	int it = 0;
-	while (it++ < maxIteration && fabsf(f(x)) > kNewtonEplison)
+	while (it++ < maxIteration)
 	{
-		float fx = f(x);
-		float dfx = df(x);
+		const float fx = f(x);
+		if (!std::isfinite(fx) || fabsf(fx) <= kNewtonEplison)
+		{
+			break;
+		}
+		const float dfx = df(x);
+		if (!std::isfinite(dfx) || fabsf(dfx) <= 1.0e-12f)
+		{
+			break;
+		}
 		x = x - fx / dfx;
 	}
 	return x;
@@ -31,10 +40,18 @@ float NewtonRaphson::FindRoot(const std::function<float(float)> &f, float x0, co
 {
 	float x = x0;
 	int it = 0;
-	while (it++ < maxIteration && fabsf(f(x)) > kNewtonEplison)
+	while (it++ < maxIteration)
 	{
-		float fx = f(x);
-		float dfx = Derivative(f, x);
+		const float fx = f(x);
+		if (!std::isfinite(fx) || fabsf(fx) <= kNewtonEplison)
+		{
+			break;
+		}
+		const float dfx = Derivative(f, x);
+		if (!std::isfinite(dfx) || fabsf(dfx) <= 1.0e-12f)
+		{
+			break;
+		}
 		x = x - fx / dfx;
 	}
 	return x;

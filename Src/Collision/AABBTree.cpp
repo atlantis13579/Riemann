@@ -1,7 +1,20 @@
 
 #include "AABBTree.h"
 
+#include <algorithm>
 #include <assert.h>
+#include <cmath>
+#include <limits>
+
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#define RIEMANN_AABBTREE_USE_SSE 1
+#include <emmintrin.h>
+#ifdef __SSE4_1__
+#include <smmintrin.h>
+#endif
+#else
+#define RIEMANN_AABBTREE_USE_SSE 0
+#endif
 
 #include "AABBTreeOffline.h"
 #include "AABBTreeInference.h"
@@ -75,6 +88,52 @@ namespace Riemann
 #define LEFT_NODE(_p)	(_p->GetLeftNode(m_AABBTreeInference))
 #define RIGHT_NODE(_p)	(_p->GetRightNode(m_AABBTreeInference))
 
+	namespace
+	{
+		template <typename T, uint32_t Capacity = 256u>
+		struct HybridTreeStack
+		{
+			T Fixed[Capacity];
+			std::vector<T> Overflow;
+			uint32_t Count = 0u;
+
+			bool Empty() const
+			{
+				return Count == 0u;
+			}
+
+			int Depth() const
+			{
+				return static_cast<int>(Count);
+			}
+
+			void Push(const T& Item)
+			{
+				if (Count < Capacity)
+				{
+					Fixed[Count] = Item;
+				}
+				else
+				{
+					Overflow.push_back(Item);
+				}
+				++Count;
+			}
+
+			T Pop()
+			{
+				--Count;
+				if (Count < Capacity)
+				{
+					return Fixed[Count];
+				}
+				const T item = Overflow.back();
+				Overflow.pop_back();
+				return item;
+			}
+		};
+	}
+
 	void AABBTree::Statistic(TreeStatistics& stat)
 	{
 		memset(&stat, 0, sizeof(stat));
@@ -83,17 +142,17 @@ namespace Riemann
 			return;
 		}
 
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		stack.push(0);
+		HybridTreeStack<uint32_t, 256u> stack;
+		stack.Push(0u);
 
 		int curr_depth = 1;
-		StaticStack<uint32_t, TREE_MAX_DEPTH> depth;
-		depth.push(curr_depth);
+		HybridTreeStack<uint32_t, 256u> depth;
+		depth.Push(static_cast<uint32_t>(curr_depth));
 
-		while (!stack.empty())
+		while (!stack.Empty())
 		{
-			CacheFriendlyAABBTree* p = m_AABBTreeInference + stack.pop();
-			curr_depth = static_cast<int>(depth.pop());
+			CacheFriendlyAABBTree* p = m_AABBTreeInference + stack.Pop();
+			curr_depth = static_cast<int>(depth.Pop());
 			while (p)
 			{
 				stat.NumNodes += 1;
@@ -102,7 +161,7 @@ namespace Riemann
 				{
 					stat.NumLeafs += 1;
 					stat.MaxGeometriesAtLeaf = std::max(stat.MaxGeometriesAtLeaf, p->GetNumGeometries());
-					stat.MaxStack = std::max(stat.MaxStack, stack.depth());
+					stat.MaxStack = std::max(stat.MaxStack, stack.Depth());
 					stat.MaxDepth = std::max(stat.MaxDepth, curr_depth);
 					break;
 				}
@@ -112,11 +171,10 @@ namespace Riemann
 				if (Left && Right)
 				{
 					p = Left;
-					stack.push((uint32_t)(Right - m_AABBTreeInference));
-					assert(!stack.full());
+					stack.Push(static_cast<uint32_t>(Right - m_AABBTreeInference));
 
 					curr_depth += 1;
-					depth.push(curr_depth);
+					depth.Push(static_cast<uint32_t>(curr_depth));
 					continue;
 				}
 
@@ -198,39 +256,78 @@ namespace Riemann
 				continue;
 			}
 
+			RayCastResult localResult;
+			if (Option->Type != RayCastOption::RAYCAST_PENETRATE)
+			{
+				localResult.hitTimeMin = std::min(Option->MaxDist, Result->hitTimeMin);
+			}
+			else
+			{
+				localResult.hitTimeMin = Option->MaxDist;
+			}
+
 			const bool hit = Callback
-				? Callback(Ray, Geom, Option, Result, Context)
-				: Geom->RayCast(Ray.Origin, Ray.Dir, Option, Result);
+				? Callback(Ray, Geom, Option, &localResult, Context)
+				: Geom->RayCast(Ray.Origin, Ray.Dir, Option, &localResult);
+			Result->AddTestCount(localResult.hitTestCount);
 			if (hit)
 			{
+				const float hitTime = (localResult.hitTime < FLT_MAX) ? localResult.hitTime : localResult.hitTimeMin;
+				if (hitTime > Option->MaxDist)
+				{
+					continue;
+				}
+
+				Result->hit = true;
+				Geometry* resolvedGeom = (localResult.hitGeom != nullptr) ? localResult.hitGeom : Geom;
+
 				if (Option->Type == RayCastOption::RAYCAST_ANY)
 				{
 					min_idx = index;
-					min_t = Result->hitTime;
+					min_t = hitTime;
+					Result->hitTime = hitTime;
+					Result->hitTimeMin = hitTime;
+					Result->hitPoint = localResult.hitPoint;
+					Result->hitNormal = localResult.hitNormal;
+					Result->hitFaceIndex = localResult.hitFaceIndex;
+					Result->hitHandle = localResult.hitHandle;
+					Result->hitGeom = resolvedGeom;
 					break;
 				}
 				else if (Option->Type == RayCastOption::RAYCAST_PENETRATE)
 				{
-					Result->hitGeometries.push_back(Geom);
+					if (!localResult.hitGeometries.empty())
+					{
+						Result->hitGeometries.insert(Result->hitGeometries.end(), localResult.hitGeometries.begin(), localResult.hitGeometries.end());
+					}
+					else
+					{
+						Result->hitGeometries.push_back(Geom);
+					}
+					if (!localResult.hits.empty())
+					{
+						Result->hits.insert(Result->hits.end(), localResult.hits.begin(), localResult.hits.end());
+					}
 				}
 
-				if (Result->hitTime < min_t)
+				if (hitTime < min_t)
 				{
 					min_idx = index;
-					min_t = Result->hitTime;
+					min_t = hitTime;
+				}
+				if (hitTime < Result->hitTimeMin)
+				{
+					Result->hitTime = hitTime;
+					Result->hitTimeMin = hitTime;
+					Result->hitPoint = localResult.hitPoint;
+					Result->hitNormal = localResult.hitNormal;
+					Result->hitFaceIndex = localResult.hitFaceIndex;
+					Result->hitHandle = localResult.hitHandle;
+					Result->hitGeom = resolvedGeom;
 				}
 			}
 		}
 
-		if (min_idx != -1)
-		{
-			Result->hit = true;
-			if (min_t < Result->hitTimeMin)
-			{
-				Result->hitGeom = GeometryCollection[min_idx];
-				Result->hitTimeMin = min_t;
-			}
-		}
 		return min_idx;
 	}
 
@@ -285,15 +382,30 @@ namespace Riemann
 		const RayCastCache& Cache = Option->Cache;
 		if (Cache.prevhitGeom)
 		{
-			bool hit = Callback
-				? Callback(Ray, Cache.prevhitGeom, Option, Result, Context)
-				: Cache.prevhitGeom->RayCast(Ray.Origin, Ray.Dir, Option, Result);
+			RayCastResult localResult;
+			localResult.hitTimeMin = Option->MaxDist;
+			const bool hit = Callback
+				? Callback(Ray, Cache.prevhitGeom, Option, &localResult, Context)
+				: Cache.prevhitGeom->RayCast(Ray.Origin, Ray.Dir, Option, &localResult);
+			Result->AddTestCount(localResult.hitTestCount);
 			if (hit)
 			{
-				Result->hit = true;
-				Result->hitGeom = Cache.prevhitGeom;
-				Result->hitTimeMin = Result->hitTime;
-				return true;
+				const float hitTime = (localResult.hitTime < FLT_MAX) ? localResult.hitTime : localResult.hitTimeMin;
+				if (hitTime <= Option->MaxDist)
+				{
+					Result->hit = true;
+					if (hitTime < Result->hitTimeMin)
+					{
+						Result->hitTime = hitTime;
+						Result->hitTimeMin = hitTime;
+						Result->hitPoint = localResult.hitPoint;
+						Result->hitNormal = localResult.hitNormal;
+						Result->hitFaceIndex = localResult.hitFaceIndex;
+						Result->hitHandle = localResult.hitHandle;
+						Result->hitGeom = (localResult.hitGeom != nullptr) ? localResult.hitGeom : Cache.prevhitGeom;
+					}
+					return true;
+				}
 			}
 		}
 		return false;
@@ -315,18 +427,187 @@ namespace Riemann
 		return RayCast(Ray, ObjectCollection, Option, Result, nullptr, nullptr);
 	}
 
+	namespace
+	{
+		// Conservative multiplier (1 + 2 * gamma(3)) to prevent false misses from float rounding in slab tests.
+		constexpr float kSlabTmaxScale = 1.00000024f;
+		constexpr uint32_t kRayStackCapacity = 256u;
+
+		struct RaySlabData
+		{
+			Vector3 Origin;
+			float InvDir[3];
+			uint32_t Sign[3];
+#if RIEMANN_AABBTREE_USE_SSE
+			__m128 OriginV;
+			__m128 InvDirV;
+			__m128 SignMaskV;
+#endif
+		};
+
+		struct RayStackItem
+		{
+			uint32_t NodeIndex;
+			float Entry;
+		};
+
+		inline RaySlabData MakeRaySlabData(const Ray3& Ray)
+		{
+			RaySlabData data{};
+			data.Origin = Ray.Origin;
+			data.InvDir[0] = 1.0f / Ray.Dir.x;
+			data.InvDir[1] = 1.0f / Ray.Dir.y;
+			data.InvDir[2] = 1.0f / Ray.Dir.z;
+			data.Sign[0] = std::signbit(data.InvDir[0]) ? 1u : 0u;
+			data.Sign[1] = std::signbit(data.InvDir[1]) ? 1u : 0u;
+			data.Sign[2] = std::signbit(data.InvDir[2]) ? 1u : 0u;
+#if RIEMANN_AABBTREE_USE_SSE
+			data.OriginV = _mm_setr_ps(Ray.Origin.x, Ray.Origin.y, Ray.Origin.z, 0.0f);
+			data.InvDirV = _mm_setr_ps(data.InvDir[0], data.InvDir[1], data.InvDir[2], 0.0f);
+			data.SignMaskV = _mm_castsi128_ps(_mm_setr_epi32(
+				data.Sign[0] ? -1 : 0,
+				data.Sign[1] ? -1 : 0,
+				data.Sign[2] ? -1 : 0,
+				0));
+#endif
+			return data;
+		}
+
+#if RIEMANN_AABBTREE_USE_SSE
+		inline bool HitBoxSSE(const CacheFriendlyAABBTree& Node, const RaySlabData& Ray, const __m128 LimitV, float& Entry)
+		{
+			// Mask off lane 3 of bmax (Node.Data) so integer bits never cause subnormal float stalls.
+			const __m128 xyzMask = _mm_castsi128_ps(_mm_setr_epi32(-1, -1, -1, 0));
+			const __m128 bmin = _mm_loadu_ps(&Node.aabb.Min.x);
+			const __m128 bmax = _mm_and_ps(_mm_loadu_ps(&Node.aabb.Max.x), xyzMask);
+#ifdef __SSE4_1__
+			const __m128 nearB = _mm_blendv_ps(bmin, bmax, Ray.SignMaskV);
+			const __m128 farB = _mm_blendv_ps(bmax, bmin, Ray.SignMaskV);
+#else
+			const __m128 nearB = _mm_or_ps(_mm_and_ps(Ray.SignMaskV, bmax), _mm_andnot_ps(Ray.SignMaskV, bmin));
+			const __m128 farB = _mm_or_ps(_mm_and_ps(Ray.SignMaskV, bmin), _mm_andnot_ps(Ray.SignMaskV, bmax));
+#endif
+			const __m128 tNear = _mm_mul_ps(_mm_sub_ps(nearB, Ray.OriginV), Ray.InvDirV);
+			const __m128 tFar = _mm_mul_ps(_mm_sub_ps(farB, Ray.OriginV), Ray.InvDirV);
+			// Finite second operand ensures 0 * inf (NaN) falls back to 0.0f / limit conservatively.
+			const __m128 t0 = _mm_max_ps(tNear, _mm_setzero_ps());
+			const __m128 t1 = _mm_min_ps(tFar, LimitV);
+
+			const __m128 t0Y = _mm_shuffle_ps(t0, t0, _MM_SHUFFLE(1, 1, 1, 1));
+			const __m128 t0Z = _mm_shuffle_ps(t0, t0, _MM_SHUFFLE(2, 2, 2, 2));
+			const __m128 tminV = _mm_max_ss(_mm_max_ss(t0, t0Y), t0Z);
+
+			const __m128 t1Y = _mm_shuffle_ps(t1, t1, _MM_SHUFFLE(1, 1, 1, 1));
+			const __m128 t1Z = _mm_shuffle_ps(t1, t1, _MM_SHUFFLE(2, 2, 2, 2));
+			const __m128 tmaxV = _mm_min_ss(_mm_min_ss(t1, t1Y), t1Z);
+
+			const float tmin = _mm_cvtss_f32(tminV);
+			const float tmax = _mm_cvtss_f32(tmaxV);
+			if (tmin <= tmax * kSlabTmaxScale)
+			{
+				Entry = tmin;
+				return true;
+			}
+			return false;
+		}
+
+		inline bool HitBoxAnySSE(const CacheFriendlyAABBTree& Node, const RaySlabData& Ray, const __m128 LimitV)
+		{
+			const __m128 xyzMask = _mm_castsi128_ps(_mm_setr_epi32(-1, -1, -1, 0));
+			const __m128 bmin = _mm_loadu_ps(&Node.aabb.Min.x);
+			const __m128 bmax = _mm_and_ps(_mm_loadu_ps(&Node.aabb.Max.x), xyzMask);
+#ifdef __SSE4_1__
+			const __m128 nearB = _mm_blendv_ps(bmin, bmax, Ray.SignMaskV);
+			const __m128 farB = _mm_blendv_ps(bmax, bmin, Ray.SignMaskV);
+#else
+			const __m128 nearB = _mm_or_ps(_mm_and_ps(Ray.SignMaskV, bmax), _mm_andnot_ps(Ray.SignMaskV, bmin));
+			const __m128 farB = _mm_or_ps(_mm_and_ps(Ray.SignMaskV, bmin), _mm_andnot_ps(Ray.SignMaskV, bmax));
+#endif
+			const __m128 tNear = _mm_mul_ps(_mm_sub_ps(nearB, Ray.OriginV), Ray.InvDirV);
+			const __m128 tFar = _mm_mul_ps(_mm_sub_ps(farB, Ray.OriginV), Ray.InvDirV);
+			const __m128 t0 = _mm_max_ps(tNear, _mm_setzero_ps());
+			const __m128 t1 = _mm_min_ps(tFar, LimitV);
+
+			const __m128 t0Y = _mm_shuffle_ps(t0, t0, _MM_SHUFFLE(1, 1, 1, 1));
+			const __m128 t0Z = _mm_shuffle_ps(t0, t0, _MM_SHUFFLE(2, 2, 2, 2));
+			const __m128 tminV = _mm_max_ss(_mm_max_ss(t0, t0Y), t0Z);
+
+			const __m128 t1Y = _mm_shuffle_ps(t1, t1, _MM_SHUFFLE(1, 1, 1, 1));
+			const __m128 t1Z = _mm_shuffle_ps(t1, t1, _MM_SHUFFLE(2, 2, 2, 2));
+			const __m128 tmaxV = _mm_min_ss(_mm_min_ss(t1, t1Y), t1Z);
+
+			return _mm_cvtss_f32(tminV) <= _mm_cvtss_f32(tmaxV) * kSlabTmaxScale;
+		}
+#endif
+
+		inline bool HitBox(const CacheFriendlyAABBTree& Node, const RaySlabData& Ray, float Limit, float& Entry)
+		{
+#if RIEMANN_AABBTREE_USE_SSE
+			return HitBoxSSE(Node, Ray, _mm_set1_ps(Limit), Entry);
+#else
+			const float* bounds[2] = { &Node.aabb.Min.x, &Node.aabb.Max.x };
+			const float orig[3] = { Ray.Origin.x, Ray.Origin.y, Ray.Origin.z };
+			float tmin = 0.0f;
+			float tmax = Limit;
+			for (unsigned int i = 0; i != 3; ++i)
+			{
+				const float t0 = (bounds[Ray.Sign[i]][i] - orig[i]) * Ray.InvDir[i];
+				const float t1 = (bounds[1u - Ray.Sign[i]][i] - orig[i]) * Ray.InvDir[i];
+				if (t0 > tmin)
+				{
+					tmin = t0;
+				}
+				if (t1 < tmax)
+				{
+					tmax = t1;
+				}
+			}
+			if (tmin <= tmax * kSlabTmaxScale)
+			{
+				Entry = tmin;
+				return true;
+			}
+			return false;
+#endif
+		}
+
+		inline bool HitBoxAny(const CacheFriendlyAABBTree& Node, const RaySlabData& Ray, float Limit)
+		{
+#if RIEMANN_AABBTREE_USE_SSE
+			return HitBoxAnySSE(Node, Ray, _mm_set1_ps(Limit));
+#else
+			float unusedEntry = 0.0f;
+			return HitBox(Node, Ray, Limit, unusedEntry);
+#endif
+		}
+
+		inline RayCastOption MakeTightenedOption(const RayCastOption* Option, float MaxDist)
+		{
+			RayCastOption tightened;
+			tightened.Type = Option->Type;
+			tightened.HitBothSides = Option->HitBothSides;
+			tightened.MaxDist = MaxDist;
+			tightened.MaxObjects = Option->MaxObjects;
+			tightened.FilterData = Option->FilterData;
+			tightened.Filter = Option->Filter;
+			tightened.SourceBody = Option->SourceBody;
+			tightened.Cache.prevhitGeom = Option->Cache.prevhitGeom;
+			return tightened;
+		}
+	}
+
 	bool  AABBTree::RayCast(const Ray3& Ray, Geometry** ObjectCollection, const RayCastOption* Option, RayCastResult* Result, AABBRayCastCallback Callback, void* Context) const
 	{
 		Result->hit = false;
 		Result->hitTestCount = 0;
 		Result->hitTimeMin = FLT_MAX;
 		Result->hitGeom = nullptr;
-		if (m_Dirty)
+		if (m_Dirty || m_AABBTreeInference == nullptr)
 		{
 			return false;
 		}
 
-		if (RayIntersectCacheObj(Ray, Option, Result, Callback, Context))
+		if (Option->Cache.prevhitGeom != nullptr && RayIntersectCacheObj(Ray, Option, Result, Callback, Context))
 		{
 			if (Option->Type == RayCastOption::RAYCAST_ANY)
 			{
@@ -339,84 +620,192 @@ namespace Riemann
 			}
 		}
 
-		float t1, t2;
-		CacheFriendlyAABBTree* p = m_AABBTreeInference;
-		if (p == nullptr || !Ray.IntersectAABB(p->aabb.Min, p->aabb.Max, &t1) || t1 >= Option->MaxDist)
-		{
-			return false;
-		}
+		const RaySlabData slabRay = MakeRaySlabData(Ray);
+		const CacheFriendlyAABBTree* const nodes = m_AABBTreeInference;
+		const bool isPenetrate = (Option->Type == RayCastOption::RAYCAST_PENETRATE);
+		const bool isAny = (Option->Type == RayCastOption::RAYCAST_ANY);
 
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		if (!RestoreCacheStack(Option, &stack))
+		if (isAny && Option->Cache.prevStack.empty())
 		{
-			stack.push(0);
-		}
-
-		while (!stack.empty())
-		{
-			p = m_AABBTreeInference + stack.pop();
-			while (p)
+			const float limit = Option->MaxDist;
+#if RIEMANN_AABBTREE_USE_SSE
+			const __m128 limitV = _mm_set1_ps(limit);
+			if (!HitBoxAnySSE(nodes[0], slabRay, limitV))
 			{
-				if (p->IsLeaf())
+				return false;
+			}
+#else
+			if (!HitBoxAny(nodes[0], slabRay, limit))
+			{
+				return false;
+			}
+#endif
+			HybridTreeStack<uint32_t, kRayStackCapacity> stack;
+			stack.Push(0u);
+
+			while (!stack.Empty())
+			{
+				uint32_t nodeIndex = stack.Pop();
+				for (;;)
 				{
-					int* PrimitiveIndices = p->GetGeometryIndices(m_GeometryIndicesBase);
-					const int	 nPrimitives = p->GetNumGeometries();
-					const Box3& Box = p->GetBoundingVolume();
-					const int HitId = RayIntersectGeometries(Ray, PrimitiveIndices, nPrimitives, ObjectCollection, Box, Option, Result, Callback, Context);
-					if (HitId >= 0)
+					const CacheFriendlyAABBTree& node = nodes[nodeIndex];
+					if (node.IsLeaf())
 					{
-						if (Option->Type == RayCastOption::RAYCAST_ANY)
+						int* PrimitiveIndices = node.GetGeometryIndices(m_GeometryIndicesBase);
+						const int nPrimitives = node.GetNumGeometries();
+						const Box3& Box = node.GetBoundingVolume();
+						const int HitId = RayIntersectGeometries(Ray, PrimitiveIndices, nPrimitives, ObjectCollection, Box, Option, Result, Callback, Context);
+						if (HitId >= 0)
 						{
 							Result->hitPoint = Ray.PointAt(Result->hitTimeMin);
 							return true;
 						}
+						break;
+					}
+
+					const uint32_t left = static_cast<uint32_t>(node.GetLeftNode());
+					const uint32_t right = left + 1u;
+					Result->AddTestCount(2);
+
+#if RIEMANN_AABBTREE_USE_SSE
+					const bool hit1 = HitBoxAnySSE(nodes[left], slabRay, limitV);
+					const bool hit2 = HitBoxAnySSE(nodes[right], slabRay, limitV);
+#else
+					const bool hit1 = HitBoxAny(nodes[left], slabRay, limit);
+					const bool hit2 = HitBoxAny(nodes[right], slabRay, limit);
+#endif
+					if (hit1)
+					{
+						if (hit2)
+						{
+							stack.Push(right);
+						}
+						nodeIndex = left;
+					}
+					else if (hit2)
+					{
+						nodeIndex = right;
+					}
+					else
+					{
+						break;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		float rootEntry = 0.0f;
+		const float initialLimit = isPenetrate ? Option->MaxDist : std::min(Option->MaxDist, Result->hitTimeMin);
+		if (!HitBox(nodes[0], slabRay, initialLimit, rootEntry))
+		{
+			if (Result->hit || Result->hitGeometries.size() > 0)
+			{
+				Result->hitPoint = Ray.PointAt(Result->hitTimeMin);
+				return true;
+			}
+			return false;
+		}
+
+		HybridTreeStack<RayStackItem, kRayStackCapacity> stack;
+		if (!Option->Cache.prevStack.empty())
+		{
+			StaticStack<uint32_t, TREE_MAX_DEPTH> cachedStack;
+			RestoreCacheStack(Option, &cachedStack);
+			uint32_t tmp[TREE_MAX_DEPTH];
+			uint32_t tmpCount = 0u;
+			while (!cachedStack.empty() && tmpCount < TREE_MAX_DEPTH)
+			{
+				tmp[tmpCount++] = cachedStack.pop();
+			}
+			for (uint32_t k = tmpCount; k > 0u; --k)
+			{
+				stack.Push(RayStackItem{tmp[k - 1u], 0.0f});
+			}
+		}
+		else
+		{
+			stack.Push(RayStackItem{0u, rootEntry});
+		}
+
+		while (!stack.Empty())
+		{
+			const RayStackItem current = stack.Pop();
+			float currentLimit = isPenetrate ? Option->MaxDist : std::min(Option->MaxDist, Result->hitTimeMin);
+			if (!isPenetrate && current.Entry > currentLimit * kSlabTmaxScale)
+			{
+				continue;
+			}
+
+			uint32_t nodeIndex = current.NodeIndex;
+			for (;;)
+			{
+				const CacheFriendlyAABBTree& node = nodes[nodeIndex];
+				if (node.IsLeaf())
+				{
+					int* PrimitiveIndices = node.GetGeometryIndices(m_GeometryIndicesBase);
+					const int nPrimitives = node.GetNumGeometries();
+					const Box3& Box = node.GetBoundingVolume();
+					int HitId = -1;
+					if (!isPenetrate && Result->hitTimeMin < Option->MaxDist)
+					{
+						const RayCastOption tightened = MakeTightenedOption(Option, Result->hitTimeMin);
+						HitId = RayIntersectGeometries(Ray, PrimitiveIndices, nPrimitives, ObjectCollection, Box, &tightened, Result, Callback, Context);
+					}
+					else
+					{
+						HitId = RayIntersectGeometries(Ray, PrimitiveIndices, nPrimitives, ObjectCollection, Box, Option, Result, Callback, Context);
+					}
+					if (HitId >= 0 && isAny)
+					{
+						Result->hitPoint = Ray.PointAt(Result->hitTimeMin);
+						return true;
 					}
 					break;
 				}
 
-				CacheFriendlyAABBTree* Left = LEFT_NODE(p);
-				CacheFriendlyAABBTree* Right = RIGHT_NODE(p);
-
+				const uint32_t left = static_cast<uint32_t>(node.GetLeftNode());
+				const uint32_t right = left + 1u;
 				Result->AddTestCount(2);
 
-				bool hit1 = Left && Ray.IntersectAABB(Left->aabb.Min, Left->aabb.Max, &t1);
-				bool hit2 = Right && Ray.IntersectAABB(Right->aabb.Min, Right->aabb.Max, &t2);
-
-				if (Option->Type != RayCastOption::RAYCAST_PENETRATE)
-				{
-					hit1 = hit1 && t1 < Result->hitTimeMin&& t1 < Option->MaxDist;
-					hit2 = hit2 && t2 < Result->hitTimeMin&& t2 < Option->MaxDist;
-				}
-
-				assert(!stack.full());
+				currentLimit = isPenetrate ? Option->MaxDist : std::min(Option->MaxDist, Result->hitTimeMin);
+				float t1 = 0.0f;
+				float t2 = 0.0f;
+#if RIEMANN_AABBTREE_USE_SSE
+				const __m128 limitV = _mm_set1_ps(currentLimit);
+				const bool hit1 = HitBoxSSE(nodes[left], slabRay, limitV, t1);
+				const bool hit2 = HitBoxSSE(nodes[right], slabRay, limitV, t2);
+#else
+				const bool hit1 = HitBox(nodes[left], slabRay, currentLimit, t1);
+				const bool hit2 = HitBox(nodes[right], slabRay, currentLimit, t2);
+#endif
 				if (hit1 && hit2)
 				{
 					if (t1 < t2)
 					{
-						p = Left;
-						stack.push((uint32_t)(Right - m_AABBTreeInference));
+						stack.Push(RayStackItem{right, t2});
+						nodeIndex = left;
 					}
 					else
 					{
-						p = Right;
-						stack.push((uint32_t)(Left - m_AABBTreeInference));
+						stack.Push(RayStackItem{left, t1});
+						nodeIndex = right;
 					}
-					continue;
 				}
 				else if (hit1)
 				{
-					p = Left;
-					continue;
+					nodeIndex = left;
 				}
 				else if (hit2)
 				{
-					p = Right;
-					continue;
+					nodeIndex = right;
 				}
-
-				break;
+				else
+				{
+					break;
+				}
 			}
-
 		}
 
 		if (Result->hit || Result->hitGeometries.size() > 0)
@@ -433,86 +822,173 @@ namespace Riemann
 		Result->hitTestCount = 0;
 		Result->hitTimeMin = FLT_MAX;
 		Result->hitGeom = nullptr;
-		if (m_Dirty)
+		if (m_Dirty || m_AABBTreeInference == nullptr)
 		{
 			return false;
 		}
 
-		float t1, t2;
-		CacheFriendlyAABBTree* p = m_AABBTreeInference;
-		if (p == nullptr || !Ray.IntersectAABB(p->aabb.Min, p->aabb.Max, &t1) || t1 >= Option->MaxDist)
-		{
-			return false;
-		}
+		const RaySlabData slabRay = MakeRaySlabData(Ray);
+		const CacheFriendlyAABBTree* const nodes = m_AABBTreeInference;
+		const bool isPenetrate = (Option->Type == RayCastOption::RAYCAST_PENETRATE);
+		const bool isAny = (Option->Type == RayCastOption::RAYCAST_ANY);
 
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		stack.push(0);
-
-		while (!stack.empty())
+		if (isAny)
 		{
-			p = m_AABBTreeInference + stack.pop();
-			while (p)
+			const float limit = Option->MaxDist;
+#if RIEMANN_AABBTREE_USE_SSE
+			const __m128 limitV = _mm_set1_ps(limit);
+			if (!HitBoxAnySSE(nodes[0], slabRay, limitV))
 			{
-				if (p->IsLeaf())
+				return false;
+			}
+#else
+			if (!HitBoxAny(nodes[0], slabRay, limit))
+			{
+				return false;
+			}
+#endif
+			HybridTreeStack<uint32_t, kRayStackCapacity> stack;
+			stack.Push(0u);
+
+			while (!stack.Empty())
+			{
+				uint32_t nodeIndex = stack.Pop();
+				for (;;)
 				{
-					int* PrimitiveIndices = p->GetGeometryIndices(m_GeometryIndicesBase);
-					const int	 nPrimitives = p->GetNumGeometries();
-					const Box3& Box = p->GetBoundingVolume();
-					const int HitId = RayIntersectPayloads(Ray, PrimitiveIndices, nPrimitives, PayloadIds, Box, Option, Result, Callback, Context);
-					if (HitId >= 0)
+					const CacheFriendlyAABBTree& node = nodes[nodeIndex];
+					if (node.IsLeaf())
 					{
-						if (Option->Type == RayCastOption::RAYCAST_ANY)
+						int* PrimitiveIndices = node.GetGeometryIndices(m_GeometryIndicesBase);
+						const int nPrimitives = node.GetNumGeometries();
+						const Box3& Box = node.GetBoundingVolume();
+						const int HitId = RayIntersectPayloads(Ray, PrimitiveIndices, nPrimitives, PayloadIds, Box, Option, Result, Callback, Context);
+						if (HitId >= 0)
 						{
 							Result->hitPoint = Ray.PointAt(Result->hitTimeMin);
 							return true;
 						}
+						break;
+					}
+
+					const uint32_t left = static_cast<uint32_t>(node.GetLeftNode());
+					const uint32_t right = left + 1u;
+					Result->AddTestCount(2);
+
+#if RIEMANN_AABBTREE_USE_SSE
+					const bool hit1 = HitBoxAnySSE(nodes[left], slabRay, limitV);
+					const bool hit2 = HitBoxAnySSE(nodes[right], slabRay, limitV);
+#else
+					const bool hit1 = HitBoxAny(nodes[left], slabRay, limit);
+					const bool hit2 = HitBoxAny(nodes[right], slabRay, limit);
+#endif
+					if (hit1)
+					{
+						if (hit2)
+						{
+							stack.Push(right);
+						}
+						nodeIndex = left;
+					}
+					else if (hit2)
+					{
+						nodeIndex = right;
+					}
+					else
+					{
+						break;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		float rootEntry = 0.0f;
+		if (!HitBox(nodes[0], slabRay, Option->MaxDist, rootEntry))
+		{
+			return false;
+		}
+
+		HybridTreeStack<RayStackItem, kRayStackCapacity> stack;
+		stack.Push(RayStackItem{0u, rootEntry});
+
+		while (!stack.Empty())
+		{
+			const RayStackItem current = stack.Pop();
+			float currentLimit = isPenetrate ? Option->MaxDist : std::min(Option->MaxDist, Result->hitTimeMin);
+			if (!isPenetrate && current.Entry > currentLimit * kSlabTmaxScale)
+			{
+				continue;
+			}
+
+			uint32_t nodeIndex = current.NodeIndex;
+			for (;;)
+			{
+				const CacheFriendlyAABBTree& node = nodes[nodeIndex];
+				if (node.IsLeaf())
+				{
+					int* PrimitiveIndices = node.GetGeometryIndices(m_GeometryIndicesBase);
+					const int nPrimitives = node.GetNumGeometries();
+					const Box3& Box = node.GetBoundingVolume();
+					int HitId = -1;
+					if (!isPenetrate && Result->hitTimeMin < Option->MaxDist)
+					{
+						const RayCastOption tightened = MakeTightenedOption(Option, Result->hitTimeMin);
+						HitId = RayIntersectPayloads(Ray, PrimitiveIndices, nPrimitives, PayloadIds, Box, &tightened, Result, Callback, Context);
+					}
+					else
+					{
+						HitId = RayIntersectPayloads(Ray, PrimitiveIndices, nPrimitives, PayloadIds, Box, Option, Result, Callback, Context);
+					}
+					if (HitId >= 0 && isAny)
+					{
+						Result->hitPoint = Ray.PointAt(Result->hitTimeMin);
+						return true;
 					}
 					break;
 				}
 
-				CacheFriendlyAABBTree* Left = LEFT_NODE(p);
-				CacheFriendlyAABBTree* Right = RIGHT_NODE(p);
-
+				const uint32_t left = static_cast<uint32_t>(node.GetLeftNode());
+				const uint32_t right = left + 1u;
 				Result->AddTestCount(2);
 
-				bool hit1 = Left && Ray.IntersectAABB(Left->aabb.Min, Left->aabb.Max, &t1);
-				bool hit2 = Right && Ray.IntersectAABB(Right->aabb.Min, Right->aabb.Max, &t2);
-
-				if (Option->Type != RayCastOption::RAYCAST_PENETRATE)
-				{
-					hit1 = hit1 && t1 < Result->hitTimeMin&& t1 < Option->MaxDist;
-					hit2 = hit2 && t2 < Result->hitTimeMin&& t2 < Option->MaxDist;
-				}
-
-				assert(!stack.full());
+				currentLimit = isPenetrate ? Option->MaxDist : std::min(Option->MaxDist, Result->hitTimeMin);
+				float t1 = 0.0f;
+				float t2 = 0.0f;
+#if RIEMANN_AABBTREE_USE_SSE
+				const __m128 limitV = _mm_set1_ps(currentLimit);
+				const bool hit1 = HitBoxSSE(nodes[left], slabRay, limitV, t1);
+				const bool hit2 = HitBoxSSE(nodes[right], slabRay, limitV, t2);
+#else
+				const bool hit1 = HitBox(nodes[left], slabRay, currentLimit, t1);
+				const bool hit2 = HitBox(nodes[right], slabRay, currentLimit, t2);
+#endif
 				if (hit1 && hit2)
 				{
 					if (t1 < t2)
 					{
-						p = Left;
-						stack.push((uint32_t)(Right - m_AABBTreeInference));
+						stack.Push(RayStackItem{right, t2});
+						nodeIndex = left;
 					}
 					else
 					{
-						p = Right;
-						stack.push((uint32_t)(Left - m_AABBTreeInference));
+						stack.Push(RayStackItem{left, t1});
+						nodeIndex = right;
 					}
-					continue;
 				}
 				else if (hit1)
 				{
-					p = Left;
-					continue;
+					nodeIndex = left;
 				}
 				else if (hit2)
 				{
-					p = Right;
-					continue;
+					nodeIndex = right;
 				}
-
-				break;
+				else
+				{
+					break;
+				}
 			}
-
 		}
 
 		if (Result->hit || Result->hitGeometries.size() > 0)
@@ -641,12 +1117,12 @@ namespace Riemann
 			return false;
 		}
 
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		stack.push(0);
+		HybridTreeStack<uint32_t, 256u> stack;
+		stack.Push(0u);
 
-		while (!stack.empty())
+		while (!stack.Empty())
 		{
-			p = m_AABBTreeInference + stack.pop();
+			p = m_AABBTreeInference + stack.Pop();
 			while (p)
 			{
 				if (p->IsLeaf())
@@ -672,11 +1148,10 @@ namespace Riemann
 				bool intersect1 = aabb.Intersect(Left->aabb.Min, Left->aabb.Max);
 				bool intersect2 = aabb.Intersect(Right->aabb.Min, Right->aabb.Max);
 
-				assert(!stack.full());
 				if (intersect1 && intersect2)
 				{
 					p = Left;
-					stack.push((uint32_t)(Right - m_AABBTreeInference));
+					stack.Push(static_cast<uint32_t>(Right - m_AABBTreeInference));
 					continue;
 				}
 				else if (intersect1)
@@ -715,12 +1190,12 @@ namespace Riemann
 			return false;
 		}
 
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		stack.push(0);
+		HybridTreeStack<uint32_t, 256u> stack;
+		stack.Push(0u);
 
-		while (!stack.empty())
+		while (!stack.Empty())
 		{
-			p = m_AABBTreeInference + stack.pop();
+			p = m_AABBTreeInference + stack.Pop();
 			while (p)
 			{
 				if (p->IsLeaf())
@@ -746,11 +1221,10 @@ namespace Riemann
 				bool intersect1 = aabb.Intersect(Left->aabb.Min, Left->aabb.Max);
 				bool intersect2 = aabb.Intersect(Right->aabb.Min, Right->aabb.Max);
 
-				assert(!stack.full());
 				if (intersect1 && intersect2)
 				{
 					p = Left;
-					stack.push((uint32_t)(Right - m_AABBTreeInference));
+					stack.Push(static_cast<uint32_t>(Right - m_AABBTreeInference));
 					continue;
 				}
 				else if (intersect1)
@@ -774,6 +1248,7 @@ namespace Riemann
 
 	static int SweepGeometries(const Geometry* sweep_geometry, int* Geoms, const int NumGeoms, Geometry** GeometryCollection, const Vector3& Direction, const Box3& BV, const SweepOption* Option, SweepResult* Result, AABBSweepCallback Callback, void* Context)
 	{
+		(void)BV;
 		assert(NumGeoms > 0);
 		if (GeometryCollection == nullptr)
 		{
@@ -790,9 +1265,14 @@ namespace Riemann
 			Geometry* candidate = GeometryCollection[index];
 			assert(candidate);
 
-			float t;
-			Vector3 position;
-			Vector3 normal;
+			if (Option->Filter && !Option->Filter->IsCollidable(Option->FilterData, candidate->GetFilterData()))
+			{
+				continue;
+			}
+
+			float t = FLT_MAX;
+			Vector3 position = Vector3::Zero();
+			Vector3 normal = Vector3::Zero();
 			bool hit = Callback
 				? Callback(sweep_geometry, candidate, Direction, Option, Result, Context)
 				: sweep_geometry->Sweep(Direction, candidate, &position, &normal, &t);
@@ -802,7 +1282,7 @@ namespace Riemann
 				position = Result->hitPosition;
 				normal = Result->hitNormal;
 			}
-			if (hit)
+			if (hit && t <= Option->MaxDist)
 			{
 				if (Option->Type == SweepOption::SWEEP_ANY)
 				{
@@ -830,6 +1310,7 @@ namespace Riemann
 		if (min_idx != -1)
 		{
 			Result->hit = true;
+			Result->hitTime = min_t;
 			if (min_t < Result->hitTimeMin)
 			{
 				Result->hitGeom = GeometryCollection[min_idx];
@@ -888,19 +1369,22 @@ namespace Riemann
 		}
 
 		float t1, t2;
-		Vector3 normal;
 		CacheFriendlyAABBTree* p = m_AABBTreeInference;
 		if (p == nullptr || !sweep_geometry->SweepTestFast(Direction, p->aabb.Min, p->aabb.Max, &t1))
 		{
 			return false;
 		}
-
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		stack.push(0);
-
-		while (!stack.empty())
+		if (Option->Type != SweepOption::SWEEP_PENETRATE && t1 > Option->MaxDist)
 		{
-			p = m_AABBTreeInference + stack.pop();
+			return false;
+		}
+
+		HybridTreeStack<uint32_t, 256u> stack;
+		stack.Push(0u);
+
+		while (!stack.Empty())
+		{
+			p = m_AABBTreeInference + stack.Pop();
 			while (p)
 			{
 				if (p->IsLeaf())
@@ -929,22 +1413,21 @@ namespace Riemann
 
 				if (Option->Type != SweepOption::SWEEP_PENETRATE)
 				{
-					hit1 = hit1 && t1 < Result->hitTimeMin && t1 < Option->MaxDist;
-					hit2 = hit2 && t2 < Result->hitTimeMin && t2 < Option->MaxDist;
+					hit1 = hit1 && t1 <= Result->hitTimeMin && t1 <= Option->MaxDist;
+					hit2 = hit2 && t2 <= Result->hitTimeMin && t2 <= Option->MaxDist;
 				}
 
-				assert(!stack.full());
 				if (hit1 && hit2)
 				{
 					if (t1 < t2)
 					{
 						p = Left;
-						stack.push((uint32_t)(Right - m_AABBTreeInference));
+						stack.Push(static_cast<uint32_t>(Right - m_AABBTreeInference));
 					}
 					else
 					{
 						p = Right;
-						stack.push((uint32_t)(Left - m_AABBTreeInference));
+						stack.Push(static_cast<uint32_t>(Left - m_AABBTreeInference));
 					}
 					continue;
 				}
@@ -985,13 +1468,17 @@ namespace Riemann
 		{
 			return false;
 		}
-
-		StaticStack<uint32_t, TREE_MAX_DEPTH> stack;
-		stack.push(0);
-
-		while (!stack.empty())
+		if (Option->Type != SweepOption::SWEEP_PENETRATE && t1 > Option->MaxDist)
 		{
-			p = m_AABBTreeInference + stack.pop();
+			return false;
+		}
+
+		HybridTreeStack<uint32_t, 256u> stack;
+		stack.Push(0u);
+
+		while (!stack.Empty())
+		{
+			p = m_AABBTreeInference + stack.Pop();
 			while (p)
 			{
 				if (p->IsLeaf())
@@ -1019,22 +1506,21 @@ namespace Riemann
 
 				if (Option->Type != SweepOption::SWEEP_PENETRATE)
 				{
-					hit1 = hit1 && t1 < Result->hitTimeMin && t1 < Option->MaxDist;
-					hit2 = hit2 && t2 < Result->hitTimeMin && t2 < Option->MaxDist;
+					hit1 = hit1 && t1 <= Result->hitTimeMin && t1 <= Option->MaxDist;
+					hit2 = hit2 && t2 <= Result->hitTimeMin && t2 <= Option->MaxDist;
 				}
 
-				assert(!stack.full());
 				if (hit1 && hit2)
 				{
 					if (t1 < t2)
 					{
 						p = Left;
-						stack.push((uint32_t)(Right - m_AABBTreeInference));
+						stack.Push(static_cast<uint32_t>(Right - m_AABBTreeInference));
 					}
 					else
 					{
 						p = Right;
-						stack.push((uint32_t)(Left - m_AABBTreeInference));
+						stack.Push(static_cast<uint32_t>(Left - m_AABBTreeInference));
 					}
 					continue;
 				}
@@ -1063,10 +1549,13 @@ namespace Riemann
 
 	void AABBTree::InitAABBTreeBuild(AABBTreeBuildData& params)
 	{
+		params.numGeometriesPerNode = std::max(1, std::min(16, params.numGeometriesPerNode));
 		m_NumGeometries = params.numGeometries;
 		m_GeometryIndicesBase = new int[params.numGeometries];
 		for (int i = 0; i < params.numGeometries; ++i)
-			m_GeometryIndicesBase[i] = (int)i;
+		{
+			m_GeometryIndicesBase[i] = static_cast<int>(i);
+		}
 
 		params.pAABBTree = new AABBTreeOffline();
 		params.pAABBTree->Init(params.numGeometries, params.numGeometriesPerNode);

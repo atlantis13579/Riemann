@@ -153,6 +153,28 @@ float4 MainPS(VS_OUTPUT input) : SV_Target
 	float specular = pow(saturate(dot(normal, halfVector)), 64.0f);
 	float shadow = SampleShadow(input.PosLight);
 
+	if (RenderParams.z > 1.5f)
+	{
+		// Physically-based clear optical glass with grazing Fresnel and studio highlights
+		float ndotv = saturate(dot(normal, toEye));
+		float fresnel = 0.045f + 0.955f * pow(1.0f - ndotv, 4.0f);
+		float3 reflDir = reflect(-toEye, normal);
+		float sunRefl = pow(saturate(dot(reflDir, toLight)), 38.0f);
+		float skyGrad = saturate(reflDir.y * 0.5f + 0.5f);
+		float3 skyRefl = lerp(float3(0.08f, 0.14f, 0.22f), float3(0.72f, 0.84f, 0.94f), skyGrad);
+		float softbox = exp(-pow((reflDir.y - 0.62f) * 5.0f, 2.0f)) * 0.65f;
+		float3 rimDir = normalize(float3(-toLight.x, 0.55f, -toLight.z));
+		float rimSpec = pow(saturate(dot(reflDir, rimDir)), 20.0f) * 0.58f;
+		float specSharp = pow(saturate(dot(normal, halfVector)), 220.0f) * 1.75f;
+		float3 glassTint = MaterialColor.rgb;
+		float3 col = glassTint * (0.24f + 0.38f * fresnel)
+			+ skyRefl * (fresnel * 0.92f)
+			+ float3(0.86f, 0.93f, 1.00f) * (softbox * (0.35f + 0.65f * fresnel))
+			+ LightColor.rgb * (specSharp + sunRefl * 0.75f + rimSpec);
+		float alpha = saturate(MaterialColor.a + fresnel * 0.28f + softbox * 0.14f + specSharp * 0.65f);
+		return float4(col, alpha);
+	}
+
 	if (RenderParams.z > 0.5)
 	{
 		float3 surface = ShadeSnowSand(input.PosWorld, normal, toLight, toEye, LightColor.rgb, shadow, LightDir.w, RenderParams.w);

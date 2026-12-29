@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
+
 // #define USE_PSEUDO_INVERSE
 #ifdef USE_PSEUDO_INVERSE
 #include "../LinearSystem/MoorePenrosePseudoInverse.h"
@@ -37,19 +40,52 @@ class LRModel
 public:
 	LRModel(int Dim)
 	{
-		dim = Dim;
-		coef = new T[2*(dim + 1)];
-		for (int i = 0; i <= dim; ++i)
+		dim = std::max(0, Dim);
+		intercept = (T)0;
+		coef = new T[2 * (dim + 1)];
+		for (int i = 0; i < 2 * (dim + 1); ++i)
 		{
 			coef[i] = (T)0;
 		}
 		gradient = coef + dim + 1;
 	}
 
+	LRModel(const LRModel& other)
+	{
+		dim = other.dim;
+		intercept = other.intercept;
+		coef = new T[2 * (dim + 1)];
+		for (int i = 0; i < 2 * (dim + 1); ++i)
+		{
+			coef[i] = other.coef[i];
+		}
+		gradient = coef + dim + 1;
+	}
+
+	LRModel& operator=(const LRModel& other)
+	{
+		if (this != &other)
+		{
+			T* newBuf = new T[2 * (other.dim + 1)];
+			for (int i = 0; i < 2 * (other.dim + 1); ++i)
+			{
+				newBuf[i] = other.coef[i];
+			}
+			delete[] coef;
+			dim = other.dim;
+			intercept = other.intercept;
+			coef = newBuf;
+			gradient = coef + dim + 1;
+		}
+		return *this;
+	}
+
 	~LRModel()
 	{
-	    if (coef)
-		delete[] coef;
+		if (coef)
+		{
+			delete[] coef;
+		}
 	}
 
 	bool Fit(const T *X, const T * Y, int N, const LRParam &param)
@@ -173,20 +209,26 @@ private:
 		return true;
 	}
 	
-	bool StochasticGradientDescent(const T* X, const T* Y, const int N, const LRParam &param)
+	bool StochasticGradientDescent(const T* X, const T* Y, const int N, const LRParam& param)
 	{
+		if (N <= 0 || param.batchSize <= 0 || param.epochs <= 0)
+		{
+			return false;
+		}
 		InitCoef();
-		
-		int it = 0, k = 0;
-		const int epochs = param.epochs * N / param.batchSize;
-		while (it++ < epochs)
+
+		int it = 0;
+		int k = 0;
+		const int batch = std::min(N, std::max(1, param.batchSize));
+		const int totalSteps = std::max(1, (param.epochs * N + batch - 1) / batch);
+		while (it++ < totalSteps)
 		{
 			for (int i = 0; i <= dim; ++i)
 			{
-				gradient[i] = 0.0f;
+				gradient[i] = (T)0;
 			}
 
-			for (int j = 0; j < param.batchSize; ++j)
+			for (int j = 0; j < batch; ++j)
 			{
 				const T* pX = X + dim * k;
 				const T error = EvalLR(coef, dim, pX) - Y[k];
@@ -197,79 +239,84 @@ private:
 				gradient[dim] += error;
 				k = (k + 1) % N;
 			}
-			
-			T learningRate = (T)param.learningRate;
+
+			const T learningRate = (T)param.learningRate;
 			for (int i = 0; i <= dim; ++i)
 			{
-				coef[i] -= learningRate * gradient[i] / param.batchSize;
+				coef[i] -= learningRate * gradient[i] / (T)batch;
 			}
 		}
-		
+
 		return true;
 	}
 
-	// coef = (X^T * X)^(-1) * X^T * Y
+	// coef = (X^T * X)^(-1) * (X^T * Y)
 	bool NormalEquation(const T* pX, const T* pY, const int N)
 	{
-		const T one = (T)1;
-		T *XTX = new T[2*(dim + 1)*(dim + 1) + (dim + 1)*N];
-		for (int i = 0; i <= dim; ++i)
-		for (int j = i; j <= dim; ++j)
-		{
-			T sum = (T)0;
-			for (int k = 0; k < N; ++k)
-			{
-				T xi = i < dim ? pX[k * dim + i] : one;
-				T xj = j < dim ? pX[k * dim + j] : one;
-				sum += xi * xj;
-			}
-			XTX[i * (dim+1) + j] = sum;
-		}
-		for (int i = 0; i <= dim; ++i)
-		for (int j = 0; j < i; ++j)
-		{
-			XTX[i * (dim+1) + j] = XTX[j * (dim+1) + i];
-		}
-
-		T *invXTX = XTX + (dim + 1)*(dim + 1);
-		
-		#ifdef USE_PSEUDO_INVERSE
-		bool succ = Maths::LinearAlgebra::MoorePenrosePseudoInverse<T>()(XTX, dim + 1, invXTX);
-		#else
-		bool succ = Maths::LinearAlgebra::GaussianElimination<T>()(XTX, dim + 1, invXTX, nullptr);
-		#endif
-		
-		if (!succ)
+		if (N <= 0)
 		{
 			return false;
 		}
+		const T one = (T)1;
+		const int m = dim + 1;
+		T* XTX = new T[2 * m * m + m];
+		T* invXTX = XTX + m * m;
+		T* XTY = invXTX + m * m;
 
-		T* invXTXXT = XTX + 2*(dim + 1)*(dim + 1);
-		for (int i = 0; i <= dim; ++i)
-		for (int j = 0; j < N; ++j)
+		for (int i = 0; i < m; ++i)
 		{
-			T sum = (T)0;
-			for (int k = 0; k <= dim; ++k)
+			T rhsSum = (T)0;
+			for (int k = 0; k < N; ++k)
 			{
-				T xik = invXTX[i * (dim + 1) +  k];
-				T xkj = k < dim ? pX[j * dim + k] : one;
-				sum += xik * xkj;
+				const T xi = (i < dim) ? pX[k * dim + i] : one;
+				rhsSum += xi * pY[k];
 			}
-			invXTXXT[i * N + j] = sum;
+			XTY[i] = rhsSum;
+
+			for (int j = i; j < m; ++j)
+			{
+				T sum = (T)0;
+				for (int k = 0; k < N; ++k)
+				{
+					const T xi = (i < dim) ? pX[k * dim + i] : one;
+					const T xj = (j < dim) ? pX[k * dim + j] : one;
+					sum += xi * xj;
+				}
+				XTX[i * m + j] = sum;
+			}
+		}
+		for (int i = 0; i < m; ++i)
+		{
+			for (int j = 0; j < i; ++j)
+			{
+				XTX[i * m + j] = XTX[j * m + i];
+			}
 		}
 
-		for (int i = 0; i <= dim; ++i)
+		#ifdef USE_PSEUDO_INVERSE
+		const bool succ = Maths::LinearAlgebra::MoorePenrosePseudoInverse<T>()(XTX, m, invXTX);
+		#else
+		const bool succ = Maths::LinearAlgebra::GaussianElimination<T>()(XTX, m, invXTX, nullptr);
+		#endif
+
+		if (!succ)
+		{
+			delete[] XTX;
+			return false;
+		}
+
+		for (int i = 0; i < m; ++i)
 		{
 			T sum = (T)0;
-			for (int j = 0; j < N; ++j)
+			for (int k = 0; k < m; ++k)
 			{
-				sum += invXTXXT[i * N + j] * pY[j];
+				sum += invXTX[i * m + k] * XTY[k];
 			}
 			coef[i] = sum;
 		}
 
-		delete []XTX;
-		
+		delete[] XTX;
+
 		return true;
 	}
 

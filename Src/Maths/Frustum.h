@@ -18,70 +18,56 @@ namespace Maths
 		};
 
 	public:
-		void CalculateFrustum(float projMat[16], float modelView[16])
+		void CalculateFrustum(const float projMat[16], const float modelView[16])
 		{
-			float   clip[16];
+			// Row-major column-vector convention: clip = projMat * modelView
+			float clip[16];
+			for (int i = 0; i < 4; ++i)
+			{
+				for (int j = 0; j < 4; ++j)
+				{
+					clip[i * 4 + j] =
+						projMat[i * 4 + 0] * modelView[0 * 4 + j] +
+						projMat[i * 4 + 1] * modelView[1 * 4 + j] +
+						projMat[i * 4 + 2] * modelView[2 * 4 + j] +
+						projMat[i * 4 + 3] * modelView[3 * 4 + j];
+				}
+			}
 
-			clip[0] = modelView[0] * projMat[0] + modelView[1] * projMat[4] + modelView[2] * projMat[8] + modelView[3] * projMat[12];
-			clip[1] = modelView[0] * projMat[1] + modelView[1] * projMat[5] + modelView[2] * projMat[9] + modelView[3] * projMat[13];
-			clip[2] = modelView[0] * projMat[2] + modelView[1] * projMat[6] + modelView[2] * projMat[10] + modelView[3] * projMat[14];
-			clip[3] = modelView[0] * projMat[3] + modelView[1] * projMat[7] + modelView[2] * projMat[11] + modelView[3] * projMat[15];
-
-			clip[4] = modelView[4] * projMat[0] + modelView[5] * projMat[4] + modelView[6] * projMat[8] + modelView[7] * projMat[12];
-			clip[5] = modelView[4] * projMat[1] + modelView[5] * projMat[5] + modelView[6] * projMat[9] + modelView[7] * projMat[13];
-			clip[6] = modelView[4] * projMat[2] + modelView[5] * projMat[6] + modelView[6] * projMat[10] + modelView[7] * projMat[14];
-			clip[7] = modelView[4] * projMat[3] + modelView[5] * projMat[7] + modelView[6] * projMat[11] + modelView[7] * projMat[15];
-
-			clip[8] = modelView[8] * projMat[0] + modelView[9] * projMat[4] + modelView[10] * projMat[8] + modelView[11] * projMat[12];
-			clip[9] = modelView[8] * projMat[1] + modelView[9] * projMat[5] + modelView[10] * projMat[9] + modelView[11] * projMat[13];
-			clip[10] = modelView[8] * projMat[2] + modelView[9] * projMat[6] + modelView[10] * projMat[10] + modelView[11] * projMat[14];
-			clip[11] = modelView[8] * projMat[3] + modelView[9] * projMat[7] + modelView[10] * projMat[11] + modelView[11] * projMat[15];
-
-			clip[12] = modelView[12] * projMat[0] + modelView[13] * projMat[4] + modelView[14] * projMat[8] + modelView[15] * projMat[12];
-			clip[13] = modelView[12] * projMat[1] + modelView[13] * projMat[5] + modelView[14] * projMat[9] + modelView[15] * projMat[13];
-			clip[14] = modelView[12] * projMat[2] + modelView[13] * projMat[6] + modelView[14] * projMat[10] + modelView[15] * projMat[14];
-			clip[15] = modelView[12] * projMat[3] + modelView[13] * projMat[7] + modelView[14] * projMat[11] + modelView[15] * projMat[15];
-
-			m_Planes[RIGHT][0] = clip[3] - clip[0];
-			m_Planes[RIGHT][1] = clip[7] - clip[4];
-			m_Planes[RIGHT][2] = clip[11] - clip[8];
-			m_Planes[RIGHT][3] = clip[15] - clip[12];
-
+			m_Planes[RIGHT][0] = clip[12] - clip[0];
+			m_Planes[RIGHT][1] = clip[13] - clip[1];
+			m_Planes[RIGHT][2] = clip[14] - clip[2];
+			m_Planes[RIGHT][3] = clip[15] - clip[3];
 			NormalizePlane(m_Planes[RIGHT]);
 
-			m_Planes[LEFT][0] = clip[3] + clip[0];
-			m_Planes[LEFT][1] = clip[7] + clip[4];
-			m_Planes[LEFT][2] = clip[11] + clip[8];
-			m_Planes[LEFT][3] = clip[15] + clip[12];
-
+			m_Planes[LEFT][0] = clip[12] + clip[0];
+			m_Planes[LEFT][1] = clip[13] + clip[1];
+			m_Planes[LEFT][2] = clip[14] + clip[2];
+			m_Planes[LEFT][3] = clip[15] + clip[3];
 			NormalizePlane(m_Planes[LEFT]);
 
-			m_Planes[BOTTOM][0] = clip[3] + clip[1];
-			m_Planes[BOTTOM][1] = clip[7] + clip[5];
-			m_Planes[BOTTOM][2] = clip[11] + clip[9];
-			m_Planes[BOTTOM][3] = clip[15] + clip[13];
-
+			m_Planes[BOTTOM][0] = clip[12] + clip[4];
+			m_Planes[BOTTOM][1] = clip[13] + clip[5];
+			m_Planes[BOTTOM][2] = clip[14] + clip[6];
+			m_Planes[BOTTOM][3] = clip[15] + clip[7];
 			NormalizePlane(m_Planes[BOTTOM]);
 
-			m_Planes[TOP][0] = clip[3] - clip[1];
-			m_Planes[TOP][1] = clip[7] - clip[5];
-			m_Planes[TOP][2] = clip[11] - clip[9];
-			m_Planes[TOP][3] = clip[15] - clip[13];
-
+			m_Planes[TOP][0] = clip[12] - clip[4];
+			m_Planes[TOP][1] = clip[13] - clip[5];
+			m_Planes[TOP][2] = clip[14] - clip[6];
+			m_Planes[TOP][3] = clip[15] - clip[7];
 			NormalizePlane(m_Planes[TOP]);
 
-			m_Planes[BACK][0] = clip[3] - clip[2];
-			m_Planes[BACK][1] = clip[7] - clip[6];
-			m_Planes[BACK][2] = clip[11] - clip[10];
-			m_Planes[BACK][3] = clip[15] - clip[14];
-
+			m_Planes[BACK][0] = clip[12] - clip[8];
+			m_Planes[BACK][1] = clip[13] - clip[9];
+			m_Planes[BACK][2] = clip[14] - clip[10];
+			m_Planes[BACK][3] = clip[15] - clip[11];
 			NormalizePlane(m_Planes[BACK]);
 
-			m_Planes[FRONT][0] = clip[3] + clip[2];
-			m_Planes[FRONT][1] = clip[7] + clip[6];
-			m_Planes[FRONT][2] = clip[11] + clip[10];
-			m_Planes[FRONT][3] = clip[15] + clip[14];
-
+			m_Planes[FRONT][0] = clip[12] + clip[8];
+			m_Planes[FRONT][1] = clip[13] + clip[9];
+			m_Planes[FRONT][2] = clip[14] + clip[10];
+			m_Planes[FRONT][3] = clip[15] + clip[11];
 			NormalizePlane(m_Planes[FRONT]);
 
 			m_Points[0] = IntersectPlanes(m_Planes[LEFT], m_Planes[BOTTOM], m_Planes[FRONT]);
@@ -179,12 +165,16 @@ namespace Maths
 	private:
 		static void NormalizePlane(float plane[4])
 		{
-			const float magnitude = (float)sqrtf(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
-
-			plane[0] /= magnitude;
-			plane[1] /= magnitude;
-			plane[2] /= magnitude;
-			plane[3] /= magnitude;
+			const float magnitude = sqrtf(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
+			if (magnitude <= 1e-12f)
+			{
+				return;
+			}
+			const float inv = 1.0f / magnitude;
+			plane[0] *= inv;
+			plane[1] *= inv;
+			plane[2] *= inv;
+			plane[3] *= inv;
 		}
 
 		static Vector3 IntersectPlanes(const float plane1[4], const float plane2[4], const float plane3[4])
@@ -193,19 +183,23 @@ namespace Maths
 						plane1[1] * (plane2[0] * plane3[2] - plane2[2] * plane3[0]) +
 						plane1[2] * (plane2[0] * plane3[1] - plane2[1] * plane3[0]);
 
-			// check det == 0
+			if (fabsf(det) <= 1e-12f)
+			{
+				return Vector3::Zero();
+			}
 
+			const float inv_det = 1.0f / det;
 			float x = -(plane1[3] * (plane2[1] * plane3[2] - plane2[2] * plane3[1]) -
 						plane2[3] * (plane1[1] * plane3[2] - plane1[2] * plane3[1]) +
-						plane3[3] * (plane1[1] * plane2[2] - plane1[2] * plane2[1])) / det;
+						plane3[3] * (plane1[1] * plane2[2] - plane1[2] * plane2[1])) * inv_det;
 
 			float y = -(plane1[0] * (plane2[3] * plane3[2] - plane2[2] * plane3[3]) -
 						plane2[0] * (plane1[3] * plane3[2] - plane1[2] * plane3[3]) +
-						plane3[0] * (plane1[3] * plane2[2] - plane1[2] * plane2[3])) / det;
+						plane3[0] * (plane1[3] * plane2[2] - plane1[2] * plane2[3])) * inv_det;
 
 			float z = -(plane1[0] * (plane2[1] * plane3[3] - plane2[3] * plane3[1]) -
 						plane2[0] * (plane1[1] * plane3[3] - plane1[3] * plane3[1]) +
-						plane3[0] * (plane1[1] * plane2[3] - plane1[3] * plane2[1])) / det;
+						plane3[0] * (plane1[1] * plane2[3] - plane1[3] * plane2[1])) * inv_det;
 
 			return Vector3(x, y, z);
 		}

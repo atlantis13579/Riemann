@@ -54,17 +54,23 @@ namespace Riemann
 
 		int size() const
 		{
-			return m_size;
+			m_lock.lock();
+			const int current_size = m_size;
+			m_lock.unlock();
+			return current_size;
 		}
 
 		bool empty() const
 		{
-			return m_size == 0;
+			m_lock.lock();
+			const bool is_empty = (m_size == 0);
+			m_lock.unlock();
+			return is_empty;
 		}
 
 	private:
-		T			m_data[Capacity];
-		int			m_size;
-		SpinLock	m_lock;
+		T					m_data[Capacity];
+		int					m_size;
+		mutable SpinLock	m_lock;
 	};
 }

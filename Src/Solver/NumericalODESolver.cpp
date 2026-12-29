@@ -206,8 +206,10 @@ RungeKutta4::RungeKutta4(const ode_vector_function_t& dvdt, float t0)
 
 void RungeKutta4::Integrate(float dt, int nDof, float* v)
 {
-	if (m_buf.size() < 3 * nDof)
-		m_buf.resize(3 * nDof);
+	if (m_buf.size() < static_cast<size_t>(3 * nDof))
+	{
+		m_buf.resize(static_cast<size_t>(3 * nDof));
+	}
 
 	float* dv = &m_buf[0];
 	float* v0 = dv + nDof;
@@ -215,25 +217,25 @@ void RungeKutta4::Integrate(float dt, int nDof, float* v)
 
 	memcpy(v0, v, sizeof(v[0]) * nDof);
 
-	m_dvdt(v, nDof, m_t, &dv[0]);		// k1
+	m_dvdt(v, nDof, m_t, &dv[0]);				// k1
 	for (int i = 0; i < nDof; ++i)
 	{
 		v[i] = v[i] + dt * dv[i] / 6.0f;
 		t[i] = v0[i] + dt * dv[i] * 0.5f;
 	}
-	m_dvdt(t, nDof, m_t, &dv[0]);		// k2
+	m_dvdt(t, nDof, m_t + dt * 0.5f, &dv[0]);	// k2
 	for (int i = 0; i < nDof; ++i)
 	{
 		v[i] = v[i] + dt * dv[i] / 3.0f;
 		t[i] = v0[i] + dt * dv[i] * 0.5f;
 	}
-	m_dvdt(t, nDof, m_t, &dv[0]);		// k3
+	m_dvdt(t, nDof, m_t + dt * 0.5f, &dv[0]);	// k3
 	for (int i = 0; i < nDof; ++i)
 	{
 		v[i] = v[i] + dt * dv[i] / 3.0f;
 		t[i] = v0[i] + dt * dv[i];
 	}
-	m_dvdt(t, nDof, m_t, &dv[0]);		// k4
+	m_dvdt(t, nDof, m_t + dt, &dv[0]);			// k4
 	for (int i = 0; i < nDof; ++i)
 	{
 		v[i] = v[i] + dt * dv[i] / 6.0f;

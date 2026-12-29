@@ -34,28 +34,54 @@ namespace Riemann
 		const size_t InvalidNode = std::numeric_limits<size_t>::max();
 	}
 
+	ConstraintGraph::~ConstraintGraph()
+	{
+		ClearNodeSlots();
+	}
+
+	void ConstraintGraph::ClearNodeSlots()
+	{
+		for (RigidBodyDynamic* Body : m_Bodies)
+		{
+			if (Body)
+			{
+				Body->m_IslandNodeSlot = -1;
+			}
+		}
+	}
+
 	void ConstraintGraph::Begin(const std::vector<RigidBodyDynamic*>& Bodies)
 	{
-		m_Nodes.clear();
+		ClearNodeSlots();
 		m_ReducedRagdollNodes.clear();
 		m_Bodies.clear();
 		m_Parents.clear();
 		m_Ranks.clear();
 		m_Edges.clear();
 		m_Islands.clear();
-		for (RigidBodyDynamic *Body : Bodies)
-		    Node(Body);
+		m_Bodies.reserve(Bodies.size());
+		m_Parents.reserve(Bodies.size());
+		m_Ranks.reserve(Bodies.size());
+		for (RigidBodyDynamic* Body : Bodies)
+		{
+			Node(Body);
+		}
 	}
+
 	size_t ConstraintGraph::Node(RigidBody* Body)
 	{
 		RigidBodyDynamic* Dynamic = Body ? Body->CastDynamic() : nullptr;
 		if (!Dynamic || Dynamic->Freezing)
-		    return InvalidNode;
-		const auto Found = m_Nodes.find(Body);
-		if (Found != m_Nodes.end())
-		    return Found->second;
+		{
+			return InvalidNode;
+		}
+		const int ExistingSlot = Dynamic->m_IslandNodeSlot;
+		if (ExistingSlot >= 0 && (size_t)ExistingSlot < m_Bodies.size() && m_Bodies[(size_t)ExistingSlot] == Dynamic)
+		{
+			return (size_t)ExistingSlot;
+		}
 		const size_t Index = m_Bodies.size();
-		m_Nodes.emplace(Body, Index);
+		Dynamic->m_IslandNodeSlot = (int)Index;
 		m_Bodies.push_back(Dynamic);
 		m_Parents.push_back(Index);
 		m_Ranks.push_back(0);
@@ -63,7 +89,9 @@ namespace Riemann
 		{
 			const std::pair<std::unordered_map<const void*, size_t>::iterator, bool> Owner = m_ReducedRagdollNodes.emplace(Body->ReducedRagdoll, Index);
 			if (!Owner.second)
-			    Connect(Index, Owner.first->second);
+			{
+				Connect(Index, Owner.first->second);
+			}
 		}
 		return Index;
 	}
@@ -133,12 +161,19 @@ namespace Riemann
 			const size_t DynamicNode = Constraint.A != InvalidNode ? Constraint.A : Constraint.B;
 			ConstraintIsland& Island = m_Islands[Slots[Root(DynamicNode)]];
 			if (Constraint.Contact)
-			    Island.Contacts.push_back(Constraint.Contact);
+			{
+				Island.Contacts.push_back(Constraint.Contact);
+			}
 			if (Constraint.Joint)
-			    Island.Joints.push_back(Constraint.Joint);
+			{
+				Island.Joints.push_back(Constraint.Joint);
+			}
 			if (Constraint.Index != InvalidNode)
-			    Island.ContactIndices.push_back(Constraint.Index);
+			{
+				Island.ContactIndices.push_back(Constraint.Index);
+			}
 		}
+		ClearNodeSlots();
 	}
 
 	void ConstraintGraph::Build(const std::vector<Geometry*>& Geometries, const std::vector<ContactManifold*>& Contacts,
@@ -260,6 +295,53 @@ namespace Riemann
 			return (A.x == B.x && A.y == B.y && A.z == B.z && A.w == B.w)
 				|| (A.x == -B.x && A.y == -B.y && A.z == -B.z && A.w == -B.w);
 		}
+		GeometryHandle FirstValidHandle(const RigidBody* Body)
+		{
+			if (Body == nullptr)
+			{
+				return GeometryHandle();
+			}
+			for (size_t I = 0; I < Body->mGeometryHandles.size(); ++I)
+			{
+				if (Body->mGeometryHandles[I].IsValid())
+				{
+					return Body->mGeometryHandles[I];
+				}
+			}
+			return GeometryHandle();
+		}
+		bool DeterministicBodyLess(const RigidBody* A, const RigidBody* B)
+		{
+			if (A == B)
+			{
+				return false;
+			}
+			if (A == nullptr || B == nullptr)
+			{
+				return A == nullptr;
+			}
+			const uint64_t GuidA = A->GetGuid();
+			const uint64_t GuidB = B->GetGuid();
+			if ((GuidA != 0u || GuidB != 0u) && GuidA != GuidB)
+			{
+				return GuidA < GuidB;
+			}
+			const GeometryHandle HandleA = FirstValidHandle(A);
+			const GeometryHandle HandleB = FirstValidHandle(B);
+			if (HandleA.IsValid() != HandleB.IsValid())
+			{
+				return HandleA.IsValid();
+			}
+			if (HandleA.IsValid() && HandleA != HandleB)
+			{
+				if (HandleA.Index != HandleB.Index)
+				{
+					return HandleA.Index < HandleB.Index;
+				}
+				return HandleA.Generation < HandleB.Generation;
+			}
+			return std::less<const RigidBody*>()(A, B);
+		}
 	}
 	bool IslandSleepingSettings::IsValid() const
 	{
@@ -370,10 +452,24 @@ namespace Riemann
 			}
 		};
 		BoundaryCallable Boundary{this};
+		std::vector<Pair> OrderedContacts;
+		OrderedContacts.reserve(m_Contacts.size());
 		for (const std::pair<const Pair, uint64_t>& Entry : m_Contacts)
 		{
-			Graph.AddContact(Entry.first.A, Entry.first.B);
-			Boundary(Entry.first.A, Entry.first.B);
+			OrderedContacts.push_back(Entry.first);
+		}
+		std::sort(OrderedContacts.begin(), OrderedContacts.end(), [](const Pair& Left, const Pair& Right)
+		{
+			if (Left.A != Right.A)
+			{
+				return DeterministicBodyLess(Left.A, Right.A);
+			}
+			return DeterministicBodyLess(Left.B, Right.B);
+		});
+		for (const Pair& EdgePair : OrderedContacts)
+		{
+			Graph.AddContact(EdgePair.A, EdgePair.B);
+			Boundary(EdgePair.A, EdgePair.B);
 		}
 		for (Riemann::PositionConstraint *Joint : Joints)
 		    if (Joint && Joint->IsEnabled())
@@ -415,9 +511,13 @@ namespace Riemann
 		// Query-wheel supports share contact lifetime and wake propagation without
 		// manufacturing rigid contact manifolds or retaining transient shape pointers.
 		if (!A || !B || A == B || (!Movable(A) && !Movable(B)))
-		    return;
-		if (std::less<RigidBody *>()(B, A))
-		    std::swap(A, B);
+		{
+			return;
+		}
+		if (DeterministicBodyLess(B, A))
+		{
+			std::swap(A, B);
+		}
 		m_Contacts[{ A, B }] = m_Step;
 		for (Riemann::RigidBody *Body : {A, B})
 		    if (!m_States[Body].Initialized)
@@ -439,9 +539,13 @@ namespace Riemann
 				Touching = Touching || Contact->ContactPoints[I].PenetrationDepth >= -m_Settings.ContactTolerance;
 			Pair Key = { A->GetParent<RigidBody>(), B->GetParent<RigidBody>() };
 			if (!Touching || !Key.A || !Key.B || Key.A == Key.B || (!Movable(Key.A) && !Movable(Key.B)))
-			    continue;
-			if (std::less<RigidBody *>()(Key.B, Key.A))
-			    std::swap(Key.A, Key.B);
+			{
+				continue;
+			}
+			if (DeterministicBodyLess(Key.B, Key.A))
+			{
+				std::swap(Key.A, Key.B);
+			}
 			m_Contacts[Key] = m_Step;
 			for (Riemann::RigidBody *Body : {Key.A, Key.B})
 			    if (!m_States[Body].Initialized)
@@ -464,11 +568,30 @@ namespace Riemann
 			    ++It;
 		}
 		Propagate(Bodies, Joints);
-		ConstraintGraph Graph; Graph.Begin(Bodies);
-		for (const std::pair<const Pair, uint64_t> &Entry : m_Contacts)
-		    Graph.AddContact(Entry.first.A, Entry.first.B);
-		for (Riemann::PositionConstraint *Joint : Joints)
-		    Graph.AddJoint(Joint);
+		ConstraintGraph Graph;
+		Graph.Begin(Bodies);
+		std::vector<Pair> OrderedContacts;
+		OrderedContacts.reserve(m_Contacts.size());
+		for (const std::pair<const Pair, uint64_t>& Entry : m_Contacts)
+		{
+			OrderedContacts.push_back(Entry.first);
+		}
+		std::sort(OrderedContacts.begin(), OrderedContacts.end(), [](const Pair& Left, const Pair& Right)
+		{
+			if (Left.A != Right.A)
+			{
+				return DeterministicBodyLess(Left.A, Right.A);
+			}
+			return DeterministicBodyLess(Left.B, Right.B);
+		});
+		for (const Pair& EdgePair : OrderedContacts)
+		{
+			Graph.AddContact(EdgePair.A, EdgePair.B);
+		}
+		for (Riemann::PositionConstraint* Joint : Joints)
+		{
+			Graph.AddJoint(Joint);
+		}
 		Graph.Finish();
 		m_Stats.IslandCount = (int)Graph.GetIslands().size();
 		m_Stats.SleepingIslandCount = m_Stats.SleepingBodyCount = 0;
@@ -535,8 +658,7 @@ namespace Riemann
 	{
 		GraphNE<RigidBody*, ContactManifold*> graph;
 		std::vector<int> GeometryBodyNodes(geoms.size(), -1);
-		std::unordered_map<RigidBody*, int> BodyNodes;
-		BodyNodes.reserve(geoms.size());
+		graph.nodes.reserve(geoms.size());
 		for (size_t GeometryIndex = 0; GeometryIndex < geoms.size(); ++GeometryIndex)
 		{
 			RigidBody* Body = geoms[GeometryIndex] ? geoms[GeometryIndex]->GetParent<RigidBody>() : nullptr;
@@ -545,18 +667,22 @@ namespace Riemann
 				continue;
 			}
 
-			auto It = BodyNodes.find(Body);
-			if (It == BodyNodes.end())
+			const int ExistingSlot = Body->m_SolverBodySlot;
+			if (ExistingSlot >= 0 && (size_t)ExistingSlot < graph.nodes.size() && graph.nodes[(size_t)ExistingSlot] == Body)
 			{
-				const int BodyNode = (int)graph.nodes.size();
-				BodyNodes.emplace(Body, BodyNode);
-				graph.nodes.push_back(Body);
-				GeometryBodyNodes[GeometryIndex] = BodyNode;
+				GeometryBodyNodes[GeometryIndex] = ExistingSlot;
 			}
 			else
 			{
-				GeometryBodyNodes[GeometryIndex] = It->second;
+				const int BodyNode = (int)graph.nodes.size();
+				Body->m_SolverBodySlot = BodyNode;
+				graph.nodes.push_back(Body);
+				GeometryBodyNodes[GeometryIndex] = BodyNode;
 			}
+		}
+		for (RigidBody* Body : graph.nodes)
+		{
+			Body->m_SolverBodySlot = -1;
 		}
 		for (size_t i = 0; i < manifolds.size(); ++i)
 		{

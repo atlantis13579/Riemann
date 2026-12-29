@@ -165,7 +165,7 @@ namespace Riemann
 		private:
 			friend class SmallSet;
 
-			Iterator(const SmallSet<T>* _owner, bool is_end) : m_owner(_owner)
+			Iterator(const SmallSet<T, BufferSize>* _owner, bool is_end) : m_owner(_owner)
 			{
 				if (is_end)
 				{
@@ -179,7 +179,7 @@ namespace Riemann
 				}
 			}
 
-			const SmallSet<T>*						m_owner;
+			const SmallSet<T, BufferSize>*			m_owner;
 			int										m_index;
 			typename std::set<T>::const_iterator	m_set_it;
 		};

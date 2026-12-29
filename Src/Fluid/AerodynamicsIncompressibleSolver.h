@@ -33,10 +33,10 @@ namespace Riemann
 		const std::vector<Vector3>& GetBoundaryVelocity() const { return m_BoundaryVelocity; }
 		bool IsInitialized() const { return m_Initialized; }
 		const AerodynamicsSimulationSettings& GetSettings() const { return m_Settings; }
-		const std::vector<float>& GetTracerDensity() const { return m_Density; }
-		const std::vector<float>& GetTemperature() const { return m_Temperature; }
-		const std::vector<float>& GetFuel() const { return m_Fuel; }
-		const std::vector<float>& GetBurnRate() const { return m_BurnRate; }
+		const std::vector<float>& GetTracerDensity() const;
+		const std::vector<float>& GetTemperature() const;
+		const std::vector<float>& GetFuel() const;
+		const std::vector<float>& GetBurnRate() const;
 		const std::vector<Vector3>& GetVelocity() const;
 		FluidBackend GetBackend() const { return m_Backend; }
 		const std::vector<unsigned char>& GetSolidCells() const { return m_Solid; }
@@ -67,14 +67,18 @@ namespace Riemann
 		bool Advance(float DeltaTime, bool Synchronized);
 		bool ReadLoads(std::vector<AerodynamicsRigidLoad>& Rigid, std::vector<std::vector<Vector3>>& Surface) const;
 		bool ProjectSurfaceMass();
+		void SyncScalarsFromGPU() const;
 
 		AerodynamicsSimulationSettings m_Settings;
 		Vector3 m_CellSize;
 		bool m_Initialized = false;
 		double m_Time = 0;
 		double m_PendingTime = 0;
-		std::vector<float> m_Density, m_Temperature, m_Pressure, m_Divergence;
-		std::vector<float> m_Fuel, m_FuelForward, m_FuelNext, m_BurnRate;
+		mutable std::vector<float> m_Density, m_Temperature;
+		std::vector<float> m_Pressure, m_Divergence;
+		mutable std::vector<float> m_Fuel;
+		std::vector<float> m_FuelForward, m_FuelNext;
+		mutable std::vector<float> m_BurnRate;
 		std::vector<float> m_DensityForward, m_TemperatureForward, m_DensityNext, m_TemperatureNext;
 		mutable std::vector<Vector3> m_Velocity;
 		std::vector<Vector3> m_VelocityNext, m_Curl, m_Force;
@@ -99,5 +103,6 @@ namespace Riemann
 		FluidBackend m_Backend = FluidBackend::CPU;
 		mutable std::vector<float> m_AirDensity, m_AbsolutePressure;
 		mutable bool m_VelocityDirty = false;
+		mutable bool m_ScalarsDirty = false;
 	};
 }

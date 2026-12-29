@@ -1,33 +1,32 @@
 #include "FluidSimulation.h"
-#include "../RigidBodyDynamics/WorldState.h"
-#include "MACGridSampling.h"
-#include "FluidParallelFor.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <utility>
+
+#include "../RigidBodyDynamics/WorldState.h"
+#include "FluidFlipGPU.h"
+#include "FluidParallelFor.h"
 
 namespace Riemann
 {
 	namespace
 	{
-		const float Pi = 3.14159265358979323846f;
-		const float DensityEpsilon = 1.0e-5f;
+		constexpr float kPi = 3.14159265358979323846f;
+		constexpr uint8_t kCellAir = 0;
+		constexpr uint8_t kCellFluid = 1;
+		constexpr uint8_t kCellSolid = 2;
 
-		float ClampFloat(float Value, float Min, float Max)
+		float ClampFloat(float Value, float MinValue, float MaxValue)
 		{
-			return std::max(Min, std::min(Max, Value));
+			return std::max(MinValue, std::min(MaxValue, Value));
 		}
 
-		int ClampInt(int Value, int Min, int Max)
+		int ClampInt(int Value, int MinValue, int MaxValue)
 		{
-			return std::max(Min, std::min(Max, Value));
-		}
-
-		bool IsFiniteVector(const Vector3& Value)
-		{
-			return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z);
+			return std::max(MinValue, std::min(MaxValue, Value));
 		}
 
 		bool IsFiniteFloat(float Value)
@@ -35,64 +34,50 @@ namespace Riemann
 			return std::isfinite(Value);
 		}
 
-		double SmoothCompactSupportWeight(const Vector3& Point, const Vector3& Center, float Radius)
+		bool IsFiniteVector(const Vector3& Value)
 		{
-			const double DX = (double)Point.x - (double)Center.x;
-			const double DY = (double)Point.y - (double)Center.y;
-			const double DZ = (double)Point.z - (double)Center.z;
-			const double DistanceSquared = DX * DX + DY * DY + DZ * DZ;
-			const double RadiusSquared = (double)Radius * (double)Radius;
-			if (!(DistanceSquared < RadiusSquared))
-			    return 0.0;
-			const double Falloff = 1.0 - DistanceSquared / RadiusSquared;
-			return Falloff * Falloff * Falloff;
+			return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z);
 		}
 
-		uint64_t MixBucketCoordinate(uint64_t Value)
+		float HashJitter(size_t X, size_t Y, size_t Z, uint32_t Channel)
 		{
-			Value ^= Value >> 30;
-			Value *= 0xbf58476d1ce4e5b9ULL;
-			Value ^= Value >> 27;
-			Value *= 0x94d049bb133111ebULL;
-			return Value ^ (Value >> 31);
+			uint64_t H = (uint64_t)X * 73856093ULL ^ (uint64_t)Y * 19349663ULL
+				^ (uint64_t)Z * 83492791ULL ^ (uint64_t)Channel * 2654435761ULL;
+			H ^= H >> 33;
+			H *= 0xff51afd7ed558ccdULL;
+			H ^= H >> 33;
+			H *= 0xc4ceb9fe1a85ec53ULL;
+			H ^= H >> 33;
+			const float Unit = (float)(H & 0x00ffffffULL) / 16777216.0f;
+			return (Unit * 2.0f - 1.0f) * 0.42f;
 		}
 
 		bool CalculateLatticeCounts(const Vector3& Start, const Vector3& End, float Spacing,
 			size_t ExistingCount, size_t* CountX, size_t* CountY, size_t* CountZ)
 		{
-			*CountX = *CountY = *CountZ = 0;
+			*CountX = 0;
+			*CountY = 0;
+			*CountZ = 0;
 			if (Start.x > End.x || Start.y > End.y || Start.z > End.z)
 			{
 				return true;
 			}
-			struct CountAxisCallable
-			{
-				float Spacing;
-
-				double operator()(float AxisStart, float AxisEnd) const
-				{
-					double Ratio = ((double)AxisEnd - (double)AxisStart) / (double)Spacing;
-					const double Nearest = std::round(Ratio);
-					const double Tolerance = 8.0 * (double)std::numeric_limits<float>::epsilon()
-						* std::max(1.0, std::fabs(Ratio));
-					if (std::fabs(Ratio - Nearest) <= Tolerance)
-					    Ratio = Nearest;
-					return std::floor(Ratio) + 1.0;
-				}
-			};
-			CountAxisCallable CountAxis{Spacing};
-			const double Counts[3] = { CountAxis(Start.x, End.x), CountAxis(Start.y, End.y),
-				CountAxis(Start.z, End.z) };
+			const double RatioX = ((double)End.x - (double)Start.x) / (double)Spacing;
+			const double RatioY = ((double)End.y - (double)Start.y) / (double)Spacing;
+			const double RatioZ = ((double)End.z - (double)Start.z) / (double)Spacing;
 			const size_t MaxParticleCount = (size_t)4 * 1024 * 1024;
-			if (Counts[0] < 0.0 || Counts[1] < 0.0 || Counts[2] < 0.0
-				|| Counts[0] > (double)MaxParticleCount || Counts[1] > (double)MaxParticleCount
-				|| Counts[2] > (double)MaxParticleCount)
+			const double CX = std::floor(RatioX + 1.0e-5) + 1.0;
+			const double CY = std::floor(RatioY + 1.0e-5) + 1.0;
+			const double CZ = std::floor(RatioZ + 1.0e-5) + 1.0;
+			if (CX < 0.0 || CY < 0.0 || CZ < 0.0
+				|| CX > (double)MaxParticleCount || CY > (double)MaxParticleCount
+				|| CZ > (double)MaxParticleCount)
 			{
 				return false;
 			}
-			*CountX = (size_t)Counts[0];
-			*CountY = (size_t)Counts[1];
-			*CountZ = (size_t)Counts[2];
+			*CountX = (size_t)CX;
+			*CountY = (size_t)CY;
+			*CountZ = (size_t)CZ;
 			if (*CountX != 0 && *CountY > MaxParticleCount / *CountX)
 			{
 				return false;
@@ -105,27 +90,51 @@ namespace Riemann
 			const size_t NewCount = CountXY * *CountZ;
 			return ExistingCount <= MaxParticleCount && NewCount <= MaxParticleCount - ExistingCount;
 		}
+
+		Vector3 ExtractRotationVector(const Quaternion& DeltaRotation)
+		{
+			Quaternion Q = DeltaRotation.Unit();
+			if (Q.w < 0.0f)
+			{
+				Q.x = -Q.x;
+				Q.y = -Q.y;
+				Q.z = -Q.z;
+				Q.w = -Q.w;
+			}
+			const Vector3 Axis(Q.x, Q.y, Q.z);
+			const float SinHalf = Axis.Length();
+			if (SinHalf <= 1.0e-6f)
+			{
+				return Vector3::Zero();
+			}
+			const float Angle = 2.0f * std::atan2(SinHalf, ClampFloat(Q.w, -1.0f, 1.0f));
+			return Axis * (Angle / SinHalf);
+		}
 	}
 
 	FluidSimulationSettings::FluidSimulationSettings()
-		: Method(FluidSimulationMethod::Eulerian)
-		, Backend(FluidBackend::CPU)
+		: Method(FluidSimulationMethod::Lagrangian)
+		, Backend(FluidBackend::CUDA)
 		, AllowBackendFallback(true)
-		, BoundsMin(-1.0f, -1.0f, -1.0f)
-		, BoundsMax(1.0f, 1.0f, 1.0f)
-		, Resolution(24, 24, 24)
+		, BoundsMin(-5.0f, 0.0f, -3.0f)
+		, BoundsMax(5.0f, 6.0f, 3.0f)
+		, Resolution(80, 48, 48)
 		, Gravity(0.0f, -9.81f, 0.0f)
 		, RestDensity(1000.0f)
 		, DynamicViscosity(0.001f)
-		, PressureStiffness(2500.0f)
+		, PressureStiffness(2000.0f)
 		, ParticleSpacing(0.08f)
 		, SmoothingRadius(0.16f)
 		, BoundaryRestitution(0.05f)
-		, BoundaryFriction(0.02f)
+		, BoundaryFriction(0.005f)
 		, OpenTopBoundary(false)
 		, MaxTimeStep(1.0f / 120.0f)
-		, MaxSubsteps(256)
-		, PressureIterations(32)
+		, MaxSubsteps(8)
+		, PressureIterations(10)
+		, FlipRatio(0.97f)
+		, DensityCorrectionStiffness(0.38f)
+		, WallAdhesion(0.35f)
+		, FoamDecay(1.65f)
 	{
 	}
 
@@ -136,6 +145,8 @@ namespace Riemann
 		, Mass(0.0f)
 		, Density(0.0f)
 		, Pressure(0.0f)
+		, Foam(0.0f)
+		, DensityRatio(1.0f)
 	{
 	}
 
@@ -144,150 +155,345 @@ namespace Riemann
 		, Velocity(InVelocity)
 		, Acceleration(Vector3::Zero())
 		, Mass(InMass)
-		, Density(0.0f)
+		, Density(1000.0f)
 		, Pressure(0.0f)
+		, Foam(0.0f)
+		, DensityRatio(1.0f)
 	{
+	}
+
+	FluidRigidObstacle::FluidRigidObstacle()
+		: Type(Box)
+		, Position(Vector3::Zero())
+		, Rotation(Quaternion::One())
+		, HalfExtent(Vector3::One() * 0.5f)
+		, LinearVelocity(Vector3::Zero())
+		, AngularVelocity(Vector3::Zero())
+		, Radius(0.5f)
+	{
+	}
+
+	uint32_t FluidSimulation::PackParticleAttributes(float Foam, float DensityRatio)
+	{
+		const uint32_t FoamBits = (uint32_t)ClampFloat(Foam * 65535.0f, 0.0f, 65535.0f);
+		const uint32_t DensityBits = (uint32_t)ClampFloat(DensityRatio * 0.5f * 65535.0f, 0.0f, 65535.0f);
+		return (FoamBits & 0xffffu) | ((DensityBits & 0xffffu) << 16);
 	}
 
 	FluidSimulation::FluidSimulation()
 		: m_CellSize(Vector3::Zero())
 		, m_ContainerTransform(Transform::Identity())
+		, m_PreviousContainerTransform(Transform::Identity())
+		, m_PendingAngularDelta(Vector3::Zero())
+		, m_PendingLinearDelta(Vector3::Zero())
+		, m_PreviousAngularVelocity(Vector3::Zero())
+		, m_PreviousLinearVelocity(Vector3::Zero())
+		, m_HasPreviousContainerTransform(false)
 		, m_Initialized(false)
 		, m_TimeRemainder(0.0f)
+		, m_TargetParticlesPerCell(4.0f)
+		, m_LastMaxDivergence(0.0f)
+		, m_LastSolveMilliseconds(0.0f)
+		, m_ParticleCount(0)
+		, m_CouplingResolution(0, 0, 0)
+		, m_GPUParticlesDirty(true)
+		, m_CPUParticlesStale(false)
 	{
 	}
 
 	FluidSimulation::FluidSimulation(const FluidSimulationSettings& Settings)
-		: m_CellSize(Vector3::Zero())
-		, m_ContainerTransform(Transform::Identity())
-		, m_Initialized(false)
-		, m_TimeRemainder(0.0f)
+		: FluidSimulation()
 	{
 		Initialize(Settings);
 	}
 
+	FluidSimulation::~FluidSimulation()
+	{
+	}
+
 	void FluidSimulation::CaptureState(PhysicsStateRecorder& state)
 	{
-		state.Save(m_Settings, m_CellSize, m_ContainerTransform, m_Initialized, m_TimeRemainder, m_BackendResult);
-		state.Save(m_GridDensity, m_GridVelocity, m_Particles);
+		SyncParticlesFromGPU();
+		state.Save(m_Settings, m_CellSize, m_ContainerTransform, m_Initialized,
+			m_TimeRemainder, m_BackendResult, m_Particles, m_CouplingResolution,
+			m_CouplingDensity, m_CouplingVelocity);
 		state.AfterRestore([this]()
 		{
-			// The pressure solve overwrites both arrays before reading them.
-			m_Pressure.resize(m_GridDensity.size());
-			m_Divergence.resize(m_GridDensity.size());
-			RebuildParticleBuckets();
+			m_PreviousContainerTransform = m_ContainerTransform;
+			m_HasPreviousContainerTransform = true;
+			m_PendingAngularDelta = Vector3::Zero();
+			m_PendingLinearDelta = Vector3::Zero();
+			m_PreviousAngularVelocity = Vector3::Zero();
+			m_PreviousLinearVelocity = Vector3::Zero();
+			m_ParticleCount = m_Particles.size();
+			m_GPUParticlesDirty = true;
+			m_CPUParticlesStale = false;
+			RebuildRenderParticlesFromCPU();
+			if (m_GPUBackend)
+			{
+				SyncParticlesToGPU();
+			}
 		});
 	}
 
 	bool FluidSimulation::Initialize(const FluidSimulationSettings& Settings)
 	{
 		const Vector3 Extent = Settings.BoundsMax - Settings.BoundsMin;
-		const bool ValidMethod = Settings.Method == FluidSimulationMethod::Eulerian
-			|| Settings.Method == FluidSimulationMethod::Lagrangian;
-		if (!ValidMethod || !IsFiniteVector(Settings.BoundsMin) || !IsFiniteVector(Settings.BoundsMax)
-			|| !IsFiniteVector(Extent)
-			|| !IsFiniteVector(Settings.Gravity) || !IsFiniteFloat(Settings.RestDensity)
-			|| !IsFiniteFloat(Settings.DynamicViscosity) || !IsFiniteFloat(Settings.PressureStiffness)
-			|| !IsFiniteFloat(Settings.ParticleSpacing) || !IsFiniteFloat(Settings.SmoothingRadius)
-			|| !IsFiniteFloat(Settings.BoundaryRestitution) || !IsFiniteFloat(Settings.BoundaryFriction)
-			|| !IsFiniteFloat(Settings.MaxTimeStep)
+		if (!IsFiniteVector(Settings.BoundsMin) || !IsFiniteVector(Settings.BoundsMax)
+			|| !IsFiniteVector(Extent) || !IsFiniteVector(Settings.Gravity)
+			|| !IsFiniteFloat(Settings.RestDensity) || !IsFiniteFloat(Settings.DynamicViscosity)
+			|| !IsFiniteFloat(Settings.ParticleSpacing) || !IsFiniteFloat(Settings.MaxTimeStep)
 			|| !(Extent.x > 0.0f && Extent.y > 0.0f && Extent.z > 0.0f)
-			|| Settings.Resolution.x < 3 || Settings.Resolution.y < 3 || Settings.Resolution.z < 3
-			|| Settings.Resolution.x > 2048 || Settings.Resolution.y > 2048 || Settings.Resolution.z > 2048
-			|| Settings.RestDensity <= 0.0f || Settings.RestDensity > 1.0e9f
-			|| Settings.DynamicViscosity < 0.0f || Settings.DynamicViscosity > 1.0e9f
-			|| Settings.PressureStiffness <= 0.0f || Settings.PressureStiffness > 1.0e12f
-			|| Settings.ParticleSpacing <= 0.0f
-			|| Settings.SmoothingRadius < Settings.ParticleSpacing
-			|| Settings.ParticleSpacing > Extent.x || Settings.ParticleSpacing > Extent.y
-			|| Settings.ParticleSpacing > Extent.z
-			|| Settings.BoundaryRestitution < 0.0f || Settings.BoundaryRestitution > 1.0f
-			|| Settings.BoundaryFriction < 0.0f || Settings.BoundaryFriction > 1.0f
-			|| Settings.MaxTimeStep < 1.0e-6f || Settings.MaxSubsteps < 1
-			|| Settings.MaxSubsteps > 4096 || Settings.PressureIterations < 1
-			|| Settings.PressureIterations > 4096)
+			|| Settings.Resolution.x < 4 || Settings.Resolution.y < 4 || Settings.Resolution.z < 4
+			|| Settings.Resolution.x > 512 || Settings.Resolution.y > 512 || Settings.Resolution.z > 512
+			|| Settings.RestDensity <= 0.0f || Settings.DynamicViscosity < 0.0f
+			|| Settings.ParticleSpacing <= 0.0f || Settings.MaxTimeStep < 1.0e-5f
+			|| Settings.MaxSubsteps < 1 || Settings.MaxSubsteps > 128
+			|| Settings.PressureIterations < 1 || Settings.PressureIterations > 256)
 		{
 			return false;
 		}
 
-		const size_t ResolutionX = (size_t)Settings.Resolution.x;
-		const size_t ResolutionY = (size_t)Settings.Resolution.y;
-		const size_t ResolutionZ = (size_t)Settings.Resolution.z;
-		const size_t MaxCellCount = (size_t)16 * 1024 * 1024;
-		if (ResolutionX > MaxCellCount / ResolutionY
-			|| ResolutionX * ResolutionY > MaxCellCount / ResolutionZ)
-		{
-			return false;
-		}
-		const size_t CellCount = ResolutionX * ResolutionY * ResolutionZ;
-		const double ParticleCountX = std::ceil((double)Extent.x / (double)Settings.ParticleSpacing);
-		const double ParticleCountY = std::ceil((double)Extent.y / (double)Settings.ParticleSpacing);
-		const double ParticleCountZ = std::ceil((double)Extent.z / (double)Settings.ParticleSpacing);
-		if (ParticleCountX > 1024.0 || ParticleCountY > 1024.0 || ParticleCountZ > 1024.0
-			|| ParticleCountX * ParticleCountY * ParticleCountZ > 4.0 * 1024.0 * 1024.0)
+		const size_t NX = (size_t)Settings.Resolution.x;
+		const size_t NY = (size_t)Settings.Resolution.y;
+		const size_t NZ = (size_t)Settings.Resolution.z;
+		const size_t MaxCells = (size_t)4 * 1024 * 1024;
+		if (NX > MaxCells / NY || NX * NY > MaxCells / NZ)
 		{
 			return false;
 		}
 
 		m_Settings = Settings;
-		m_BackendResult.RequestedBackend = Settings.Backend;
-		m_BackendResult.Backend = IsFluidBackendAvailable(Settings.Backend)
-			? Settings.Backend : FluidBackend::CPU;
-		m_BackendResult.UsedFallback = m_BackendResult.Backend != Settings.Backend;
+		m_Settings.FlipRatio = ClampFloat(Settings.FlipRatio, 0.0f, 0.995f);
+		m_Settings.DensityCorrectionStiffness = ClampFloat(Settings.DensityCorrectionStiffness, 0.0f, 1.5f);
+		m_Settings.WallAdhesion = ClampFloat(Settings.WallAdhesion, 0.0f, 1.0f);
+		m_Settings.FoamDecay = std::max(0.05f, Settings.FoamDecay);
+		m_Settings.BoundaryRestitution = ClampFloat(Settings.BoundaryRestitution, 0.0f, 1.0f);
+		m_Settings.BoundaryFriction = ClampFloat(Settings.BoundaryFriction, 0.0f, 1.0f);
+
+		m_CellSize = Vector3(
+			Extent.x / (float)Settings.Resolution.x,
+			Extent.y / (float)Settings.Resolution.y,
+			Extent.z / (float)Settings.Resolution.z);
+		const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
+		const float SpacingVolume = Settings.ParticleSpacing * Settings.ParticleSpacing * Settings.ParticleSpacing;
+		m_TargetParticlesPerCell = std::max(1.0f, CellVolume / std::max(SpacingVolume, 1.0e-8f));
+
+		m_ContainerTransform = Transform::Identity();
+		m_PreviousContainerTransform = Transform::Identity();
+		m_HasPreviousContainerTransform = false;
+		m_PendingAngularDelta = Vector3::Zero();
+		m_PendingLinearDelta = Vector3::Zero();
+		m_PreviousAngularVelocity = Vector3::Zero();
+		m_PreviousLinearVelocity = Vector3::Zero();
+		m_TimeRemainder = 0.0f;
+		m_LastMaxDivergence = 0.0f;
+		m_LastSolveMilliseconds = 0.0f;
+		m_ParticleCount = 0;
+		m_BackendError.clear();
+		m_Particles.clear();
+		m_RenderParticles.clear();
+		m_RigidObstacles.clear();
+		m_PendingImpulses.clear();
+
+		// Allocate CPU MAC grid buffers
+		const size_t CellCount = NX * NY * NZ;
+		const size_t UCount = (NX + 1) * NY * NZ;
+		const size_t VCount = NX * (NY + 1) * NZ;
+		const size_t WCount = NX * NY * (NZ + 1);
+		m_U.assign(UCount, 0.0f);
+		m_V.assign(VCount, 0.0f);
+		m_W.assign(WCount, 0.0f);
+		m_OldU.assign(UCount, 0.0f);
+		m_OldV.assign(VCount, 0.0f);
+		m_OldW.assign(WCount, 0.0f);
+		m_WeightU.assign(UCount, 0.0f);
+		m_WeightV.assign(VCount, 0.0f);
+		m_WeightW.assign(WCount, 0.0f);
+		m_ValidU.assign(UCount, 0);
+		m_ValidV.assign(VCount, 0);
+		m_ValidW.assign(WCount, 0);
+		m_CellType.assign(CellCount, kCellAir);
+		m_CellDensity.assign(CellCount, 0.0f);
+		m_Divergence.assign(CellCount, 0.0f);
+		m_Pressure.assign(CellCount, 0.0f);
+		m_CgResidual.assign(CellCount, 0.0f);
+		m_CgPreconditioned.assign(CellCount, 0.0f);
+		m_CgSearch.assign(CellCount, 0.0f);
+		m_CgProduct.assign(CellCount, 0.0f);
+
+		// Build multigrid level dimensions
+		m_MultigridLevels.clear();
+		Vector3i LevelRes = Settings.Resolution;
+		Vector3 LevelCell = m_CellSize;
+		for (int Level = 0; Level < 4; ++Level)
+		{
+			MultigridLevel Data;
+			Data.Resolution = LevelRes;
+			Data.CellSize = LevelCell;
+			const size_t LevelCount = (size_t)LevelRes.x * (size_t)LevelRes.y * (size_t)LevelRes.z;
+			Data.CellType.assign(LevelCount, kCellAir);
+			Data.Pressure.assign(LevelCount, 0.0f);
+			Data.Rhs.assign(LevelCount, 0.0f);
+			Data.Residual.assign(LevelCount, 0.0f);
+			m_MultigridLevels.push_back(std::move(Data));
+			if (LevelRes.x < 8 || LevelRes.y < 8 || LevelRes.z < 8
+				|| (LevelRes.x % 2) != 0 || (LevelRes.y % 2) != 0 || (LevelRes.z % 2) != 0)
+			{
+				break;
+			}
+			LevelRes = Vector3i(LevelRes.x / 2, LevelRes.y / 2, LevelRes.z / 2);
+			LevelCell = LevelCell * 2.0f;
+		}
+
+		m_CouplingResolution = Vector3i(
+			std::max(1, Settings.Resolution.x / 2),
+			std::max(1, Settings.Resolution.y / 2),
+			std::max(1, Settings.Resolution.z / 2));
+		const size_t CouplingCount = (size_t)m_CouplingResolution.x
+			* (size_t)m_CouplingResolution.y * (size_t)m_CouplingResolution.z;
+		m_CouplingDensity.assign(CouplingCount, 0.0f);
+		m_CouplingVelocity.assign(CouplingCount, Vector3::Zero());
+
+		SetupGPUBackend();
 		if (m_BackendResult.UsedFallback && !Settings.AllowBackendFallback)
 		{
 			m_Initialized = false;
 			return false;
 		}
-		m_CellSize = Vector3(Extent.x / (float)Settings.Resolution.x,
-			Extent.y / (float)Settings.Resolution.y, Extent.z / (float)Settings.Resolution.z);
-		m_ContainerTransform = Transform::Identity();
-		m_GridDensity.assign(CellCount, 0.0f);
-		m_GridVelocity.assign(CellCount, Vector3::Zero());
-		m_Pressure.assign(CellCount, 0.0f);
-		m_Divergence.assign(CellCount, 0.0f);
-		m_Particles.clear();
-		m_ParticleBuckets.clear();
-		m_TimeRemainder = 0.0f;
+
+		m_GPUParticlesDirty = true;
+		m_CPUParticlesStale = false;
 		m_Initialized = true;
 		return true;
 	}
 
+	void FluidSimulation::SetupGPUBackend()
+	{
+		m_GPUBackend.reset();
+		m_BackendResult.RequestedBackend = m_Settings.Backend;
+		m_BackendResult.Backend = FluidBackend::CPU;
+		m_BackendResult.UsedFallback = false;
+		m_BackendError.clear();
+
+		FluidFlipGridParams GridParams;
+		GridParams.BoundsMin = m_Settings.BoundsMin;
+		GridParams.BoundsMax = m_Settings.BoundsMax;
+		GridParams.Resolution = m_Settings.Resolution;
+		GridParams.CellSize = m_CellSize;
+		GridParams.RestDensity = m_Settings.RestDensity;
+		GridParams.ParticleSpacing = m_Settings.ParticleSpacing;
+		GridParams.TargetParticlesPerCell = m_TargetParticlesPerCell;
+
+		struct TryBackendCallable
+		{
+			FluidSimulation* Owner;
+			const FluidFlipGridParams& GridParams;
+			std::unique_ptr<FluidFlipGPUBackend>& Backend;
+			FluidBackendResult& Result;
+			std::string& ErrorOut;
+			FluidBackend Requested;
+
+			bool operator()(FluidBackend Candidate) const
+			{
+				std::unique_ptr<FluidFlipGPUBackend> Instance;
+				if (Candidate == FluidBackend::CUDA && IsFluidFlipCUDAAvailable())
+				{
+					Instance = CreateFluidFlipCUDA();
+				}
+				else if (Candidate == FluidBackend::ComputeShader && IsFluidFlipDX11Available())
+				{
+					Instance = CreateFluidFlipDX11();
+				}
+				else if (Candidate == FluidBackend::Metal && IsFluidFlipMetalAvailable())
+				{
+					Instance = CreateFluidFlipMetal();
+				}
+				if (!Instance)
+				{
+					return false;
+				}
+				std::string Error;
+				if (!Instance->Initialize(GridParams, Error))
+				{
+					ErrorOut = Error;
+					return false;
+				}
+				Backend = std::move(Instance);
+				Result.Backend = Candidate;
+				Result.UsedFallback = (Candidate != Requested);
+				return true;
+			}
+		};
+		TryBackendCallable TryBackend{ this, GridParams, m_GPUBackend, m_BackendResult, m_BackendError, m_Settings.Backend };
+
+		if (m_Settings.Backend == FluidBackend::CUDA
+			|| m_Settings.Backend == FluidBackend::ComputeShader
+			|| m_Settings.Backend == FluidBackend::Metal)
+		{
+			if (TryBackend(m_Settings.Backend))
+			{
+				return;
+			}
+			if (m_Settings.AllowBackendFallback)
+			{
+				const FluidBackend Fallbacks[3] = {
+					FluidBackend::CUDA,
+					FluidBackend::ComputeShader,
+					FluidBackend::Metal
+				};
+				for (int Index = 0; Index < 3; ++Index)
+				{
+					if (Fallbacks[Index] != m_Settings.Backend && TryBackend(Fallbacks[Index]))
+					{
+						return;
+					}
+				}
+			}
+			m_BackendResult.Backend = FluidBackend::CPU;
+			m_BackendResult.UsedFallback = true;
+			return;
+		}
+
+		if (m_Settings.Backend == FluidBackend::SIMD)
+		{
+			m_BackendResult.Backend = FluidBackend::SIMD;
+			m_BackendResult.UsedFallback = false;
+			return;
+		}
+
+		m_BackendResult.Backend = FluidBackend::CPU;
+		m_BackendResult.UsedFallback = (m_Settings.Backend != FluidBackend::CPU);
+	}
+
 	void FluidSimulation::Reset()
 	{
-		std::fill(m_GridDensity.begin(), m_GridDensity.end(), 0.0f);
-		std::fill(m_GridVelocity.begin(), m_GridVelocity.end(), Vector3::Zero());
-		std::fill(m_Pressure.begin(), m_Pressure.end(), 0.0f);
-		std::fill(m_Divergence.begin(), m_Divergence.end(), 0.0f);
+		std::fill(m_U.begin(), m_U.end(), 0.0f);
+		std::fill(m_V.begin(), m_V.end(), 0.0f);
+		std::fill(m_W.begin(), m_W.end(), 0.0f);
+		std::fill(m_CellDensity.begin(), m_CellDensity.end(), 0.0f);
+		std::fill(m_CellType.begin(), m_CellType.end(), kCellAir);
+		std::fill(m_CouplingDensity.begin(), m_CouplingDensity.end(), 0.0f);
+		std::fill(m_CouplingVelocity.begin(), m_CouplingVelocity.end(), Vector3::Zero());
 		m_Particles.clear();
-		m_ParticleBuckets.clear();
+		m_RenderParticles.clear();
+		m_PendingImpulses.clear();
+		m_PreviousAngularVelocity = Vector3::Zero();
+		m_PreviousLinearVelocity = Vector3::Zero();
+		m_ParticleCount = 0;
 		m_TimeRemainder = 0.0f;
+		m_LastMaxDivergence = 0.0f;
+		m_GPUParticlesDirty = true;
+		m_CPUParticlesStale = false;
 	}
 
 	bool FluidSimulation::SetMethod(FluidSimulationMethod Method, bool PreserveState)
 	{
-		if (!m_Initialized || (Method != FluidSimulationMethod::Eulerian
-			&& Method != FluidSimulationMethod::Lagrangian))
+		if (!m_Initialized)
 		{
 			return false;
 		}
-		if (Method == m_Settings.Method)
-		{
-			return true;
-		}
-
-		if (PreserveState)
-		{
-			if (Method == FluidSimulationMethod::Lagrangian)
-			{
-				ConvertEulerianToLagrangian();
-			}
-			else
-			{
-				ConvertLagrangianToEulerian();
-			}
-		}
-		else
+		if (!PreserveState)
 		{
 			Reset();
 		}
@@ -295,36 +501,24 @@ namespace Riemann
 		return true;
 	}
 
-	int FluidSimulation::GridIndex(int X, int Y, int Z) const
+	int FluidSimulation::CellIndex(int X, int Y, int Z) const
 	{
 		return X + m_Settings.Resolution.x * (Y + m_Settings.Resolution.y * Z);
 	}
 
-	bool FluidSimulation::IsGridCoordinateValid(int X, int Y, int Z) const
+	int FluidSimulation::UFaceIndex(int X, int Y, int Z) const
 	{
-		return X >= 0 && X < m_Settings.Resolution.x
-			&& Y >= 0 && Y < m_Settings.Resolution.y
-			&& Z >= 0 && Z < m_Settings.Resolution.z;
+		return X + (m_Settings.Resolution.x + 1) * (Y + m_Settings.Resolution.y * Z);
 	}
 
-	Vector3 FluidSimulation::GridCellCenter(int X, int Y, int Z) const
+	int FluidSimulation::VFaceIndex(int X, int Y, int Z) const
 	{
-		return m_Settings.BoundsMin + Vector3(
-			((float)X + 0.5f) * m_CellSize.x,
-			((float)Y + 0.5f) * m_CellSize.y,
-			((float)Z + 0.5f) * m_CellSize.z);
+		return X + m_Settings.Resolution.x * (Y + (m_Settings.Resolution.y + 1) * Z);
 	}
 
-	Vector3 FluidSimulation::GridFaceCenter(int X, int Y, int Z, int Component) const
+	int FluidSimulation::WFaceIndex(int X, int Y, int Z) const
 	{
-		Vector3 Position = GridCellCenter(X, Y, Z);
-		if (Component == 0)
-		    Position.x += 0.5f * m_CellSize.x;
-		if (Component == 1)
-		    Position.y += 0.5f * m_CellSize.y;
-		if (Component == 2)
-		    Position.z += 0.5f * m_CellSize.z;
-		return Position;
+		return X + m_Settings.Resolution.x * (Y + m_Settings.Resolution.y * Z);
 	}
 
 	void FluidSimulation::AddFluidBox(const Vector3& Min, const Vector3& Max,
@@ -336,85 +530,57 @@ namespace Riemann
 			return;
 		}
 
-		const Vector3 ClippedMin = Min.Max(m_Settings.BoundsMin);
-		const Vector3 ClippedMax = Max.Min(m_Settings.BoundsMax);
+		SyncParticlesFromGPU();
+
+		const float Margin = 0.5f * m_Settings.ParticleSpacing;
+		const Vector3 ClippedMin = Min.Max(m_Settings.BoundsMin + Vector3(Margin));
+		const Vector3 ClippedMax = Max.Min(m_Settings.BoundsMax - Vector3(Margin));
 		if (!(ClippedMin.x < ClippedMax.x && ClippedMin.y < ClippedMax.y && ClippedMin.z < ClippedMax.z))
 		{
 			return;
 		}
 
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
+		const float Spacing = m_Settings.ParticleSpacing;
+		const float ParticleMass = m_Settings.RestDensity * Spacing * Spacing * Spacing;
+		size_t CountX = 0;
+		size_t CountY = 0;
+		size_t CountZ = 0;
+		if (!CalculateLatticeCounts(ClippedMin, ClippedMax, Spacing, m_Particles.size(),
+			&CountX, &CountY, &CountZ))
 		{
-			std::vector<uint8_t> Added(m_GridDensity.size(), 0);
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			{
-				for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-				{
-					for (int X = 0; X < m_Settings.Resolution.x; ++X)
-					{
-						const Vector3 Center = GridCellCenter(X, Y, Z);
-						if (Center.x >= ClippedMin.x && Center.x <= ClippedMax.x
-							&& Center.y >= ClippedMin.y && Center.y <= ClippedMax.y
-							&& Center.z >= ClippedMin.z && Center.z <= ClippedMax.z)
-						{
-							const int Index = GridIndex(X, Y, Z);
-							m_GridDensity[(size_t)Index] = m_Settings.RestDensity;
-							Added[(size_t)Index] = 1;
-						}
-					}
-				}
-			}
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			{
-				for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-				{
-					for (int X = 0; X < m_Settings.Resolution.x; ++X)
-					{
-						Vector3& FaceVelocity = m_GridVelocity[(size_t)GridIndex(X, Y, Z)];
-						const bool AddedHere = Added[(size_t)GridIndex(X, Y, Z)] != 0;
-						const bool AddedX = X + 1 < m_Settings.Resolution.x
-							&& Added[(size_t)GridIndex(X + 1, Y, Z)] != 0;
-						const bool AddedY = Y + 1 < m_Settings.Resolution.y
-							&& Added[(size_t)GridIndex(X, Y + 1, Z)] != 0;
-						const bool AddedZ = Z + 1 < m_Settings.Resolution.z
-							&& Added[(size_t)GridIndex(X, Y, Z + 1)] != 0;
-						if (AddedHere || AddedX)
-						    FaceVelocity.x = InitialVelocity.x;
-						if (AddedHere || AddedY)
-						    FaceVelocity.y = InitialVelocity.y;
-						if (AddedHere || AddedZ)
-						    FaceVelocity.z = InitialVelocity.z;
-					}
-				}
-			}
-			EnforceEulerianBoundaries();
 			return;
 		}
 
-		const float Spacing = m_Settings.ParticleSpacing;
-		const float ParticleMass = m_Settings.RestDensity * Spacing * Spacing * Spacing;
-		const Vector3 Start = ClippedMin + Vector3(0.5f * Spacing);
-		const Vector3 End = ClippedMax - Vector3(0.5f * Spacing);
-		size_t CountX = 0, CountY = 0, CountZ = 0;
-		if (!CalculateLatticeCounts(Start, End, Spacing, m_Particles.size(), &CountX, &CountY, &CountZ))
-		{
-			return;
-		}
 		m_Particles.reserve(m_Particles.size() + CountX * CountY * CountZ);
+		const Vector3 DomainMin = m_Settings.BoundsMin + Vector3(Margin);
+		const Vector3 DomainMax = m_Settings.BoundsMax - Vector3(Margin);
 		for (size_t IZ = 0; IZ < CountZ; ++IZ)
 		{
-			const float Z = std::min(End.z, (float)((double)Start.z + (double)IZ * (double)Spacing));
+			const float BaseZ = ClippedMin.z + (float)IZ * Spacing;
 			for (size_t IY = 0; IY < CountY; ++IY)
 			{
-				const float Y = std::min(End.y, (float)((double)Start.y + (double)IY * (double)Spacing));
+				const float BaseY = ClippedMin.y + (float)IY * Spacing;
 				for (size_t IX = 0; IX < CountX; ++IX)
 				{
-					const float X = std::min(End.x, (float)((double)Start.x + (double)IX * (double)Spacing));
-					m_Particles.push_back(FluidParticle(Vector3(X, Y, Z), InitialVelocity, ParticleMass));
+					const float BaseX = ClippedMin.x + (float)IX * Spacing;
+					const float JitterX = HashJitter(IX, IY, IZ, 0) * Spacing;
+					const float JitterY = HashJitter(IX, IY, IZ, 1) * Spacing;
+					const float JitterZ = HashJitter(IX, IY, IZ, 2) * Spacing;
+					const Vector3 Pos(
+						ClampFloat(BaseX + JitterX, DomainMin.x, DomainMax.x),
+						ClampFloat(BaseY + JitterY, DomainMin.y, DomainMax.y),
+						ClampFloat(BaseZ + JitterZ, DomainMin.z, DomainMax.z));
+					m_Particles.push_back(FluidParticle(Pos, InitialVelocity, ParticleMass));
 				}
 			}
 		}
-		ComputeParticleDensities();
+
+		m_ParticleCount = m_Particles.size();
+		m_GPUParticlesDirty = true;
+		m_CPUParticlesStale = false;
+		TransferParticlesToGridCPU();
+		RebuildCouplingGridFromCPU();
+		RebuildRenderParticlesFromCPU();
 	}
 
 	void FluidSimulation::AddFluidSphere(const Vector3& Center, float Radius,
@@ -426,81 +592,47 @@ namespace Riemann
 			return;
 		}
 
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
-		{
-			const float RadiusSquared = Radius * Radius;
-			std::vector<uint8_t> Added(m_GridDensity.size(), 0);
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			{
-				for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-				{
-					for (int X = 0; X < m_Settings.Resolution.x; ++X)
-					{
-						if ((GridCellCenter(X, Y, Z) - Center).SquareLength() <= RadiusSquared)
-						{
-							const int Index = GridIndex(X, Y, Z);
-							m_GridDensity[(size_t)Index] = m_Settings.RestDensity;
-							Added[(size_t)Index] = 1;
-						}
-					}
-				}
-			}
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			{
-				for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-				{
-					for (int X = 0; X < m_Settings.Resolution.x; ++X)
-					{
-						Vector3& FaceVelocity = m_GridVelocity[(size_t)GridIndex(X, Y, Z)];
-						const bool AddedHere = Added[(size_t)GridIndex(X, Y, Z)] != 0;
-						const bool AddedX = X + 1 < m_Settings.Resolution.x
-							&& Added[(size_t)GridIndex(X + 1, Y, Z)] != 0;
-						const bool AddedY = Y + 1 < m_Settings.Resolution.y
-							&& Added[(size_t)GridIndex(X, Y + 1, Z)] != 0;
-						const bool AddedZ = Z + 1 < m_Settings.Resolution.z
-							&& Added[(size_t)GridIndex(X, Y, Z + 1)] != 0;
-						if (AddedHere || AddedX)
-						    FaceVelocity.x = InitialVelocity.x;
-						if (AddedHere || AddedY)
-						    FaceVelocity.y = InitialVelocity.y;
-						if (AddedHere || AddedZ)
-						    FaceVelocity.z = InitialVelocity.z;
-					}
-				}
-			}
-			EnforceEulerianBoundaries();
-			return;
-		}
+		SyncParticlesFromGPU();
 
 		const float Spacing = m_Settings.ParticleSpacing;
+		const float Margin = 0.5f * Spacing;
 		const float RadiusSquared = Radius * Radius;
 		const float ParticleMass = m_Settings.RestDensity * Spacing * Spacing * Spacing;
-		const Vector3 Start = (Center - Vector3(Radius)).Max(m_Settings.BoundsMin) + Vector3(0.5f * Spacing);
-		const Vector3 End = (Center + Vector3(Radius)).Min(m_Settings.BoundsMax) - Vector3(0.5f * Spacing);
-		size_t CountX = 0, CountY = 0, CountZ = 0;
+		const Vector3 Start = (Center - Vector3(Radius)).Max(m_Settings.BoundsMin + Vector3(Margin));
+		const Vector3 End = (Center + Vector3(Radius)).Min(m_Settings.BoundsMax - Vector3(Margin));
+		size_t CountX = 0;
+		size_t CountY = 0;
+		size_t CountZ = 0;
 		if (!CalculateLatticeCounts(Start, End, Spacing, m_Particles.size(), &CountX, &CountY, &CountZ))
 		{
 			return;
 		}
+
 		m_Particles.reserve(m_Particles.size() + CountX * CountY * CountZ);
 		for (size_t IZ = 0; IZ < CountZ; ++IZ)
 		{
-			const float Z = std::min(End.z, (float)((double)Start.z + (double)IZ * (double)Spacing));
+			const float Z = Start.z + (float)IZ * Spacing;
 			for (size_t IY = 0; IY < CountY; ++IY)
 			{
-				const float Y = std::min(End.y, (float)((double)Start.y + (double)IY * (double)Spacing));
+				const float Y = Start.y + (float)IY * Spacing;
 				for (size_t IX = 0; IX < CountX; ++IX)
 				{
-					const float X = std::min(End.x, (float)((double)Start.x + (double)IX * (double)Spacing));
-					const Vector3 Position(X, Y, Z);
-					if ((Position - Center).SquareLength() <= RadiusSquared)
+					const float X = Start.x + (float)IX * Spacing;
+					const Vector3 Pos(X, Y, Z);
+					if ((Pos - Center).SquareLength() <= RadiusSquared)
 					{
-						m_Particles.push_back(FluidParticle(Position, InitialVelocity, ParticleMass));
+						m_Particles.push_back(FluidParticle(Pos, InitialVelocity, ParticleMass));
 					}
 				}
 			}
 		}
-		ComputeParticleDensities();
+
+		m_ParticleCount = m_Particles.size();
+		m_GPUParticlesDirty = true;
+		m_CPUParticlesStale = false;
+		TransferParticlesToGridCPU();
+		RebuildCouplingGridFromCPU();
+		RebuildRenderParticlesFromCPU();
 	}
 
 	bool FluidSimulation::SetContainerTransform(const Transform& ContainerTransform)
@@ -514,355 +646,2021 @@ namespace Riemann
 		{
 			return false;
 		}
-		m_ContainerTransform = Transform(ContainerTransform.pos, ContainerTransform.quat.Unit());
+
+		const Transform Normalized(ContainerTransform.pos, ContainerTransform.quat.Unit());
+		if (m_HasPreviousContainerTransform)
+		{
+			const Quaternion DeltaLocal = (m_ContainerTransform.quat.Conjugate() * Normalized.quat).Unit();
+			m_PendingAngularDelta += ExtractRotationVector(DeltaLocal);
+			const Vector3 WorldDeltaPos = Normalized.pos - m_ContainerTransform.pos;
+			m_PendingLinearDelta += Normalized.WorldToLocalDirection(WorldDeltaPos);
+		}
+		m_PreviousContainerTransform = m_ContainerTransform;
+		m_ContainerTransform = Normalized;
+		m_HasPreviousContainerTransform = true;
 		return true;
+	}
+
+	void FluidSimulation::SetRigidObstacles(const std::vector<FluidRigidObstacle>& Obstacles)
+	{
+		m_RigidObstacles = Obstacles;
 	}
 
 	bool FluidSimulation::ApplyImpulse(const Vector3& Position, float Radius, const Vector3& Impulse)
 	{
-		return ApplyLocalImpulse(m_ContainerTransform.WorldToLocal(Position), Radius,
-			m_ContainerTransform.WorldToLocalDirection(Impulse));
-	}
-
-	bool FluidSimulation::ApplyLocalImpulse(const Vector3& Position, float Radius,
-		const Vector3& Impulse)
-	{
 		if (!m_Initialized || !IsFiniteVector(Position) || !IsFiniteFloat(Radius)
-			|| !IsFiniteVector(Impulse) || !(Radius > 0.0f))
+			|| !IsFiniteVector(Impulse) || !(Radius > 0.0f) || m_ParticleCount == 0)
 		{
 			return false;
 		}
-
-		const double MaximumFloat = (double)std::numeric_limits<float>::max();
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
+		if (Impulse.IsZero())
 		{
-			const double CellVolume = (double)m_CellSize.x * (double)m_CellSize.y
-				* (double)m_CellSize.z;
-			if (!(CellVolume > 0.0) || !std::isfinite(CellVolume))
-			    return false;
-			const bool Requested[3] = { Impulse.x != 0.0f, Impulse.y != 0.0f,
-				Impulse.z != 0.0f };
-			if (!Requested[0] && !Requested[1] && !Requested[2])
-			    return true;
-
-			int Begin[3] = { 0, 0, 0 };
-			int End[3] = { -1, -1, -1 };
-			for (int Axis = 0; Axis < 3; ++Axis)
-			{
-				const double MinimumIndex = std::ceil(((double)Position[Axis] - (double)Radius
-					- (double)m_Settings.BoundsMin[Axis]) / (double)m_CellSize[Axis] - 0.5);
-				const double MaximumIndex = std::floor(((double)Position[Axis] + (double)Radius
-					- (double)m_Settings.BoundsMin[Axis]) / (double)m_CellSize[Axis] - 0.5);
-				const int MaximumGridIndex = m_Settings.Resolution[Axis] - 1;
-				if (MaximumIndex < 0.0 || MinimumIndex > (double)MaximumGridIndex)
-				    return false;
-				Begin[Axis] = (int)std::max(0.0, MinimumIndex);
-				End[Axis] = (int)std::min((double)MaximumGridIndex, MaximumIndex);
-			}
-
-			const float ActiveThreshold = m_Settings.RestDensity * 0.001f;
-			double WeightedMass[3] = { 0.0, 0.0, 0.0 };
-			for (int Z = Begin[2]; Z <= End[2]; ++Z)
-			for (int Y = Begin[1]; Y <= End[1]; ++Y)
-			for (int X = Begin[0]; X <= End[0]; ++X)
-			{
-				const int Index = GridIndex(X, Y, Z);
-				const float Density = m_GridDensity[(size_t)Index];
-				if (!std::isfinite(Density) || Density <= ActiveThreshold)
-				    continue;
-				const double Weight = SmoothCompactSupportWeight(GridCellCenter(X, Y, Z), Position, Radius);
-				if (!(Weight > 0.0))
-				    continue;
-				const int Coordinate[3] = { X, Y, Z };
-				for (int Component = 0; Component < 3; ++Component)
-				{
-					if (!Requested[Component]
-						|| Coordinate[Component] + 1 == m_Settings.Resolution[Component]
-						|| !IsFaceFluid(X, Y, Z, Component, ActiveThreshold))
-					{
-						continue;
-					}
-					WeightedMass[Component] += (double)Density * CellVolume * Weight;
-				}
-			}
-			for (int Component = 0; Component < 3; ++Component)
-			{
-				if (Requested[Component] && (!(WeightedMass[Component] > 0.0)
-					|| !std::isfinite(WeightedMass[Component])))
-					return false;
-			}
-
-			for (int Z = Begin[2]; Z <= End[2]; ++Z)
-			for (int Y = Begin[1]; Y <= End[1]; ++Y)
-			for (int X = Begin[0]; X <= End[0]; ++X)
-			{
-				const int Index = GridIndex(X, Y, Z);
-				const float Density = m_GridDensity[(size_t)Index];
-				if (!std::isfinite(Density) || Density <= ActiveThreshold)
-				    continue;
-				const double Weight = SmoothCompactSupportWeight(GridCellCenter(X, Y, Z), Position, Radius);
-				if (!(Weight > 0.0))
-				    continue;
-				const Vector3& Velocity = m_GridVelocity[(size_t)Index];
-				const int Coordinate[3] = { X, Y, Z };
-				for (int Component = 0; Component < 3; ++Component)
-				{
-					if (!Requested[Component]
-						|| Coordinate[Component] + 1 == m_Settings.Resolution[Component]
-						|| !IsFaceFluid(X, Y, Z, Component, ActiveThreshold))
-					{
-						continue;
-					}
-					const double NewValue = (double)Velocity[Component]
-						+ (double)Impulse[Component] * Weight / WeightedMass[Component];
-					if (!std::isfinite(NewValue) || std::fabs(NewValue) > MaximumFloat)
-					    return false;
-				}
-			}
-
-			for (int Z = Begin[2]; Z <= End[2]; ++Z)
-			for (int Y = Begin[1]; Y <= End[1]; ++Y)
-			for (int X = Begin[0]; X <= End[0]; ++X)
-			{
-				const int Index = GridIndex(X, Y, Z);
-				const float Density = m_GridDensity[(size_t)Index];
-				if (!std::isfinite(Density) || Density <= ActiveThreshold)
-				    continue;
-				const double Weight = SmoothCompactSupportWeight(GridCellCenter(X, Y, Z), Position, Radius);
-				if (!(Weight > 0.0))
-				    continue;
-				Vector3& Velocity = m_GridVelocity[(size_t)Index];
-				const int Coordinate[3] = { X, Y, Z };
-				for (int Component = 0; Component < 3; ++Component)
-				{
-					if (!Requested[Component]
-						|| Coordinate[Component] + 1 == m_Settings.Resolution[Component]
-						|| !IsFaceFluid(X, Y, Z, Component, ActiveThreshold))
-					{
-						continue;
-					}
-					Velocity[Component] = (float)((double)Velocity[Component]
-						+ (double)Impulse[Component] * Weight / WeightedMass[Component]);
-				}
-			}
-			EnforceEulerianBoundaries();
 			return true;
 		}
 
-		if (m_Particles.empty())
-		    return false;
-		if (m_ParticleBuckets.empty())
-		    RebuildParticleBuckets();
-		const float BucketSize = m_Settings.SmoothingRadius;
-		int MinimumBucket[3];
-		int MaximumBucket[3];
-		double QueryBucketCount = 1.0;
-		for (int Axis = 0; Axis < 3; ++Axis)
+		const Vector3 LocalPos = m_ContainerTransform.WorldToLocal(Position);
+		const Vector3 LocalImpulse = m_ContainerTransform.WorldToLocalDirection(Impulse);
+		const float SphereVolume = (4.0f / 3.0f) * kPi * Radius * Radius * Radius;
+		const float EffectiveMass = std::max(m_Settings.RestDensity * SphereVolume * 0.35f, 1.0f);
+		Vector3 VelocityDelta = LocalImpulse / EffectiveMass;
+		const float Speed = VelocityDelta.Length();
+		const float MaxKick = 16.0f;
+		if (Speed > MaxKick)
 		{
-			const int DomainMaximum = std::max(0, (int)std::floor(
-				((double)m_Settings.BoundsMax[Axis] - (double)m_Settings.BoundsMin[Axis])
-				/ (double)BucketSize));
-			const double QueryMinimum = std::floor(((double)Position[Axis] - (double)Radius
-				- (double)m_Settings.BoundsMin[Axis]) / (double)BucketSize);
-			const double QueryMaximum = std::floor(((double)Position[Axis] + (double)Radius
-				- (double)m_Settings.BoundsMin[Axis]) / (double)BucketSize);
-			if (QueryMaximum < 0.0 || QueryMinimum > (double)DomainMaximum)
-			    return false;
-			MinimumBucket[Axis] = (int)std::max(0.0, QueryMinimum);
-			MaximumBucket[Axis] = (int)std::min((double)DomainMaximum, QueryMaximum);
-			QueryBucketCount *= (double)(MaximumBucket[Axis] - MinimumBucket[Axis] + 1);
+			VelocityDelta *= (MaxKick / Speed);
 		}
 
-		std::vector<int> CandidateIndices;
-		if (QueryBucketCount > std::max(64.0, 2.0 * (double)m_ParticleBuckets.size()))
-		{
-			CandidateIndices.resize(m_Particles.size());
-			for (size_t ParticleIndex = 0; ParticleIndex < m_Particles.size(); ++ParticleIndex)
-				CandidateIndices[ParticleIndex] = (int)ParticleIndex;
-		}
-		else
-		{
-			for (int Z = MinimumBucket[2]; Z <= MaximumBucket[2]; ++Z)
-			for (int Y = MinimumBucket[1]; Y <= MaximumBucket[1]; ++Y)
-			for (int X = MinimumBucket[0]; X <= MaximumBucket[0]; ++X)
-			{
-				const uint64_t Key = ParticleBucketKey(X, Y, Z);
-				const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
-				if (It != nullptr)
-					CandidateIndices.insert(CandidateIndices.end(), It->Indices.begin(), It->Indices.end());
-			}
-			std::sort(CandidateIndices.begin(), CandidateIndices.end());
-			CandidateIndices.erase(std::unique(CandidateIndices.begin(), CandidateIndices.end()),
-				CandidateIndices.end());
-		}
-
-		double WeightedMass = 0.0;
-		for (int ParticleIndex : CandidateIndices)
-		{
-			const FluidParticle& Particle = m_Particles[(size_t)ParticleIndex];
-			if (!IsFiniteVector(Particle.Position) || !std::isfinite(Particle.Mass)
-				|| !(Particle.Mass > 0.0f))
-			{
-				continue;
-			}
-			const double Weight = SmoothCompactSupportWeight(Particle.Position, Position, Radius);
-			if (Weight > 0.0)
-			    WeightedMass += (double)Particle.Mass * Weight;
-		}
-		if (!(WeightedMass > 0.0) || !std::isfinite(WeightedMass))
-		    return false;
-
-		for (int ParticleIndex : CandidateIndices)
-		{
-			const FluidParticle& Particle = m_Particles[(size_t)ParticleIndex];
-			if (!IsFiniteVector(Particle.Position) || !std::isfinite(Particle.Mass)
-				|| !(Particle.Mass > 0.0f))
-			{
-				continue;
-			}
-			const double Weight = SmoothCompactSupportWeight(Particle.Position, Position, Radius);
-			if (!(Weight > 0.0))
-			    continue;
-			const double NewX = (double)Particle.Velocity.x + (double)Impulse.x * Weight / WeightedMass;
-			const double NewY = (double)Particle.Velocity.y + (double)Impulse.y * Weight / WeightedMass;
-			const double NewZ = (double)Particle.Velocity.z + (double)Impulse.z * Weight / WeightedMass;
-			if (!std::isfinite(NewX) || !std::isfinite(NewY) || !std::isfinite(NewZ)
-				|| std::fabs(NewX) > MaximumFloat || std::fabs(NewY) > MaximumFloat
-				|| std::fabs(NewZ) > MaximumFloat)
-			{
-				return false;
-			}
-		}
-
-		for (int ParticleIndex : CandidateIndices)
-		{
-			FluidParticle& Particle = m_Particles[(size_t)ParticleIndex];
-			if (!IsFiniteVector(Particle.Position) || !std::isfinite(Particle.Mass)
-				|| !(Particle.Mass > 0.0f))
-			{
-				continue;
-			}
-			const double Weight = SmoothCompactSupportWeight(Particle.Position, Position, Radius);
-			if (!(Weight > 0.0))
-			    continue;
-			Particle.Velocity.x = (float)((double)Particle.Velocity.x
-				+ (double)Impulse.x * Weight / WeightedMass);
-			Particle.Velocity.y = (float)((double)Particle.Velocity.y
-				+ (double)Impulse.y * Weight / WeightedMass);
-			Particle.Velocity.z = (float)((double)Particle.Velocity.z
-				+ (double)Impulse.z * Weight / WeightedMass);
-		}
+		PendingLocalImpulse Item;
+		Item.Position = LocalPos;
+		Item.VelocityDelta = VelocityDelta;
+		Item.Radius = Radius;
+		m_PendingImpulses.push_back(Item);
 		return true;
+	}
+
+	void FluidSimulation::SyncParticlesToGPU()
+	{
+		if (!m_GPUBackend || !m_GPUParticlesDirty)
+		{
+			return;
+		}
+		std::string Error;
+		if (!m_GPUBackend->UploadParticles(m_Particles, Error))
+		{
+			m_BackendError = Error;
+			m_GPUBackend.reset();
+			m_BackendResult.Backend = FluidBackend::CPU;
+			m_BackendResult.UsedFallback = true;
+			m_CPUParticlesStale = false;
+			return;
+		}
+		m_GPUParticlesDirty = false;
+		m_CPUParticlesStale = false;
+	}
+
+	void FluidSimulation::SyncParticlesFromGPU() const
+	{
+		if (!m_GPUBackend || !m_CPUParticlesStale)
+		{
+			return;
+		}
+		std::string Error;
+		if (m_GPUBackend->DownloadParticles(m_Particles, Error))
+		{
+			m_ParticleCount = m_Particles.size();
+			m_CPUParticlesStale = false;
+		}
+	}
+
+	const std::vector<FluidParticle>& FluidSimulation::GetParticles() const
+	{
+		SyncParticlesFromGPU();
+		return m_Particles;
+	}
+
+	void FluidSimulation::BuildLocalObstacles(std::vector<LocalObstacle>* OutObstacles) const
+	{
+		OutObstacles->clear();
+		OutObstacles->reserve(m_RigidObstacles.size());
+		for (size_t Index = 0; Index < m_RigidObstacles.size(); ++Index)
+		{
+			const FluidRigidObstacle& Src = m_RigidObstacles[Index];
+			LocalObstacle Dst;
+			Dst.Type = (int)Src.Type;
+			Dst.Position = m_ContainerTransform.WorldToLocal(Src.Position);
+			Dst.Rotation = (m_ContainerTransform.quat.Conjugate() * Src.Rotation).Unit();
+			Dst.HalfExtent = Src.HalfExtent;
+			Dst.LinearVelocity = m_ContainerTransform.WorldToLocalDirection(Src.LinearVelocity);
+			Dst.AngularVelocity = m_ContainerTransform.WorldToLocalDirection(Src.AngularVelocity);
+			Dst.Radius = Src.Radius;
+			OutObstacles->push_back(Dst);
+		}
+	}
+
+	float FluidSimulation::EvaluateObstacleSDF(const LocalObstacle& Obstacle, const Vector3& Point,
+		Vector3* OutNormal, Vector3* OutSurfaceVelocity) const
+	{
+		const Vector3 Rel = Point - Obstacle.Position;
+		if (OutSurfaceVelocity != nullptr)
+		{
+			*OutSurfaceVelocity = Obstacle.LinearVelocity + Obstacle.AngularVelocity.Cross(Rel);
+		}
+
+		if (Obstacle.Type == (int)FluidRigidObstacle::Sphere)
+		{
+			const float Dist = Rel.Length();
+			if (OutNormal != nullptr)
+			{
+				*OutNormal = Dist > 1.0e-6f ? (Rel / Dist) : Vector3::UnitY();
+			}
+			return Dist - Obstacle.Radius;
+		}
+
+		// Oriented box SDF in obstacle local frame
+		const Vector3 LocalP = Obstacle.Rotation.Conjugate() * Rel;
+		const Vector3 Q(
+			std::fabs(LocalP.x) - Obstacle.HalfExtent.x,
+			std::fabs(LocalP.y) - Obstacle.HalfExtent.y,
+			std::fabs(LocalP.z) - Obstacle.HalfExtent.z);
+		const Vector3 Outside(std::max(Q.x, 0.0f), std::max(Q.y, 0.0f), std::max(Q.z, 0.0f));
+		const float OutsideDist = Outside.Length();
+		const float InsideDist = std::min(std::max(Q.x, std::max(Q.y, Q.z)), 0.0f);
+		const float SignedDist = OutsideDist + InsideDist;
+
+		if (OutNormal != nullptr)
+		{
+			Vector3 LocalNormal = Vector3::UnitY();
+			if (OutsideDist > 1.0e-6f)
+			{
+				LocalNormal = Vector3(
+					LocalP.x >= 0.0f ? Outside.x : -Outside.x,
+					LocalP.y >= 0.0f ? Outside.y : -Outside.y,
+					LocalP.z >= 0.0f ? Outside.z : -Outside.z) / OutsideDist;
+			}
+			else
+			{
+				if (Q.x >= Q.y && Q.x >= Q.z)
+				{
+					LocalNormal = Vector3(LocalP.x >= 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f);
+				}
+				else if (Q.y >= Q.z)
+				{
+					LocalNormal = Vector3(0.0f, LocalP.y >= 0.0f ? 1.0f : -1.0f, 0.0f);
+				}
+				else
+				{
+					LocalNormal = Vector3(0.0f, 0.0f, LocalP.z >= 0.0f ? 1.0f : -1.0f);
+				}
+			}
+			*OutNormal = (Obstacle.Rotation * LocalNormal).SafeUnit();
+		}
+		return SignedDist;
 	}
 
 	void FluidSimulation::Step(float DeltaTime)
 	{
-		if (!m_Initialized || !(DeltaTime > 0.0f) || !std::isfinite(DeltaTime))
+		if (!m_Initialized || !(DeltaTime > 0.0f) || !std::isfinite(DeltaTime) || m_ParticleCount == 0)
 		{
+			m_PendingAngularDelta = Vector3::Zero();
+			m_PendingLinearDelta = Vector3::Zero();
+			m_PendingImpulses.clear();
 			return;
 		}
 
-		m_TimeRemainder = DeltaTime > std::numeric_limits<float>::max() - m_TimeRemainder
-			? std::numeric_limits<float>::max() : m_TimeRemainder + DeltaTime;
-		const float MaximumDuration = m_Settings.MaxTimeStep * (float)m_Settings.MaxSubsteps;
-		const float SimulatedDuration = std::min(m_TimeRemainder, MaximumDuration);
+		const std::chrono::steady_clock::time_point StartClock = std::chrono::steady_clock::now();
+
+		m_TimeRemainder += DeltaTime;
+		const float MaxDuration = m_Settings.MaxTimeStep * (float)m_Settings.MaxSubsteps;
+		const float SimulatedDuration = std::min(m_TimeRemainder, MaxDuration);
 		const int SubstepCount = std::max(1, std::min(m_Settings.MaxSubsteps,
 			(int)std::ceil(SimulatedDuration / m_Settings.MaxTimeStep)));
-		const float TimeStep = SimulatedDuration / (float)SubstepCount;
+		const float SubDt = SimulatedDuration / (float)SubstepCount;
+		m_TimeRemainder = std::max(0.0f, m_TimeRemainder - SimulatedDuration);
+
+		Vector3 AngularVelocity = m_PendingAngularDelta / std::max(SimulatedDuration, 1.0e-4f);
+		const float AngularSpeed = AngularVelocity.Length();
+		const float MaxAngularSpeed = 6.5f;
+		if (AngularSpeed > MaxAngularSpeed)
+		{
+			AngularVelocity *= (MaxAngularSpeed / AngularSpeed);
+		}
+		Vector3 DeltaAngularVelocity = AngularVelocity - m_PreviousAngularVelocity;
+		m_PreviousAngularVelocity = AngularVelocity;
+		const float DeltaAngSpeed = DeltaAngularVelocity.Length();
+		const float MaxDeltaAngSpeed = 3.5f;
+		if (DeltaAngSpeed > MaxDeltaAngSpeed)
+		{
+			DeltaAngularVelocity *= (MaxDeltaAngSpeed / DeltaAngSpeed);
+		}
+
+		const float SafeDuration = std::max(SimulatedDuration, 1.0e-4f);
+		Vector3 LinearVelocity = m_PendingLinearDelta / SafeDuration;
+		const float LinearSpeed = LinearVelocity.Length();
+		const float MaxLinearSpeed = 25.0f;
+		if (LinearSpeed > MaxLinearSpeed)
+		{
+			LinearVelocity *= (MaxLinearSpeed / LinearSpeed);
+		}
+		Vector3 DeltaLinearVelocity = LinearVelocity - m_PreviousLinearVelocity;
+		m_PreviousLinearVelocity = LinearVelocity;
+		const float DeltaLinSpeed = DeltaLinearVelocity.Length();
+		const float MaxDeltaLinSpeed = 12.0f;
+		if (DeltaLinSpeed > MaxDeltaLinSpeed)
+		{
+			DeltaLinearVelocity *= (MaxDeltaLinSpeed / DeltaLinSpeed);
+		}
+		const Vector3 LinearAcceleration = -DeltaLinearVelocity / SafeDuration;
+		m_PendingAngularDelta = Vector3::Zero();
+		m_PendingLinearDelta = Vector3::Zero();
+
+		std::vector<LocalObstacle> LocalObstacles;
+		BuildLocalObstacles(&LocalObstacles);
+
+		if (m_GPUBackend)
+		{
+			SyncParticlesToGPU();
+		}
+
+		if (m_GPUBackend)
+		{
+			FluidFlipStepParams StepParams;
+			StepParams.DeltaTime = SubDt;
+			StepParams.Substeps = SubstepCount;
+			StepParams.LocalGravity = m_ContainerTransform.WorldToLocalDirection(m_Settings.Gravity) + LinearAcceleration;
+			StepParams.AngularVelocity = DeltaAngularVelocity;
+			StepParams.PivotLocal = (m_Settings.BoundsMin + m_Settings.BoundsMax) * 0.5f;
+			StepParams.DynamicViscosity = m_Settings.DynamicViscosity;
+			StepParams.FlipRatio = m_Settings.FlipRatio;
+			StepParams.DensityCorrectionStiffness = m_Settings.DensityCorrectionStiffness;
+			StepParams.BoundaryRestitution = m_Settings.BoundaryRestitution;
+			StepParams.BoundaryFriction = m_Settings.BoundaryFriction;
+			StepParams.WallAdhesion = m_Settings.WallAdhesion;
+			StepParams.FoamDecay = m_Settings.FoamDecay;
+			StepParams.PressureIterations = m_Settings.PressureIterations;
+			StepParams.OpenTopBoundary = m_Settings.OpenTopBoundary;
+
+			std::vector<FluidFlipLocalObstacle> GPUObstacles;
+			GPUObstacles.reserve(LocalObstacles.size());
+			for (size_t Index = 0; Index < LocalObstacles.size(); ++Index)
+			{
+				const LocalObstacle& Src = LocalObstacles[Index];
+				FluidFlipLocalObstacle Dst = {};
+				Dst.Type = Src.Type;
+				Dst.Radius = Src.Radius;
+				Dst.Position = Src.Position;
+				Dst.Rotation = Src.Rotation;
+				Dst.HalfExtent = Src.HalfExtent;
+				Dst.LinearVelocity = Src.LinearVelocity;
+				Dst.AngularVelocity = Src.AngularVelocity;
+				GPUObstacles.push_back(Dst);
+			}
+
+			std::vector<FluidFlipImpulse> GPUImpulses;
+			GPUImpulses.reserve(m_PendingImpulses.size());
+			for (size_t Index = 0; Index < m_PendingImpulses.size(); ++Index)
+			{
+				FluidFlipImpulse Dst = {};
+				Dst.Position = m_PendingImpulses[Index].Position;
+				Dst.Radius = m_PendingImpulses[Index].Radius;
+				Dst.VelocityDelta = m_PendingImpulses[Index].VelocityDelta;
+				GPUImpulses.push_back(Dst);
+			}
+			m_PendingImpulses.clear();
+
+			std::string Error;
+			if (m_GPUBackend->Step(StepParams, GPUObstacles, GPUImpulses,
+				m_RenderParticles, m_CouplingDensity, m_CouplingVelocity,
+				m_CouplingResolution, m_LastMaxDivergence, Error))
+			{
+				m_ParticleCount = m_RenderParticles.size();
+				m_CPUParticlesStale = true;
+				m_BackendError.clear();
+				const std::chrono::steady_clock::time_point EndClock = std::chrono::steady_clock::now();
+				m_LastSolveMilliseconds = std::chrono::duration<float, std::milli>(EndClock - StartClock).count();
+				return;
+			}
+
+			m_BackendError = Error;
+			if (!m_Settings.AllowBackendFallback)
+			{
+				m_Initialized = false;
+				return;
+			}
+			SyncParticlesFromGPU();
+			m_CPUParticlesStale = false;
+			m_GPUBackend.reset();
+			m_BackendResult.Backend = FluidBackend::CPU;
+			m_BackendResult.UsedFallback = true;
+		}
+
+		// CPU / SIMD path
+		const Vector3 SubDeltaAngular = DeltaAngularVelocity / (float)SubstepCount;
 		for (int Substep = 0; Substep < SubstepCount; ++Substep)
 		{
-			if (m_Settings.Method == FluidSimulationMethod::Eulerian)
+			StepFlipCPU(SubDt, AngularVelocity, SubDeltaAngular, LinearAcceleration, LocalObstacles);
+			m_PendingImpulses.clear();
+		}
+		m_CPUParticlesStale = false;
+		RebuildCouplingGridFromCPU();
+		RebuildRenderParticlesFromCPU();
+
+		const std::chrono::steady_clock::time_point EndClock = std::chrono::steady_clock::now();
+		m_LastSolveMilliseconds = std::chrono::duration<float, std::milli>(EndClock - StartClock).count();
+	}
+
+	void FluidSimulation::StepFlipCPU(float DeltaTime, const Vector3& AngularVelocity,
+		const Vector3& DeltaAngularVelocity, const Vector3& LinearAcceleration,
+		const std::vector<LocalObstacle>& Obstacles)
+	{
+		const Vector3 Pivot = (m_Settings.BoundsMin + m_Settings.BoundsMax) * 0.5f;
+		const bool HasAngularSpeed = AngularVelocity.SquareLength() > 1.0e-8f;
+		const bool HasAngularDelta = DeltaAngularVelocity.SquareLength() > 1.0e-8f;
+		const bool HasInertia = HasAngularSpeed || HasAngularDelta;
+		const bool HasImpulses = !m_PendingImpulses.empty();
+		if (HasInertia || HasImpulses)
+		{
+			FluidParallelFor((int)m_Particles.size(), [&](int Index)
 			{
-				StepEulerian(TimeStep);
+				FluidParticle& P = m_Particles[(size_t)Index];
+				if (HasInertia)
+				{
+					const Vector3 Rel = P.Position - Pivot;
+					Vector3 InertialKick = Vector3::Zero();
+					if (HasAngularDelta)
+					{
+						InertialKick -= DeltaAngularVelocity.Cross(Rel) * 0.65f;
+					}
+					if (HasAngularSpeed)
+					{
+						const Vector3 Centrifugal = -AngularVelocity.Cross(AngularVelocity.Cross(Rel));
+						const Vector3 Coriolis = -2.0f * AngularVelocity.Cross(P.Velocity);
+						InertialKick += (Centrifugal + Coriolis) * DeltaTime;
+					}
+					P.Velocity += InertialKick;
+				}
+				if (HasImpulses)
+				{
+					for (size_t ImpIdx = 0; ImpIdx < m_PendingImpulses.size(); ++ImpIdx)
+					{
+						const PendingLocalImpulse& Imp = m_PendingImpulses[ImpIdx];
+						const Vector3 Diff = P.Position - Imp.Position;
+						const float DistSq = Diff.SquareLength();
+						const float RadSq = Imp.Radius * Imp.Radius;
+						if (DistSq < RadSq)
+						{
+							const float W = 1.0f - std::sqrt(DistSq) / Imp.Radius;
+							const float SmoothW = W * W * (3.0f - 2.0f * W);
+							P.Velocity += Imp.VelocityDelta * SmoothW;
+							const float ImpSpeedSq = Imp.VelocityDelta.SquareLength();
+							if (SmoothW > 0.25f && ImpSpeedSq > 6.25f)
+							{
+								const float FoamKick = std::min(0.75f, (std::sqrt(ImpSpeedSq) - 2.5f) * 0.20f);
+								P.Foam = std::min(1.0f, P.Foam + SmoothW * FoamKick);
+							}
+						}
+					}
+				}
+			});
+		}
+
+		const Vector3 LocalGravity = m_ContainerTransform.WorldToLocalDirection(m_Settings.Gravity) + LinearAcceleration;
+		TransferParticlesToGridCPU();
+		ApplyForcesAndBoundariesCPU(DeltaTime, LocalGravity, Obstacles);
+		SolvePressureMGPCGCPU(DeltaTime);
+		ProjectVelocitiesCPU();
+		ExtrapolateVelocitiesCPU(4);
+		TransferGridToParticlesAndAdvectCPU(DeltaTime, LocalGravity, Obstacles);
+	}
+
+	void FluidSimulation::TransferParticlesToGridCPU()
+	{
+		std::fill(m_U.begin(), m_U.end(), 0.0f);
+		std::fill(m_V.begin(), m_V.end(), 0.0f);
+		std::fill(m_W.begin(), m_W.end(), 0.0f);
+		std::fill(m_WeightU.begin(), m_WeightU.end(), 0.0f);
+		std::fill(m_WeightV.begin(), m_WeightV.end(), 0.0f);
+		std::fill(m_WeightW.begin(), m_WeightW.end(), 0.0f);
+		std::fill(m_CellDensity.begin(), m_CellDensity.end(), 0.0f);
+		std::fill(m_CellType.begin(), m_CellType.end(), kCellAir);
+
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const float InvDX = 1.0f / m_CellSize.x;
+		const float InvDY = 1.0f / m_CellSize.y;
+		const float InvDZ = 1.0f / m_CellSize.z;
+
+		for (size_t Index = 0; Index < m_Particles.size(); ++Index)
+		{
+			const FluidParticle& P = m_Particles[Index];
+			const float GX = (P.Position.x - m_Settings.BoundsMin.x) * InvDX;
+			const float GY = (P.Position.y - m_Settings.BoundsMin.y) * InvDY;
+			const float GZ = (P.Position.z - m_Settings.BoundsMin.z) * InvDZ;
+
+			const int CX = ClampInt((int)std::floor(GX), 0, NX - 1);
+			const int CY = ClampInt((int)std::floor(GY), 0, NY - 1);
+			const int CZ = ClampInt((int)std::floor(GZ), 0, NZ - 1);
+			m_CellType[(size_t)CellIndex(CX, CY, CZ)] = kCellFluid;
+
+			// Cell density trilinear scatter
+			{
+				const float FX = ClampFloat(GX - 0.5f, 0.0f, (float)(NX - 1) - 1.0e-4f);
+				const float FY = ClampFloat(GY - 0.5f, 0.0f, (float)(NY - 1) - 1.0e-4f);
+				const float FZ = ClampFloat(GZ - 0.5f, 0.0f, (float)(NZ - 1) - 1.0e-4f);
+				const int X0 = (int)std::floor(FX);
+				const int Y0 = (int)std::floor(FY);
+				const int Z0 = (int)std::floor(FZ);
+				const int X1 = std::min(X0 + 1, NX - 1);
+				const int Y1 = std::min(Y0 + 1, NY - 1);
+				const int Z1 = std::min(Z0 + 1, NZ - 1);
+				const float TX = FX - (float)X0;
+				const float TY = FY - (float)Y0;
+				const float TZ = FZ - (float)Z0;
+				for (int DZ = 0; DZ <= 1; ++DZ)
+				{
+					const int ZZ = DZ == 0 ? Z0 : Z1;
+					const float WZ = DZ == 0 ? (1.0f - TZ) : TZ;
+					for (int DY = 0; DY <= 1; ++DY)
+					{
+						const int YY = DY == 0 ? Y0 : Y1;
+						const float WYZ = WZ * (DY == 0 ? (1.0f - TY) : TY);
+						m_CellDensity[(size_t)CellIndex(X0, YY, ZZ)] += WYZ * (1.0f - TX);
+						m_CellDensity[(size_t)CellIndex(X1, YY, ZZ)] += WYZ * TX;
+					}
+				}
+			}
+
+			// U face trilinear scatter
+			{
+				const float FX = ClampFloat(GX, 0.0f, (float)NX - 1.0e-4f);
+				const float FY = ClampFloat(GY - 0.5f, 0.0f, (float)(NY - 1) - 1.0e-4f);
+				const float FZ = ClampFloat(GZ - 0.5f, 0.0f, (float)(NZ - 1) - 1.0e-4f);
+				const int X0 = (int)std::floor(FX);
+				const int Y0 = (int)std::floor(FY);
+				const int Z0 = (int)std::floor(FZ);
+				const int X1 = std::min(X0 + 1, NX);
+				const int Y1 = std::min(Y0 + 1, NY - 1);
+				const int Z1 = std::min(Z0 + 1, NZ - 1);
+				const float TX = FX - (float)X0;
+				const float TY = FY - (float)Y0;
+				const float TZ = FZ - (float)Z0;
+				for (int DZ = 0; DZ <= 1; ++DZ)
+				{
+					const int ZZ = DZ == 0 ? Z0 : Z1;
+					const float WZ = DZ == 0 ? (1.0f - TZ) : TZ;
+					for (int DY = 0; DY <= 1; ++DY)
+					{
+						const int YY = DY == 0 ? Y0 : Y1;
+						const float WYZ = WZ * (DY == 0 ? (1.0f - TY) : TY);
+						const float W0 = WYZ * (1.0f - TX);
+						const float W1 = WYZ * TX;
+						const int Idx0 = UFaceIndex(X0, YY, ZZ);
+						const int Idx1 = UFaceIndex(X1, YY, ZZ);
+						m_U[(size_t)Idx0] += P.Velocity.x * W0;
+						m_WeightU[(size_t)Idx0] += W0;
+						m_U[(size_t)Idx1] += P.Velocity.x * W1;
+						m_WeightU[(size_t)Idx1] += W1;
+					}
+				}
+			}
+
+			// V face trilinear scatter
+			{
+				const float FX = ClampFloat(GX - 0.5f, 0.0f, (float)(NX - 1) - 1.0e-4f);
+				const float FY = ClampFloat(GY, 0.0f, (float)NY - 1.0e-4f);
+				const float FZ = ClampFloat(GZ - 0.5f, 0.0f, (float)(NZ - 1) - 1.0e-4f);
+				const int X0 = (int)std::floor(FX);
+				const int Y0 = (int)std::floor(FY);
+				const int Z0 = (int)std::floor(FZ);
+				const int X1 = std::min(X0 + 1, NX - 1);
+				const int Y1 = std::min(Y0 + 1, NY);
+				const int Z1 = std::min(Z0 + 1, NZ - 1);
+				const float TX = FX - (float)X0;
+				const float TY = FY - (float)Y0;
+				const float TZ = FZ - (float)Z0;
+				for (int DZ = 0; DZ <= 1; ++DZ)
+				{
+					const int ZZ = DZ == 0 ? Z0 : Z1;
+					const float WZ = DZ == 0 ? (1.0f - TZ) : TZ;
+					for (int DY = 0; DY <= 1; ++DY)
+					{
+						const int YY = DY == 0 ? Y0 : Y1;
+						const float WYZ = WZ * (DY == 0 ? (1.0f - TY) : TY);
+						const float W0 = WYZ * (1.0f - TX);
+						const float W1 = WYZ * TX;
+						const int Idx0 = VFaceIndex(X0, YY, ZZ);
+						const int Idx1 = VFaceIndex(X1, YY, ZZ);
+						m_V[(size_t)Idx0] += P.Velocity.y * W0;
+						m_WeightV[(size_t)Idx0] += W0;
+						m_V[(size_t)Idx1] += P.Velocity.y * W1;
+						m_WeightV[(size_t)Idx1] += W1;
+					}
+				}
+			}
+
+			// W face trilinear scatter
+			{
+				const float FX = ClampFloat(GX - 0.5f, 0.0f, (float)(NX - 1) - 1.0e-4f);
+				const float FY = ClampFloat(GY - 0.5f, 0.0f, (float)(NY - 1) - 1.0e-4f);
+				const float FZ = ClampFloat(GZ, 0.0f, (float)NZ - 1.0e-4f);
+				const int X0 = (int)std::floor(FX);
+				const int Y0 = (int)std::floor(FY);
+				const int Z0 = (int)std::floor(FZ);
+				const int X1 = std::min(X0 + 1, NX - 1);
+				const int Y1 = std::min(Y0 + 1, NY - 1);
+				const int Z1 = std::min(Z0 + 1, NZ);
+				const float TX = FX - (float)X0;
+				const float TY = FY - (float)Y0;
+				const float TZ = FZ - (float)Z0;
+				for (int DZ = 0; DZ <= 1; ++DZ)
+				{
+					const int ZZ = DZ == 0 ? Z0 : Z1;
+					const float WZ = DZ == 0 ? (1.0f - TZ) : TZ;
+					for (int DY = 0; DY <= 1; ++DY)
+					{
+						const int YY = DY == 0 ? Y0 : Y1;
+						const float WYZ = WZ * (DY == 0 ? (1.0f - TY) : TY);
+						const float W0 = WYZ * (1.0f - TX);
+						const float W1 = WYZ * TX;
+						const int Idx0 = WFaceIndex(X0, YY, ZZ);
+						const int Idx1 = WFaceIndex(X1, YY, ZZ);
+						m_W[(size_t)Idx0] += P.Velocity.z * W0;
+						m_WeightW[(size_t)Idx0] += W0;
+						m_W[(size_t)Idx1] += P.Velocity.z * W1;
+						m_WeightW[(size_t)Idx1] += W1;
+					}
+				}
+			}
+		}
+
+		// Normalize face velocities and save pre-force OldU/V/W for FLIP delta
+		FluidParallelFor((int)m_U.size(), [&](int Index)
+		{
+			if (m_WeightU[(size_t)Index] > 1.0e-6f)
+			{
+				const float Vel = m_U[(size_t)Index] / m_WeightU[(size_t)Index];
+				m_U[(size_t)Index] = Vel;
+				m_OldU[(size_t)Index] = Vel;
+				m_ValidU[(size_t)Index] = 1;
 			}
 			else
 			{
-				StepLagrangian(TimeStep);
+				m_U[(size_t)Index] = 0.0f;
+				m_OldU[(size_t)Index] = 0.0f;
+				m_ValidU[(size_t)Index] = 0;
 			}
-			if (!m_Initialized)
-			    break;
-		}
-		m_TimeRemainder = std::max(0.0f, m_TimeRemainder - SimulatedDuration);
+		});
+		FluidParallelFor((int)m_V.size(), [&](int Index)
+		{
+			if (m_WeightV[(size_t)Index] > 1.0e-6f)
+			{
+				const float Vel = m_V[(size_t)Index] / m_WeightV[(size_t)Index];
+				m_V[(size_t)Index] = Vel;
+				m_OldV[(size_t)Index] = Vel;
+				m_ValidV[(size_t)Index] = 1;
+			}
+			else
+			{
+				m_V[(size_t)Index] = 0.0f;
+				m_OldV[(size_t)Index] = 0.0f;
+				m_ValidV[(size_t)Index] = 0;
+			}
+		});
+		FluidParallelFor((int)m_W.size(), [&](int Index)
+		{
+			if (m_WeightW[(size_t)Index] > 1.0e-6f)
+			{
+				const float Vel = m_W[(size_t)Index] / m_WeightW[(size_t)Index];
+				m_W[(size_t)Index] = Vel;
+				m_OldW[(size_t)Index] = Vel;
+				m_ValidW[(size_t)Index] = 1;
+			}
+			else
+			{
+				m_W[(size_t)Index] = 0.0f;
+				m_OldW[(size_t)Index] = 0.0f;
+				m_ValidW[(size_t)Index] = 0;
+			}
+		});
 	}
 
-	float FluidSimulation::SampleGridScalar(const float* Field, const Vector3& Position) const
+	void FluidSimulation::ApplyForcesAndBoundariesCPU(float DeltaTime, const Vector3& LocalGravity,
+		const std::vector<LocalObstacle>& Obstacles)
 	{
-		if (Field == nullptr)
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+
+		// Mark cells inside rigid obstacles as solid
+		if (!Obstacles.empty())
+		{
+			FluidParallelFor(NX * NY * NZ, [&](int Index)
+			{
+				const int X = Index % NX;
+				const int Y = (Index / NX) % NY;
+				const int Z = Index / (NX * NY);
+				const Vector3 Pos = m_Settings.BoundsMin + Vector3(
+					((float)X + 0.5f) * m_CellSize.x,
+					((float)Y + 0.5f) * m_CellSize.y,
+					((float)Z + 0.5f) * m_CellSize.z);
+				for (size_t ObsIdx = 0; ObsIdx < Obstacles.size(); ++ObsIdx)
+				{
+					const float Sdf = EvaluateObstacleSDF(Obstacles[ObsIdx], Pos, nullptr, nullptr);
+					if (Sdf < 0.0f)
+					{
+						m_CellType[(size_t)Index] = kCellSolid;
+						break;
+					}
+				}
+			});
+		}
+
+		// Apply gravity and solid boundary velocities on U faces
+		FluidParallelFor((int)m_U.size(), [&](int Index)
+		{
+			const int X = Index % (NX + 1);
+			const int Y = (Index / (NX + 1)) % NY;
+			const int Z = Index / ((NX + 1) * NY);
+			if (X == 0 || X == NX)
+			{
+				m_U[(size_t)Index] = 0.0f;
+				m_ValidU[(size_t)Index] = 1;
+				return;
+			}
+			const uint8_t LeftType = m_CellType[(size_t)CellIndex(X - 1, Y, Z)];
+			const uint8_t RightType = m_CellType[(size_t)CellIndex(X, Y, Z)];
+			if (LeftType == kCellSolid || RightType == kCellSolid)
+			{
+				if (LeftType != kCellFluid && RightType != kCellFluid)
+				{
+					m_U[(size_t)Index] = 0.0f;
+					m_ValidU[(size_t)Index] = 0;
+					return;
+				}
+				const Vector3 FacePos = m_Settings.BoundsMin + Vector3(
+					(float)X * m_CellSize.x,
+					((float)Y + 0.5f) * m_CellSize.y,
+					((float)Z + 0.5f) * m_CellSize.z);
+				float BestSdf = 1.0e9f;
+				float SolidU = 0.0f;
+				for (size_t ObsIdx = 0; ObsIdx < Obstacles.size(); ++ObsIdx)
+				{
+					Vector3 SurfaceVel = Vector3::Zero();
+					const float Sdf = EvaluateObstacleSDF(Obstacles[ObsIdx], FacePos, nullptr, &SurfaceVel);
+					if (Sdf < BestSdf)
+					{
+						BestSdf = Sdf;
+						SolidU = SurfaceVel.x;
+					}
+				}
+				const float FreeU = m_ValidU[(size_t)Index] != 0
+					? (m_U[(size_t)Index] + LocalGravity.x * DeltaTime) : SolidU;
+				m_U[(size_t)Index] = LeftType == kCellSolid
+					? std::max(FreeU, SolidU) : std::min(FreeU, SolidU);
+				m_ValidU[(size_t)Index] = 1;
+				return;
+			}
+			if (m_ValidU[(size_t)Index] != 0)
+			{
+				m_U[(size_t)Index] += LocalGravity.x * DeltaTime;
+			}
+		});
+
+		// Apply gravity and solid boundary velocities on V faces
+		FluidParallelFor((int)m_V.size(), [&](int Index)
+		{
+			const int X = Index % NX;
+			const int Y = (Index / NX) % (NY + 1);
+			const int Z = Index / (NX * (NY + 1));
+			if (Y == 0 || (!m_Settings.OpenTopBoundary && Y == NY))
+			{
+				m_V[(size_t)Index] = 0.0f;
+				m_ValidV[(size_t)Index] = 1;
+				return;
+			}
+			if (Y == NY)
+			{
+				if (m_ValidV[(size_t)Index] != 0)
+				{
+					m_V[(size_t)Index] += LocalGravity.y * DeltaTime;
+				}
+				return;
+			}
+			const uint8_t BottomType = m_CellType[(size_t)CellIndex(X, Y - 1, Z)];
+			const uint8_t TopType = m_CellType[(size_t)CellIndex(X, Y, Z)];
+			if (BottomType == kCellSolid || TopType == kCellSolid)
+			{
+				if (BottomType != kCellFluid && TopType != kCellFluid)
+				{
+					m_V[(size_t)Index] = 0.0f;
+					m_ValidV[(size_t)Index] = 0;
+					return;
+				}
+				const Vector3 FacePos = m_Settings.BoundsMin + Vector3(
+					((float)X + 0.5f) * m_CellSize.x,
+					(float)Y * m_CellSize.y,
+					((float)Z + 0.5f) * m_CellSize.z);
+				float BestSdf = 1.0e9f;
+				float SolidV = 0.0f;
+				for (size_t ObsIdx = 0; ObsIdx < Obstacles.size(); ++ObsIdx)
+				{
+					Vector3 SurfaceVel = Vector3::Zero();
+					const float Sdf = EvaluateObstacleSDF(Obstacles[ObsIdx], FacePos, nullptr, &SurfaceVel);
+					if (Sdf < BestSdf)
+					{
+						BestSdf = Sdf;
+						SolidV = SurfaceVel.y;
+					}
+				}
+				const float FreeV = m_ValidV[(size_t)Index] != 0
+					? (m_V[(size_t)Index] + LocalGravity.y * DeltaTime) : SolidV;
+				m_V[(size_t)Index] = BottomType == kCellSolid
+					? std::max(FreeV, SolidV) : std::min(FreeV, SolidV);
+				m_ValidV[(size_t)Index] = 1;
+				return;
+			}
+			if (m_ValidV[(size_t)Index] != 0)
+			{
+				m_V[(size_t)Index] += LocalGravity.y * DeltaTime;
+			}
+		});
+
+		// Apply gravity and solid boundary velocities on W faces
+		FluidParallelFor((int)m_W.size(), [&](int Index)
+		{
+			const int X = Index % NX;
+			const int Y = (Index / NX) % NY;
+			const int Z = Index / (NX * NY);
+			if (Z == 0 || Z == NZ)
+			{
+				m_W[(size_t)Index] = 0.0f;
+				m_ValidW[(size_t)Index] = 1;
+				return;
+			}
+			const uint8_t BackType = m_CellType[(size_t)CellIndex(X, Y, Z - 1)];
+			const uint8_t FrontType = m_CellType[(size_t)CellIndex(X, Y, Z)];
+			if (BackType == kCellSolid || FrontType == kCellSolid)
+			{
+				if (BackType != kCellFluid && FrontType != kCellFluid)
+				{
+					m_W[(size_t)Index] = 0.0f;
+					m_ValidW[(size_t)Index] = 0;
+					return;
+				}
+				const Vector3 FacePos = m_Settings.BoundsMin + Vector3(
+					((float)X + 0.5f) * m_CellSize.x,
+					((float)Y + 0.5f) * m_CellSize.y,
+					(float)Z * m_CellSize.z);
+				float BestSdf = 1.0e9f;
+				float SolidW = 0.0f;
+				for (size_t ObsIdx = 0; ObsIdx < Obstacles.size(); ++ObsIdx)
+				{
+					Vector3 SurfaceVel = Vector3::Zero();
+					const float Sdf = EvaluateObstacleSDF(Obstacles[ObsIdx], FacePos, nullptr, &SurfaceVel);
+					if (Sdf < BestSdf)
+					{
+						BestSdf = Sdf;
+						SolidW = SurfaceVel.z;
+					}
+				}
+				const float FreeW = m_ValidW[(size_t)Index] != 0
+					? (m_W[(size_t)Index] + LocalGravity.z * DeltaTime) : SolidW;
+				m_W[(size_t)Index] = BackType == kCellSolid
+					? std::max(FreeW, SolidW) : std::min(FreeW, SolidW);
+				m_ValidW[(size_t)Index] = 1;
+				return;
+			}
+			if (m_ValidW[(size_t)Index] != 0)
+			{
+				m_W[(size_t)Index] += LocalGravity.z * DeltaTime;
+			}
+		});
+	}
+
+	void FluidSimulation::BuildMultigridHierarchyCPU()
+	{
+		if (m_MultigridLevels.empty())
+		{
+			return;
+		}
+		m_MultigridLevels[0].CellType = m_CellType;
+		for (size_t Level = 1; Level < m_MultigridLevels.size(); ++Level)
+		{
+			const MultigridLevel& Fine = m_MultigridLevels[Level - 1];
+			MultigridLevel& Coarse = m_MultigridLevels[Level];
+			const int CX = Coarse.Resolution.x;
+			const int CY = Coarse.Resolution.y;
+			const int CZ = Coarse.Resolution.z;
+			const int FX = Fine.Resolution.x;
+			const int FY = Fine.Resolution.y;
+			FluidParallelFor(CX * CY * CZ, [&](int Index)
+			{
+				const int X = Index % CX;
+				const int Y = (Index / CX) % CY;
+				const int Z = Index / (CX * CY);
+				bool HasAir = false;
+				bool HasFluid = false;
+				for (int DZ = 0; DZ < 2; ++DZ)
+				{
+					for (int DY = 0; DY < 2; ++DY)
+					{
+						for (int DX = 0; DX < 2; ++DX)
+						{
+							const int FineIdx = (X * 2 + DX) + FX * ((Y * 2 + DY) + FY * (Z * 2 + DZ));
+							const uint8_t T = Fine.CellType[(size_t)FineIdx];
+							if (T == kCellAir)
+							{
+								HasAir = true;
+							}
+							else if (T == kCellFluid)
+							{
+								HasFluid = true;
+							}
+						}
+					}
+				}
+				Coarse.CellType[(size_t)Index] = HasAir ? kCellAir : (HasFluid ? kCellFluid : kCellSolid);
+			});
+		}
+	}
+
+	void FluidSimulation::ApplyFineLaplacianCPU(const std::vector<float>& Input,
+		std::vector<float>& Output) const
+	{
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const float WX = 1.0f / (m_CellSize.x * m_CellSize.x);
+		const float WY = 1.0f / (m_CellSize.y * m_CellSize.y);
+		const float WZ = 1.0f / (m_CellSize.z * m_CellSize.z);
+		const int Slice = NX * NY;
+		const bool OpenTop = m_Settings.OpenTopBoundary;
+
+		FluidParallelFor(NX * NY * NZ, [&](int Index)
+		{
+			if (m_CellType[(size_t)Index] != kCellFluid)
+			{
+				Output[(size_t)Index] = 0.0f;
+				return;
+			}
+			const int X = Index % NX;
+			const int Y = (Index / NX) % NY;
+			const int Z = Index / Slice;
+			const float Center = Input[(size_t)Index];
+			float Diag = 0.0f;
+			float Sum = 0.0f;
+
+			if (X > 0)
+			{
+				const uint8_t T = m_CellType[(size_t)(Index - 1)];
+				if (T != kCellSolid)
+				{
+					Diag += WX;
+					if (T == kCellFluid)
+					{
+						Sum += WX * Input[(size_t)(Index - 1)];
+					}
+				}
+			}
+			if (X + 1 < NX)
+			{
+				const uint8_t T = m_CellType[(size_t)(Index + 1)];
+				if (T != kCellSolid)
+				{
+					Diag += WX;
+					if (T == kCellFluid)
+					{
+						Sum += WX * Input[(size_t)(Index + 1)];
+					}
+				}
+			}
+			if (Y > 0)
+			{
+				const uint8_t T = m_CellType[(size_t)(Index - NX)];
+				if (T != kCellSolid)
+				{
+					Diag += WY;
+					if (T == kCellFluid)
+					{
+						Sum += WY * Input[(size_t)(Index - NX)];
+					}
+				}
+			}
+			if (Y + 1 < NY)
+			{
+				const uint8_t T = m_CellType[(size_t)(Index + NX)];
+				if (T != kCellSolid)
+				{
+					Diag += WY;
+					if (T == kCellFluid)
+					{
+						Sum += WY * Input[(size_t)(Index + NX)];
+					}
+				}
+			}
+			else if (OpenTop)
+			{
+				Diag += WY;
+			}
+			if (Z > 0)
+			{
+				const uint8_t T = m_CellType[(size_t)(Index - Slice)];
+				if (T != kCellSolid)
+				{
+					Diag += WZ;
+					if (T == kCellFluid)
+					{
+						Sum += WZ * Input[(size_t)(Index - Slice)];
+					}
+				}
+			}
+			if (Z + 1 < NZ)
+			{
+				const uint8_t T = m_CellType[(size_t)(Index + Slice)];
+				if (T != kCellSolid)
+				{
+					Diag += WZ;
+					if (T == kCellFluid)
+					{
+						Sum += WZ * Input[(size_t)(Index + Slice)];
+					}
+				}
+			}
+			Output[(size_t)Index] = Diag * Center - Sum;
+		});
+	}
+
+	void FluidSimulation::SmoothRedBlackCPU(int LevelIndex, int Iterations, bool ReverseOrder)
+	{
+		MultigridLevel& Level = m_MultigridLevels[(size_t)LevelIndex];
+		const int NX = Level.Resolution.x;
+		const int NY = Level.Resolution.y;
+		const int NZ = Level.Resolution.z;
+		const int Slice = NX * NY;
+		const float WX = 1.0f / (Level.CellSize.x * Level.CellSize.x);
+		const float WY = 1.0f / (Level.CellSize.y * Level.CellSize.y);
+		const float WZ = 1.0f / (Level.CellSize.z * Level.CellSize.z);
+		const bool OpenTop = m_Settings.OpenTopBoundary;
+
+		for (int Iter = 0; Iter < Iterations; ++Iter)
+		{
+			for (int Pass = 0; Pass < 2; ++Pass)
+			{
+				const int Parity = ReverseOrder ? (1 - Pass) : Pass;
+				FluidParallelFor(NX * NY * NZ, [&](int Index)
+				{
+					if (Level.CellType[(size_t)Index] != kCellFluid)
+					{
+						return;
+					}
+					const int X = Index % NX;
+					const int Y = (Index / NX) % NY;
+					const int Z = Index / Slice;
+					if (((X + Y + Z) & 1) != Parity)
+					{
+						return;
+					}
+					float Diag = 0.0f;
+					float Sum = 0.0f;
+					if (X > 0)
+					{
+						const uint8_t T = Level.CellType[(size_t)(Index - 1)];
+						if (T != kCellSolid)
+						{
+							Diag += WX;
+							if (T == kCellFluid)
+							{
+								Sum += WX * Level.Pressure[(size_t)(Index - 1)];
+							}
+						}
+					}
+					if (X + 1 < NX)
+					{
+						const uint8_t T = Level.CellType[(size_t)(Index + 1)];
+						if (T != kCellSolid)
+						{
+							Diag += WX;
+							if (T == kCellFluid)
+							{
+								Sum += WX * Level.Pressure[(size_t)(Index + 1)];
+							}
+						}
+					}
+					if (Y > 0)
+					{
+						const uint8_t T = Level.CellType[(size_t)(Index - NX)];
+						if (T != kCellSolid)
+						{
+							Diag += WY;
+							if (T == kCellFluid)
+							{
+								Sum += WY * Level.Pressure[(size_t)(Index - NX)];
+							}
+						}
+					}
+					if (Y + 1 < NY)
+					{
+						const uint8_t T = Level.CellType[(size_t)(Index + NX)];
+						if (T != kCellSolid)
+						{
+							Diag += WY;
+							if (T == kCellFluid)
+							{
+								Sum += WY * Level.Pressure[(size_t)(Index + NX)];
+							}
+						}
+					}
+					else if (OpenTop)
+					{
+						Diag += WY;
+					}
+					if (Z > 0)
+					{
+						const uint8_t T = Level.CellType[(size_t)(Index - Slice)];
+						if (T != kCellSolid)
+						{
+							Diag += WZ;
+							if (T == kCellFluid)
+							{
+								Sum += WZ * Level.Pressure[(size_t)(Index - Slice)];
+							}
+						}
+					}
+					if (Z + 1 < NZ)
+					{
+						const uint8_t T = Level.CellType[(size_t)(Index + Slice)];
+						if (T != kCellSolid)
+						{
+							Diag += WZ;
+							if (T == kCellFluid)
+							{
+								Sum += WZ * Level.Pressure[(size_t)(Index + Slice)];
+							}
+						}
+					}
+					if (Diag > 1.0e-12f)
+					{
+						Level.Pressure[(size_t)Index] = (Level.Rhs[(size_t)Index] + Sum) / Diag;
+					}
+				});
+			}
+		}
+	}
+
+	void FluidSimulation::ApplyVCyclePreconditionerCPU(const std::vector<float>& FineRhs,
+		std::vector<float>& OutSolution)
+	{
+		const int NumLevels = (int)m_MultigridLevels.size();
+		m_MultigridLevels[0].Rhs = FineRhs;
+		std::fill(m_MultigridLevels[0].Pressure.begin(), m_MultigridLevels[0].Pressure.end(), 0.0f);
+
+		// Downward sweep
+		for (int L = 0; L + 1 < NumLevels; ++L)
+		{
+			SmoothRedBlackCPU(L, 2, false);
+
+			MultigridLevel& Fine = m_MultigridLevels[(size_t)L];
+			MultigridLevel& Coarse = m_MultigridLevels[(size_t)(L + 1)];
+			const int FX = Fine.Resolution.x;
+			const int FY = Fine.Resolution.y;
+			const int FZ = Fine.Resolution.z;
+			const int FSlice = FX * FY;
+			const float WX = 1.0f / (Fine.CellSize.x * Fine.CellSize.x);
+			const float WY = 1.0f / (Fine.CellSize.y * Fine.CellSize.y);
+			const float WZ = 1.0f / (Fine.CellSize.z * Fine.CellSize.z);
+			const bool OpenTop = m_Settings.OpenTopBoundary;
+
+			FluidParallelFor(FX * FY * FZ, [&](int Index)
+			{
+				if (Fine.CellType[(size_t)Index] != kCellFluid)
+				{
+					Fine.Residual[(size_t)Index] = 0.0f;
+					return;
+				}
+				const int X = Index % FX;
+				const int Y = (Index / FX) % FY;
+				const int Z = Index / FSlice;
+				float Diag = 0.0f;
+				float Sum = 0.0f;
+				if (X > 0 && Fine.CellType[(size_t)(Index - 1)] != kCellSolid)
+				{
+					Diag += WX;
+					if (Fine.CellType[(size_t)(Index - 1)] == kCellFluid)
+					{
+						Sum += WX * Fine.Pressure[(size_t)(Index - 1)];
+					}
+				}
+				if (X + 1 < FX && Fine.CellType[(size_t)(Index + 1)] != kCellSolid)
+				{
+					Diag += WX;
+					if (Fine.CellType[(size_t)(Index + 1)] == kCellFluid)
+					{
+						Sum += WX * Fine.Pressure[(size_t)(Index + 1)];
+					}
+				}
+				if (Y > 0 && Fine.CellType[(size_t)(Index - FX)] != kCellSolid)
+				{
+					Diag += WY;
+					if (Fine.CellType[(size_t)(Index - FX)] == kCellFluid)
+					{
+						Sum += WY * Fine.Pressure[(size_t)(Index - FX)];
+					}
+				}
+				if (Y + 1 < FY)
+				{
+					if (Fine.CellType[(size_t)(Index + FX)] != kCellSolid)
+					{
+						Diag += WY;
+						if (Fine.CellType[(size_t)(Index + FX)] == kCellFluid)
+						{
+							Sum += WY * Fine.Pressure[(size_t)(Index + FX)];
+						}
+					}
+				}
+				else if (OpenTop)
+				{
+					Diag += WY;
+				}
+				if (Z > 0 && Fine.CellType[(size_t)(Index - FSlice)] != kCellSolid)
+				{
+					Diag += WZ;
+					if (Fine.CellType[(size_t)(Index - FSlice)] == kCellFluid)
+					{
+						Sum += WZ * Fine.Pressure[(size_t)(Index - FSlice)];
+					}
+				}
+				if (Z + 1 < FZ && Fine.CellType[(size_t)(Index + FSlice)] != kCellSolid)
+				{
+					Diag += WZ;
+					if (Fine.CellType[(size_t)(Index + FSlice)] == kCellFluid)
+					{
+						Sum += WZ * Fine.Pressure[(size_t)(Index + FSlice)];
+					}
+				}
+				Fine.Residual[(size_t)Index] = Fine.Rhs[(size_t)Index] - (Diag * Fine.Pressure[(size_t)Index] - Sum);
+			});
+
+			const int CX = Coarse.Resolution.x;
+			const int CY = Coarse.Resolution.y;
+			const int CZ = Coarse.Resolution.z;
+			FluidParallelFor(CX * CY * CZ, [&](int Index)
+			{
+				Coarse.Pressure[(size_t)Index] = 0.0f;
+				if (Coarse.CellType[(size_t)Index] != kCellFluid)
+				{
+					Coarse.Rhs[(size_t)Index] = 0.0f;
+					return;
+				}
+				const int X = Index % CX;
+				const int Y = (Index / CX) % CY;
+				const int Z = Index / (CX * CY);
+				float SumRes = 0.0f;
+				for (int DZ = 0; DZ < 2; ++DZ)
+				{
+					for (int DY = 0; DY < 2; ++DY)
+					{
+						for (int DX = 0; DX < 2; ++DX)
+						{
+							const int FineIdx = (X * 2 + DX) + FX * ((Y * 2 + DY) + FY * (Z * 2 + DZ));
+							if (Fine.CellType[(size_t)FineIdx] == kCellFluid)
+							{
+								SumRes += Fine.Residual[(size_t)FineIdx];
+							}
+						}
+					}
+				}
+				Coarse.Rhs[(size_t)Index] = SumRes * 0.125f;
+			});
+		}
+
+		// Coarse solve
+		SmoothRedBlackCPU(NumLevels - 1, 16, false);
+
+		// Upward sweep
+		for (int L = NumLevels - 2; L >= 0; --L)
+		{
+			MultigridLevel& Fine = m_MultigridLevels[(size_t)L];
+			const MultigridLevel& Coarse = m_MultigridLevels[(size_t)(L + 1)];
+			const int FX = Fine.Resolution.x;
+			const int FY = Fine.Resolution.y;
+			const int FZ = Fine.Resolution.z;
+			const int CX = Coarse.Resolution.x;
+			const int CY = Coarse.Resolution.y;
+			FluidParallelFor(FX * FY * FZ, [&](int Index)
+			{
+				if (Fine.CellType[(size_t)Index] != kCellFluid)
+				{
+					return;
+				}
+				const int X = Index % FX;
+				const int Y = (Index / FX) % FY;
+				const int Z = Index / (FX * FY);
+				const int CoarseIdx = (X / 2) + CX * ((Y / 2) + CY * (Z / 2));
+				if (Coarse.CellType[(size_t)CoarseIdx] == kCellFluid)
+				{
+					Fine.Pressure[(size_t)Index] += Coarse.Pressure[(size_t)CoarseIdx];
+				}
+			});
+			SmoothRedBlackCPU(L, 2, true);
+		}
+
+		OutSolution = m_MultigridLevels[0].Pressure;
+	}
+
+	void FluidSimulation::SolvePressureMGPCGCPU(float DeltaTime)
+	{
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const int Count = NX * NY * NZ;
+		const float InvDX = 1.0f / m_CellSize.x;
+		const float InvDY = 1.0f / m_CellSize.y;
+		const float InvDZ = 1.0f / m_CellSize.z;
+		const float InvTarget = 1.0f / std::max(m_TargetParticlesPerCell, 1.0f);
+		const float InvDt = 1.0f / std::max(DeltaTime, 1.0e-5f);
+		const float Stiffness = m_Settings.DensityCorrectionStiffness;
+
+		FluidParallelFor(Count, [&](int Index)
+		{
+			m_Pressure[(size_t)Index] = 0.0f;
+			if (m_CellType[(size_t)Index] != kCellFluid)
+			{
+				m_Divergence[(size_t)Index] = 0.0f;
+				m_CgResidual[(size_t)Index] = 0.0f;
+				return;
+			}
+			const int X = Index % NX;
+			const int Y = (Index / NX) % NY;
+			const int Z = Index / (NX * NY);
+			float Div = (m_U[(size_t)UFaceIndex(X + 1, Y, Z)] - m_U[(size_t)UFaceIndex(X, Y, Z)]) * InvDX
+				+ (m_V[(size_t)VFaceIndex(X, Y + 1, Z)] - m_V[(size_t)VFaceIndex(X, Y, Z)]) * InvDY
+				+ (m_W[(size_t)WFaceIndex(X, Y, Z + 1)] - m_W[(size_t)WFaceIndex(X, Y, Z)]) * InvDZ;
+
+			// Volume-preserving density drift correction
+			const float DensityNorm = m_CellDensity[(size_t)Index] * InvTarget;
+			const bool TouchesAir = (X > 0 && m_CellType[(size_t)CellIndex(X - 1, Y, Z)] == kCellAir)
+				|| (X + 1 < NX && m_CellType[(size_t)CellIndex(X + 1, Y, Z)] == kCellAir)
+				|| (Y > 0 && m_CellType[(size_t)CellIndex(X, Y - 1, Z)] == kCellAir)
+				|| (Y + 1 < NY && m_CellType[(size_t)CellIndex(X, Y + 1, Z)] == kCellAir)
+				|| (Z > 0 && m_CellType[(size_t)CellIndex(X, Y, Z - 1)] == kCellAir)
+				|| (Z + 1 < NZ && m_CellType[(size_t)CellIndex(X, Y, Z + 1)] == kCellAir);
+			if (Stiffness > 0.0f)
+			{
+				float DensityError = 0.0f;
+				if (TouchesAir)
+				{
+					DensityError = std::max(0.0f, std::min(0.45f, DensityNorm - 1.05f));
+				}
+				else
+				{
+					DensityError = ClampFloat(DensityNorm - 1.0f, -0.25f, 0.55f);
+				}
+				Div -= Stiffness * DensityError * InvDt;
+			}
+			m_Divergence[(size_t)Index] = Div;
+			m_CgResidual[(size_t)Index] = -Div;
+		});
+
+		BuildMultigridHierarchyCPU();
+		ApplyVCyclePreconditionerCPU(m_CgResidual, m_CgPreconditioned);
+		m_CgSearch = m_CgPreconditioned;
+
+		double RzOld = 0.0;
+		float MaxResidual = 0.0f;
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			if (m_CellType[(size_t)Index] == kCellFluid)
+			{
+				RzOld += (double)m_CgResidual[(size_t)Index] * (double)m_CgPreconditioned[(size_t)Index];
+				MaxResidual = std::max(MaxResidual, std::fabs(m_CgResidual[(size_t)Index]));
+			}
+		}
+
+		const float Tolerance = std::max(1.0e-4f * MaxResidual, 1.0e-4f);
+		const int MaxIters = std::max(2, std::min(m_Settings.PressureIterations, 16));
+		for (int Iter = 0; Iter < MaxIters && MaxResidual > Tolerance && RzOld > 1.0e-20; ++Iter)
+		{
+			ApplyFineLaplacianCPU(m_CgSearch, m_CgProduct);
+			double PAp = 0.0;
+			for (int Index = 0; Index < Count; ++Index)
+			{
+				if (m_CellType[(size_t)Index] == kCellFluid)
+				{
+					PAp += (double)m_CgSearch[(size_t)Index] * (double)m_CgProduct[(size_t)Index];
+				}
+			}
+			if (!(PAp > 1.0e-20))
+			{
+				break;
+			}
+			const float Alpha = (float)(RzOld / PAp);
+			MaxResidual = 0.0f;
+			for (int Index = 0; Index < Count; ++Index)
+			{
+				if (m_CellType[(size_t)Index] == kCellFluid)
+				{
+					m_Pressure[(size_t)Index] += Alpha * m_CgSearch[(size_t)Index];
+					m_CgResidual[(size_t)Index] -= Alpha * m_CgProduct[(size_t)Index];
+					MaxResidual = std::max(MaxResidual, std::fabs(m_CgResidual[(size_t)Index]));
+				}
+			}
+			if (MaxResidual <= Tolerance)
+			{
+				break;
+			}
+
+			ApplyVCyclePreconditionerCPU(m_CgResidual, m_CgPreconditioned);
+			double RzNew = 0.0;
+			for (int Index = 0; Index < Count; ++Index)
+			{
+				if (m_CellType[(size_t)Index] == kCellFluid)
+				{
+					RzNew += (double)m_CgResidual[(size_t)Index] * (double)m_CgPreconditioned[(size_t)Index];
+				}
+			}
+			if (!(RzNew > 1.0e-20))
+			{
+				break;
+			}
+			const float Beta = (float)(RzNew / RzOld);
+			FluidParallelFor(Count, [&](int Index)
+			{
+				if (m_CellType[(size_t)Index] == kCellFluid)
+				{
+					m_CgSearch[(size_t)Index] = m_CgPreconditioned[(size_t)Index] + Beta * m_CgSearch[(size_t)Index];
+				}
+			});
+			RzOld = RzNew;
+		}
+		m_LastMaxDivergence = MaxResidual;
+	}
+
+	void FluidSimulation::ProjectVelocitiesCPU()
+	{
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const float InvDX = 1.0f / m_CellSize.x;
+		const float InvDY = 1.0f / m_CellSize.y;
+		const float InvDZ = 1.0f / m_CellSize.z;
+
+		FluidParallelFor((int)m_U.size(), [&](int Index)
+		{
+			const int X = Index % (NX + 1);
+			const int Y = (Index / (NX + 1)) % NY;
+			const int Z = Index / ((NX + 1) * NY);
+			if (X == 0 || X == NX)
+			{
+				m_ValidU[(size_t)Index] = 1;
+				return;
+			}
+			const int LeftIdx = CellIndex(X - 1, Y, Z);
+			const int RightIdx = CellIndex(X, Y, Z);
+			const uint8_t LT = m_CellType[(size_t)LeftIdx];
+			const uint8_t RT = m_CellType[(size_t)RightIdx];
+			if (LT == kCellSolid || RT == kCellSolid)
+			{
+				m_ValidU[(size_t)Index] = (LT == kCellFluid || RT == kCellFluid) ? 1 : 0;
+				return;
+			}
+			if (LT == kCellFluid || RT == kCellFluid)
+			{
+				const float PL = LT == kCellFluid ? m_Pressure[(size_t)LeftIdx] : 0.0f;
+				const float PR = RT == kCellFluid ? m_Pressure[(size_t)RightIdx] : 0.0f;
+				m_U[(size_t)Index] -= (PR - PL) * InvDX;
+				m_ValidU[(size_t)Index] = 1;
+			}
+			else
+			{
+				m_ValidU[(size_t)Index] = 0;
+			}
+		});
+
+		FluidParallelFor((int)m_V.size(), [&](int Index)
+		{
+			const int X = Index % NX;
+			const int Y = (Index / NX) % (NY + 1);
+			const int Z = Index / (NX * (NY + 1));
+			if (Y == 0 || (!m_Settings.OpenTopBoundary && Y == NY))
+			{
+				m_ValidV[(size_t)Index] = 1;
+				return;
+			}
+			if (Y == NY)
+			{
+				const int BotIdx = CellIndex(X, NY - 1, Z);
+				if (m_CellType[(size_t)BotIdx] == kCellFluid)
+				{
+					m_V[(size_t)Index] += m_Pressure[(size_t)BotIdx] * InvDY;
+					m_ValidV[(size_t)Index] = 1;
+				}
+				return;
+			}
+			const int BotIdx = CellIndex(X, Y - 1, Z);
+			const int TopIdx = CellIndex(X, Y, Z);
+			const uint8_t BT = m_CellType[(size_t)BotIdx];
+			const uint8_t TT = m_CellType[(size_t)TopIdx];
+			if (BT == kCellSolid || TT == kCellSolid)
+			{
+				m_ValidV[(size_t)Index] = (BT == kCellFluid || TT == kCellFluid) ? 1 : 0;
+				return;
+			}
+			if (BT == kCellFluid || TT == kCellFluid)
+			{
+				const float PB = BT == kCellFluid ? m_Pressure[(size_t)BotIdx] : 0.0f;
+				const float PT = TT == kCellFluid ? m_Pressure[(size_t)TopIdx] : 0.0f;
+				m_V[(size_t)Index] -= (PT - PB) * InvDY;
+				m_ValidV[(size_t)Index] = 1;
+			}
+			else
+			{
+				m_ValidV[(size_t)Index] = 0;
+			}
+		});
+
+		FluidParallelFor((int)m_W.size(), [&](int Index)
+		{
+			const int X = Index % NX;
+			const int Y = (Index / NX) % NY;
+			const int Z = Index / (NX * NY);
+			if (Z == 0 || Z == NZ)
+			{
+				m_ValidW[(size_t)Index] = 1;
+				return;
+			}
+			const int BackIdx = CellIndex(X, Y, Z - 1);
+			const int FrontIdx = CellIndex(X, Y, Z);
+			const uint8_t BT = m_CellType[(size_t)BackIdx];
+			const uint8_t FT = m_CellType[(size_t)FrontIdx];
+			if (BT == kCellSolid || FT == kCellSolid)
+			{
+				m_ValidW[(size_t)Index] = (BT == kCellFluid || FT == kCellFluid) ? 1 : 0;
+				return;
+			}
+			if (BT == kCellFluid || FT == kCellFluid)
+			{
+				const float PB = BT == kCellFluid ? m_Pressure[(size_t)BackIdx] : 0.0f;
+				const float PF = FT == kCellFluid ? m_Pressure[(size_t)FrontIdx] : 0.0f;
+				m_W[(size_t)Index] -= (PF - PB) * InvDZ;
+				m_ValidW[(size_t)Index] = 1;
+			}
+			else
+			{
+				m_ValidW[(size_t)Index] = 0;
+			}
+		});
+	}
+
+	void FluidSimulation::ExtrapolateVelocitiesCPU(int Layers)
+	{
+		struct ExtrapolateArrayCallable
+		{
+			std::vector<float>& VelScratch;
+			std::vector<uint8_t>& ValScratch;
+			int Layers;
+
+			void operator()(std::vector<float>& Field, std::vector<uint8_t>& Valid,
+				int DimX, int DimY, int DimZ) const
+			{
+				const int Count = DimX * DimY * DimZ;
+				VelScratch.resize((size_t)Count);
+				ValScratch.resize((size_t)Count);
+				const int Slice = DimX * DimY;
+				for (int Layer = 0; Layer < Layers; ++Layer)
+				{
+					FluidParallelFor(Count, [&](int Index)
+					{
+						if (Valid[(size_t)Index] != 0)
+						{
+							VelScratch[(size_t)Index] = Field[(size_t)Index];
+							ValScratch[(size_t)Index] = 1;
+							return;
+						}
+						const int X = Index % DimX;
+						const int Y = (Index / DimX) % DimY;
+						const int Z = Index / Slice;
+						float Sum = 0.0f;
+						int NbrCount = 0;
+						if (X > 0 && Valid[(size_t)(Index - 1)] != 0)
+						{
+							Sum += Field[(size_t)(Index - 1)];
+							++NbrCount;
+						}
+						if (X + 1 < DimX && Valid[(size_t)(Index + 1)] != 0)
+						{
+							Sum += Field[(size_t)(Index + 1)];
+							++NbrCount;
+						}
+						if (Y > 0 && Valid[(size_t)(Index - DimX)] != 0)
+						{
+							Sum += Field[(size_t)(Index - DimX)];
+							++NbrCount;
+						}
+						if (Y + 1 < DimY && Valid[(size_t)(Index + DimX)] != 0)
+						{
+							Sum += Field[(size_t)(Index + DimX)];
+							++NbrCount;
+						}
+						if (Z > 0 && Valid[(size_t)(Index - Slice)] != 0)
+						{
+							Sum += Field[(size_t)(Index - Slice)];
+							++NbrCount;
+						}
+						if (Z + 1 < DimZ && Valid[(size_t)(Index + Slice)] != 0)
+						{
+							Sum += Field[(size_t)(Index + Slice)];
+							++NbrCount;
+						}
+						if (NbrCount > 0)
+						{
+							VelScratch[(size_t)Index] = Sum / (float)NbrCount;
+							ValScratch[(size_t)Index] = 1;
+						}
+						else
+						{
+							VelScratch[(size_t)Index] = 0.0f;
+							ValScratch[(size_t)Index] = 0;
+						}
+					});
+					Field.swap(VelScratch);
+					Valid.swap(ValScratch);
+				}
+			}
+		};
+		ExtrapolateArrayCallable ExtrapolateArray{ m_VelocityScratch, m_ValidScratch, Layers };
+
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		ExtrapolateArray(m_U, m_ValidU, NX + 1, NY, NZ);
+		ExtrapolateArray(m_V, m_ValidV, NX, NY + 1, NZ);
+		ExtrapolateArray(m_W, m_ValidW, NX, NY, NZ + 1);
+	}
+
+	float FluidSimulation::SampleMACU(const std::vector<float>& Field, const Vector3& LocalPos) const
+	{
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const float FX = ClampFloat((LocalPos.x - m_Settings.BoundsMin.x) / m_CellSize.x, 0.0f, (float)NX - 1.0e-4f);
+		const float FY = ClampFloat((LocalPos.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f, 0.0f, (float)(NY - 1) - 1.0e-4f);
+		const float FZ = ClampFloat((LocalPos.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f, 0.0f, (float)(NZ - 1) - 1.0e-4f);
+		const int X0 = (int)std::floor(FX);
+		const int Y0 = (int)std::floor(FY);
+		const int Z0 = (int)std::floor(FZ);
+		const int X1 = std::min(X0 + 1, NX);
+		const int Y1 = std::min(Y0 + 1, NY - 1);
+		const int Z1 = std::min(Z0 + 1, NZ - 1);
+		const float TX = FX - (float)X0;
+		const float TY = FY - (float)Y0;
+		const float TZ = FZ - (float)Z0;
+		const float C00 = Field[(size_t)UFaceIndex(X0, Y0, Z0)] * (1.0f - TX) + Field[(size_t)UFaceIndex(X1, Y0, Z0)] * TX;
+		const float C10 = Field[(size_t)UFaceIndex(X0, Y1, Z0)] * (1.0f - TX) + Field[(size_t)UFaceIndex(X1, Y1, Z0)] * TX;
+		const float C01 = Field[(size_t)UFaceIndex(X0, Y0, Z1)] * (1.0f - TX) + Field[(size_t)UFaceIndex(X1, Y0, Z1)] * TX;
+		const float C11 = Field[(size_t)UFaceIndex(X0, Y1, Z1)] * (1.0f - TX) + Field[(size_t)UFaceIndex(X1, Y1, Z1)] * TX;
+		return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ) + (C01 * (1.0f - TY) + C11 * TY) * TZ;
+	}
+
+	float FluidSimulation::SampleMACV(const std::vector<float>& Field, const Vector3& LocalPos) const
+	{
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const float FX = ClampFloat((LocalPos.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f, 0.0f, (float)(NX - 1) - 1.0e-4f);
+		const float FY = ClampFloat((LocalPos.y - m_Settings.BoundsMin.y) / m_CellSize.y, 0.0f, (float)NY - 1.0e-4f);
+		const float FZ = ClampFloat((LocalPos.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f, 0.0f, (float)(NZ - 1) - 1.0e-4f);
+		const int X0 = (int)std::floor(FX);
+		const int Y0 = (int)std::floor(FY);
+		const int Z0 = (int)std::floor(FZ);
+		const int X1 = std::min(X0 + 1, NX - 1);
+		const int Y1 = std::min(Y0 + 1, NY);
+		const int Z1 = std::min(Z0 + 1, NZ - 1);
+		const float TX = FX - (float)X0;
+		const float TY = FY - (float)Y0;
+		const float TZ = FZ - (float)Z0;
+		const float C00 = Field[(size_t)VFaceIndex(X0, Y0, Z0)] * (1.0f - TX) + Field[(size_t)VFaceIndex(X1, Y0, Z0)] * TX;
+		const float C10 = Field[(size_t)VFaceIndex(X0, Y1, Z0)] * (1.0f - TX) + Field[(size_t)VFaceIndex(X1, Y1, Z0)] * TX;
+		const float C01 = Field[(size_t)VFaceIndex(X0, Y0, Z1)] * (1.0f - TX) + Field[(size_t)VFaceIndex(X1, Y0, Z1)] * TX;
+		const float C11 = Field[(size_t)VFaceIndex(X0, Y1, Z1)] * (1.0f - TX) + Field[(size_t)VFaceIndex(X1, Y1, Z1)] * TX;
+		return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ) + (C01 * (1.0f - TY) + C11 * TY) * TZ;
+	}
+
+	float FluidSimulation::SampleMACW(const std::vector<float>& Field, const Vector3& LocalPos) const
+	{
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const float FX = ClampFloat((LocalPos.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f, 0.0f, (float)(NX - 1) - 1.0e-4f);
+		const float FY = ClampFloat((LocalPos.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f, 0.0f, (float)(NY - 1) - 1.0e-4f);
+		const float FZ = ClampFloat((LocalPos.z - m_Settings.BoundsMin.z) / m_CellSize.z, 0.0f, (float)NZ - 1.0e-4f);
+		const int X0 = (int)std::floor(FX);
+		const int Y0 = (int)std::floor(FY);
+		const int Z0 = (int)std::floor(FZ);
+		const int X1 = std::min(X0 + 1, NX - 1);
+		const int Y1 = std::min(Y0 + 1, NY - 1);
+		const int Z1 = std::min(Z0 + 1, NZ);
+		const float TX = FX - (float)X0;
+		const float TY = FY - (float)Y0;
+		const float TZ = FZ - (float)Z0;
+		const float C00 = Field[(size_t)WFaceIndex(X0, Y0, Z0)] * (1.0f - TX) + Field[(size_t)WFaceIndex(X1, Y0, Z0)] * TX;
+		const float C10 = Field[(size_t)WFaceIndex(X0, Y1, Z0)] * (1.0f - TX) + Field[(size_t)WFaceIndex(X1, Y1, Z0)] * TX;
+		const float C01 = Field[(size_t)WFaceIndex(X0, Y0, Z1)] * (1.0f - TX) + Field[(size_t)WFaceIndex(X1, Y0, Z1)] * TX;
+		const float C11 = Field[(size_t)WFaceIndex(X0, Y1, Z1)] * (1.0f - TX) + Field[(size_t)WFaceIndex(X1, Y1, Z1)] * TX;
+		return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ) + (C01 * (1.0f - TY) + C11 * TY) * TZ;
+	}
+
+	Vector3 FluidSimulation::SampleMACVelocityAt(const std::vector<float>& U, const std::vector<float>& V,
+		const std::vector<float>& W, const Vector3& LocalPos) const
+	{
+		return Vector3(SampleMACU(U, LocalPos), SampleMACV(V, LocalPos), SampleMACW(W, LocalPos));
+	}
+
+	void FluidSimulation::TransferGridToParticlesAndAdvectCPU(float DeltaTime, const Vector3& LocalGravity,
+		const std::vector<LocalObstacle>& Obstacles)
+	{
+		const float FlipRatio = m_Settings.FlipRatio;
+		const float InvTarget = 1.0f / std::max(m_TargetParticlesPerCell, 1.0f);
+		const float FoamDecayFactor = std::exp(-DeltaTime * m_Settings.FoamDecay);
+		const float WallMargin = 0.25f * m_Settings.ParticleSpacing;
+		const Vector3 MinBound = m_Settings.BoundsMin + Vector3(WallMargin);
+		const Vector3 MaxBound = m_Settings.BoundsMax - Vector3(WallMargin);
+		const float TangentialKeep = ClampFloat(1.0f - m_Settings.BoundaryFriction, 0.0f, 1.0f);
+		const float Restitution = m_Settings.BoundaryRestitution;
+		const float ObsMargin = 0.25f * std::min(m_CellSize.x, std::min(m_CellSize.y, m_CellSize.z));
+		const float WallFilmDrag = ClampFloat(1.0f - m_Settings.WallAdhesion * DeltaTime * 8.0f, 0.4f, 1.0f);
+		const float KinematicVisc = m_Settings.DynamicViscosity / m_Settings.RestDensity;
+		const float ViscDamp = KinematicVisc > 1.0e-4f ? std::exp(-KinematicVisc * DeltaTime * 25.0f) : 1.0f;
+
+		FluidParallelFor((int)m_Particles.size(), [&](int Index)
+		{
+			FluidParticle& P = m_Particles[(size_t)Index];
+			const Vector3 NewGridVel = SampleMACVelocityAt(m_U, m_V, m_W, P.Position);
+			const Vector3 OldGridVel = SampleMACVelocityAt(m_OldU, m_OldV, m_OldW, P.Position);
+			const float DensityRatio = SampleCellScalar(m_CellDensity, m_Settings.Resolution, P.Position) * InvTarget;
+			P.DensityRatio = DensityRatio;
+			P.Density = DensityRatio * m_Settings.RestDensity;
+
+			const bool Airborne = DensityRatio < 0.14f;
+			Vector3 NextVel = P.Velocity;
+			if (Airborne)
+			{
+				NextVel = P.Velocity + LocalGravity * DeltaTime;
+			}
+			else
+			{
+				const Vector3 FlipVel = P.Velocity + (NewGridVel - OldGridVel);
+				NextVel = NewGridVel * (1.0f - FlipRatio) + FlipVel * FlipRatio;
+				if (ViscDamp < 1.0f)
+				{
+					NextVel = NewGridVel + (NextVel - NewGridVel) * ViscDamp;
+				}
+			}
+
+			// Clamp extreme velocity spikes for unconditional stability
+			const float SpeedSq = NextVel.SquareLength();
+			const float MaxSpeed = 28.0f;
+			if (SpeedSq > MaxSpeed * MaxSpeed)
+			{
+				NextVel *= (MaxSpeed / std::sqrt(SpeedSq));
+			}
+			P.Velocity = NextVel;
+
+			// Aerated foam generation at energetic crests, turbulence, and splashes
+			const float Speed = std::sqrt(std::min(SpeedSq, MaxSpeed * MaxSpeed));
+			const float SurfaceWeight = ClampFloat((0.74f - DensityRatio) * 2.2f, 0.0f, 1.0f);
+			const float VelocityDiff = (NextVel - NewGridVel).Length();
+			float GeneratedFoam = SurfaceWeight * ClampFloat((Speed - 2.45f) * 0.36f, 0.0f, 1.0f)
+				+ ClampFloat((VelocityDiff - 1.35f) * 0.45f, 0.0f, 0.85f) * (0.30f + 0.70f * SurfaceWeight);
+			if (Airborne && Speed > 1.2f)
+			{
+				GeneratedFoam = std::max(GeneratedFoam, 0.72f);
+			}
+			P.Foam = ClampFloat(std::max(P.Foam * FoamDecayFactor, GeneratedFoam), 0.0f, 1.0f);
+
+			// Midpoint RK2 advection using divergence-free grid flow
+			Vector3 AdvectVel = NextVel;
+			if (!Airborne)
+			{
+				const Vector3 MidPos = P.Position + NewGridVel * (0.5f * DeltaTime);
+				const Vector3 MidVel = SampleMACVelocityAt(m_U, m_V, m_W, MidPos);
+				AdvectVel = MidVel * 0.70f + NextVel * 0.30f;
+			}
+			P.Position += AdvectVel * DeltaTime;
+
+			// Rigid obstacle collisions
+			for (size_t ObsIdx = 0; ObsIdx < Obstacles.size(); ++ObsIdx)
+			{
+				Vector3 Normal = Vector3::UnitY();
+				Vector3 SurfaceVel = Vector3::Zero();
+				const float Sdf = EvaluateObstacleSDF(Obstacles[ObsIdx], P.Position, &Normal, &SurfaceVel);
+				if (Sdf < ObsMargin)
+				{
+					P.Position += Normal * (ObsMargin - Sdf);
+					const float RelVn = (P.Velocity - SurfaceVel).Dot(Normal);
+					if (RelVn < 0.0f)
+					{
+						P.Velocity -= Normal * ((1.0f + Restitution) * RelVn);
+						if (-RelVn > 2.4f)
+						{
+							P.Foam = std::min(1.0f, P.Foam + ClampFloat((-RelVn - 2.4f) * 0.22f, 0.0f, 0.65f));
+						}
+					}
+				}
+			}
+
+			// Tank boundary collision with subtle wall-film clinging for isolated droplets only
+			bool TouchedSideWall = false;
+			if (P.Position.x < MinBound.x)
+			{
+				P.Position.x = MinBound.x;
+				if (P.Velocity.x < 0.0f)
+				{
+					P.Velocity.x *= -Restitution;
+				}
+				P.Velocity.y *= TangentialKeep;
+				P.Velocity.z *= TangentialKeep;
+				TouchedSideWall = true;
+			}
+			else if (P.Position.x > MaxBound.x)
+			{
+				P.Position.x = MaxBound.x;
+				if (P.Velocity.x > 0.0f)
+				{
+					P.Velocity.x *= -Restitution;
+				}
+				P.Velocity.y *= TangentialKeep;
+				P.Velocity.z *= TangentialKeep;
+				TouchedSideWall = true;
+			}
+			if (P.Position.y < MinBound.y)
+			{
+				P.Position.y = MinBound.y;
+				if (P.Velocity.y < 0.0f)
+				{
+					P.Velocity.y *= -Restitution;
+				}
+				P.Velocity.x *= TangentialKeep;
+				P.Velocity.z *= TangentialKeep;
+			}
+			else if (!m_Settings.OpenTopBoundary && P.Position.y > MaxBound.y)
+			{
+				P.Position.y = MaxBound.y;
+				if (P.Velocity.y > 0.0f)
+				{
+					P.Velocity.y *= -Restitution;
+				}
+				P.Velocity.x *= TangentialKeep;
+				P.Velocity.z *= TangentialKeep;
+			}
+			if (P.Position.z < MinBound.z)
+			{
+				P.Position.z = MinBound.z;
+				if (P.Velocity.z < 0.0f)
+				{
+					P.Velocity.z *= -Restitution;
+				}
+				P.Velocity.x *= TangentialKeep;
+				P.Velocity.y *= TangentialKeep;
+				TouchedSideWall = true;
+			}
+			else if (P.Position.z > MaxBound.z)
+			{
+				P.Position.z = MaxBound.z;
+				if (P.Velocity.z > 0.0f)
+				{
+					P.Velocity.z *= -Restitution;
+				}
+				P.Velocity.x *= TangentialKeep;
+				P.Velocity.y *= TangentialKeep;
+				TouchedSideWall = true;
+			}
+			if (TouchedSideWall && DensityRatio < 0.22f)
+			{
+				P.Velocity.y *= WallFilmDrag;
+			}
+		});
+	}
+
+	void FluidSimulation::RebuildCouplingGridFromCPU()
+	{
+		const int CX = m_CouplingResolution.x;
+		const int CY = m_CouplingResolution.y;
+		const int CZ = m_CouplingResolution.z;
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		const int CellCount = NX * NY * NZ;
+		const float InvTarget = 1.0f / std::max(m_TargetParticlesPerCell, 1.0f);
+
+		// Horizontally flood fluid occupancy across SOLID rigid-body cells for exact Archimedes buoyancy
+		std::vector<float> FillA((size_t)CellCount, 0.0f);
+		std::vector<float> FillB((size_t)CellCount, 0.0f);
+		std::vector<uint8_t> KnownA((size_t)CellCount, 0);
+		std::vector<uint8_t> KnownB((size_t)CellCount, 0);
+		FluidParallelFor(CellCount, [&](int Index)
+		{
+			const uint8_t T = m_CellType[(size_t)Index];
+			if (T == kCellFluid)
+			{
+				FillA[(size_t)Index] = ClampFloat((m_CellDensity[(size_t)Index] * InvTarget - 0.30f) / 0.65f, 0.0f, 1.0f);
+				KnownA[(size_t)Index] = 1;
+			}
+			else if (T == kCellAir)
+			{
+				FillA[(size_t)Index] = 0.0f;
+				KnownA[(size_t)Index] = 1;
+			}
+		});
+
+		if (!m_RigidObstacles.empty())
+		{
+			const int Slice = NX * NY;
+			for (int Pass = 0; Pass < 10; ++Pass)
+			{
+				FluidParallelFor(CellCount, [&](int Index)
+				{
+					if (m_CellType[(size_t)Index] != kCellSolid)
+					{
+						FillB[(size_t)Index] = FillA[(size_t)Index];
+						KnownB[(size_t)Index] = 1;
+						return;
+					}
+					const int X = Index % NX;
+					const int Y = (Index / NX) % NY;
+					const int Z = Index / Slice;
+					float Sum = 0.0f;
+					int Nbr = 0;
+					if (X > 0 && KnownA[(size_t)(Index - 1)] != 0)
+					{
+						Sum += FillA[(size_t)(Index - 1)];
+						++Nbr;
+					}
+					if (X + 1 < NX && KnownA[(size_t)(Index + 1)] != 0)
+					{
+						Sum += FillA[(size_t)(Index + 1)];
+						++Nbr;
+					}
+					if (Z > 0 && KnownA[(size_t)(Index - Slice)] != 0)
+					{
+						Sum += FillA[(size_t)(Index - Slice)];
+						++Nbr;
+					}
+					if (Z + 1 < NZ && KnownA[(size_t)(Index + Slice)] != 0)
+					{
+						Sum += FillA[(size_t)(Index + Slice)];
+						++Nbr;
+					}
+					if (Nbr == 0)
+					{
+						if (Y + 1 < NY && KnownA[(size_t)(Index + NX)] != 0)
+						{
+							Sum += FillA[(size_t)(Index + NX)];
+							++Nbr;
+						}
+						else if (Y > 0 && KnownA[(size_t)(Index - NX)] != 0)
+						{
+							Sum += FillA[(size_t)(Index - NX)];
+							++Nbr;
+						}
+					}
+					if (Nbr > 0)
+					{
+						FillB[(size_t)Index] = Sum / (float)Nbr;
+						KnownB[(size_t)Index] = 1;
+					}
+					else
+					{
+						FillB[(size_t)Index] = 0.0f;
+						KnownB[(size_t)Index] = 0;
+					}
+				});
+				FillA.swap(FillB);
+				KnownA.swap(KnownB);
+			}
+		}
+
+		FluidParallelFor(CX * CY * CZ, [&](int Index)
+		{
+			const int X = Index % CX;
+			const int Y = (Index / CX) % CY;
+			const int Z = Index / (CX * CY);
+			float SumDensity = 0.0f;
+			Vector3 SumVel = Vector3::Zero();
+			float VelWeightSum = 0.0f;
+			int Samples = 0;
+			for (int DZ = 0; DZ < 2; ++DZ)
+			{
+				const int FZ = std::min(Z * 2 + DZ, NZ - 1);
+				for (int DY = 0; DY < 2; ++DY)
+				{
+					const int FY = std::min(Y * 2 + DY, NY - 1);
+					for (int DX = 0; DX < 2; ++DX)
+					{
+						const int FX = std::min(X * 2 + DX, NX - 1);
+						const size_t CIdx = (size_t)CellIndex(FX, FY, FZ);
+						const float Fill = ClampFloat(FillA[CIdx], 0.0f, 1.0f);
+						SumDensity += Fill * m_Settings.RestDensity;
+						const float VelW = m_CellType[CIdx] == kCellSolid ? 0.2f : 1.0f;
+						const float UVal = 0.5f * (m_U[(size_t)UFaceIndex(FX, FY, FZ)] + m_U[(size_t)UFaceIndex(FX + 1, FY, FZ)]);
+						const float VVal = 0.5f * (m_V[(size_t)VFaceIndex(FX, FY, FZ)] + m_V[(size_t)VFaceIndex(FX, FY + 1, FZ)]);
+						const float WVal = 0.5f * (m_W[(size_t)WFaceIndex(FX, FY, FZ)] + m_W[(size_t)WFaceIndex(FX, FY, FZ + 1)]);
+						SumVel += Vector3(UVal, VVal, WVal) * VelW;
+						VelWeightSum += VelW;
+						++Samples;
+					}
+				}
+			}
+			const float InvSamples = Samples > 0 ? (1.0f / (float)Samples) : 0.0f;
+			const float InvVelW = VelWeightSum > 1.0e-6f ? (1.0f / VelWeightSum) : 0.0f;
+			m_CouplingDensity[(size_t)Index] = SumDensity * InvSamples;
+			m_CouplingVelocity[(size_t)Index] = SumVel * InvVelW;
+		});
+	}
+
+	void FluidSimulation::RebuildRenderParticlesFromCPU()
+	{
+		m_RenderParticles.resize(m_Particles.size());
+		FluidParallelFor((int)m_Particles.size(), [&](int Index)
+		{
+			const FluidParticle& P = m_Particles[(size_t)Index];
+			FluidRenderParticle& Out = m_RenderParticles[(size_t)Index];
+			Out.X = P.Position.x;
+			Out.Y = P.Position.y;
+			Out.Z = P.Position.z;
+			Out.PackedAttr = PackParticleAttributes(P.Foam, P.DensityRatio);
+		});
+	}
+
+	float FluidSimulation::SampleCellScalar(const std::vector<float>& Field, const Vector3i& Resolution,
+		const Vector3& LocalPos) const
+	{
+		if (Field.empty() || Resolution.x <= 0 || Resolution.y <= 0 || Resolution.z <= 0)
 		{
 			return 0.0f;
 		}
-
-		const Vector3 GridPosition(
-			(Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		const int X0 = ClampInt((int)std::floor(GridPosition.x), 0, m_Settings.Resolution.x - 1);
-		const int Y0 = ClampInt((int)std::floor(GridPosition.y), 0, m_Settings.Resolution.y - 1);
-		const int Z0 = ClampInt((int)std::floor(GridPosition.z), 0, m_Settings.Resolution.z - 1);
-		const int X1 = std::min(X0 + 1, m_Settings.Resolution.x - 1);
-		const int Y1 = std::min(Y0 + 1, m_Settings.Resolution.y - 1);
-		const int Z1 = std::min(Z0 + 1, m_Settings.Resolution.z - 1);
-		const float TX = ClampFloat(GridPosition.x - (float)X0, 0.0f, 1.0f);
-		const float TY = ClampFloat(GridPosition.y - (float)Y0, 0.0f, 1.0f);
-		const float TZ = ClampFloat(GridPosition.z - (float)Z0, 0.0f, 1.0f);
-
-		const int RowStride = m_Settings.Resolution.x;
-		const int SliceStride = RowStride * m_Settings.Resolution.y;
-		const int Index000 = X0 + RowStride * Y0 + SliceStride * Z0;
-		const int Index010 = X0 + RowStride * Y1 + SliceStride * Z0;
-		const int Index001 = X0 + RowStride * Y0 + SliceStride * Z1;
-		const int Index011 = X0 + RowStride * Y1 + SliceStride * Z1;
-		const int DeltaX = X1 - X0;
-		const float C00 = Field[Index000] * (1.0f - TX) + Field[Index000 + DeltaX] * TX;
-		const float C10 = Field[Index010] * (1.0f - TX) + Field[Index010 + DeltaX] * TX;
-		const float C01 = Field[Index001] * (1.0f - TX) + Field[Index001 + DeltaX] * TX;
-		const float C11 = Field[Index011] * (1.0f - TX) + Field[Index011 + DeltaX] * TX;
-		const float C0 = C00 * (1.0f - TY) + C10 * TY;
-		const float C1 = C01 * (1.0f - TY) + C11 * TY;
-		return C0 * (1.0f - TZ) + C1 * TZ;
+		const Vector3 Extent = m_Settings.BoundsMax - m_Settings.BoundsMin;
+		const float FX = ClampFloat((LocalPos.x - m_Settings.BoundsMin.x) / Extent.x * (float)Resolution.x - 0.5f,
+			0.0f, (float)(Resolution.x - 1));
+		const float FY = ClampFloat((LocalPos.y - m_Settings.BoundsMin.y) / Extent.y * (float)Resolution.y - 0.5f,
+			0.0f, (float)(Resolution.y - 1));
+		const float FZ = ClampFloat((LocalPos.z - m_Settings.BoundsMin.z) / Extent.z * (float)Resolution.z - 0.5f,
+			0.0f, (float)(Resolution.z - 1));
+		const int X0 = ClampInt((int)std::floor(FX), 0, Resolution.x - 1);
+		const int Y0 = ClampInt((int)std::floor(FY), 0, Resolution.y - 1);
+		const int Z0 = ClampInt((int)std::floor(FZ), 0, Resolution.z - 1);
+		const int X1 = std::min(X0 + 1, Resolution.x - 1);
+		const int Y1 = std::min(Y0 + 1, Resolution.y - 1);
+		const int Z1 = std::min(Z0 + 1, Resolution.z - 1);
+		const float TX = FX - (float)X0;
+		const float TY = FY - (float)Y0;
+		const float TZ = FZ - (float)Z0;
+		const int StrideY = Resolution.x;
+		const int StrideZ = Resolution.x * Resolution.y;
+		const float C00 = Field[(size_t)(X0 + Y0 * StrideY + Z0 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y0 * StrideY + Z0 * StrideZ)] * TX;
+		const float C10 = Field[(size_t)(X0 + Y1 * StrideY + Z0 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y1 * StrideY + Z0 * StrideZ)] * TX;
+		const float C01 = Field[(size_t)(X0 + Y0 * StrideY + Z1 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y0 * StrideY + Z1 * StrideZ)] * TX;
+		const float C11 = Field[(size_t)(X0 + Y1 * StrideY + Z1 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y1 * StrideY + Z1 * StrideZ)] * TX;
+		return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ) + (C01 * (1.0f - TY) + C11 * TY) * TZ;
 	}
 
-	Vector3 FluidSimulation::SampleGridVector(const Vector3* Field, const Vector3& Position) const
+	Vector3 FluidSimulation::SampleCellVector(const std::vector<Vector3>& Field, const Vector3i& Resolution,
+		const Vector3& LocalPos) const
 	{
-	    if (Field == nullptr || !IsFiniteVector(Position))
-		return Vector3::Zero();
-	    const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-				       (Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-				       (Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-	    return SampleMACVelocity(Field, m_Settings.Resolution, GridPosition);
-	}
-
-	float FluidSimulation::SampleGridVelocityComponent(const Vector3* Field,
-		const Vector3& Position, int Component) const
-	{
-		const Vector3 GridPosition((Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-			(Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-			(Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-		if (Component == 0)
-		    return SampleMACComponent<0>(Field, m_Settings.Resolution, GridPosition);
-		if (Component == 1)
-		    return SampleMACComponent<1>(Field, m_Settings.Resolution, GridPosition);
-		return SampleMACComponent<2>(Field, m_Settings.Resolution, GridPosition);
-	}
-
-	bool FluidSimulation::IsFaceFluid(int X, int Y, int Z, int Component,
-		float ActiveThreshold) const
-	{
-		int NeighborX = X;
-		int NeighborY = Y;
-		int NeighborZ = Z;
-		if (Component == 0)
-		    ++NeighborX;
-		if (Component == 1)
-		    ++NeighborY;
-		if (Component == 2)
-		    ++NeighborZ;
-		const float* Density = m_GridDensity.data();
-		const bool LeftActive = IsGridCoordinateValid(X, Y, Z)
-			&& Density[GridIndex(X, Y, Z)] > ActiveThreshold;
-		const bool RightActive = IsGridCoordinateValid(NeighborX, NeighborY, NeighborZ)
-			&& Density[GridIndex(NeighborX, NeighborY, NeighborZ)] > ActiveThreshold;
-		return LeftActive || RightActive;
+		if (Field.empty() || Resolution.x <= 0 || Resolution.y <= 0 || Resolution.z <= 0)
+		{
+			return Vector3::Zero();
+		}
+		const Vector3 Extent = m_Settings.BoundsMax - m_Settings.BoundsMin;
+		const float FX = ClampFloat((LocalPos.x - m_Settings.BoundsMin.x) / Extent.x * (float)Resolution.x - 0.5f,
+			0.0f, (float)(Resolution.x - 1));
+		const float FY = ClampFloat((LocalPos.y - m_Settings.BoundsMin.y) / Extent.y * (float)Resolution.y - 0.5f,
+			0.0f, (float)(Resolution.y - 1));
+		const float FZ = ClampFloat((LocalPos.z - m_Settings.BoundsMin.z) / Extent.z * (float)Resolution.z - 0.5f,
+			0.0f, (float)(Resolution.z - 1));
+		const int X0 = ClampInt((int)std::floor(FX), 0, Resolution.x - 1);
+		const int Y0 = ClampInt((int)std::floor(FY), 0, Resolution.y - 1);
+		const int Z0 = ClampInt((int)std::floor(FZ), 0, Resolution.z - 1);
+		const int X1 = std::min(X0 + 1, Resolution.x - 1);
+		const int Y1 = std::min(Y0 + 1, Resolution.y - 1);
+		const int Z1 = std::min(Z0 + 1, Resolution.z - 1);
+		const float TX = FX - (float)X0;
+		const float TY = FY - (float)Y0;
+		const float TZ = FZ - (float)Z0;
+		const int StrideY = Resolution.x;
+		const int StrideZ = Resolution.x * Resolution.y;
+		const Vector3 C00 = Field[(size_t)(X0 + Y0 * StrideY + Z0 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y0 * StrideY + Z0 * StrideZ)] * TX;
+		const Vector3 C10 = Field[(size_t)(X0 + Y1 * StrideY + Z0 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y1 * StrideY + Z0 * StrideZ)] * TX;
+		const Vector3 C01 = Field[(size_t)(X0 + Y0 * StrideY + Z1 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y0 * StrideY + Z1 * StrideZ)] * TX;
+		const Vector3 C11 = Field[(size_t)(X0 + Y1 * StrideY + Z1 * StrideZ)] * (1.0f - TX)
+			+ Field[(size_t)(X1 + Y1 * StrideY + Z1 * StrideZ)] * TX;
+		return (C00 * (1.0f - TY) + C10 * TY) * (1.0f - TZ) + (C01 * (1.0f - TY) + C11 * TY) * TZ;
 	}
 
 	float FluidSimulation::SampleDensity(const Vector3& Position) const
@@ -879,38 +2677,7 @@ namespace Riemann
 		{
 			return 0.0f;
 		}
-
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
-		{
-			return SampleGridScalar(m_GridDensity.data(), Position);
-		}
-
-		const float H = m_Settings.SmoothingRadius;
-		const float H2 = H * H;
-		const float Poly6 = 315.0f / (64.0f * Pi * std::pow(H, 9.0f));
-		float Density = 0.0f;
-		const int BaseX = (int)std::floor((Position.x - m_Settings.BoundsMin.x) / H);
-		const int BaseY = (int)std::floor((Position.y - m_Settings.BoundsMin.y) / H);
-		const int BaseZ = (int)std::floor((Position.z - m_Settings.BoundsMin.z) / H);
-		for (int DZ = -1; DZ <= 1; ++DZ)
-		for (int DY = -1; DY <= 1; ++DY)
-		for (int DX = -1; DX <= 1; ++DX)
-		{
-			const Riemann::ParticleBucketGrid::Bucket* Bucket = m_ParticleBuckets.Find(ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ));
-			if (Bucket == nullptr)
-			    continue;
-			for (int Index : Bucket->Indices)
-			{
-				const FluidParticle& Particle = m_Particles[Index];
-				const float R2 = (Position - Particle.Position).SquareLength();
-				if (R2 < H2)
-				{
-					const float Term = H2 - R2;
-					Density += Particle.Mass * Poly6 * Term * Term * Term;
-				}
-			}
-		}
-		return Density;
+		return SampleCellScalar(m_CouplingDensity, m_CouplingResolution, Position);
 	}
 
 	Vector3 FluidSimulation::SampleVelocity(const Vector3& Position) const
@@ -928,952 +2695,76 @@ namespace Riemann
 		{
 			return Vector3::Zero();
 		}
-
-		if (m_Settings.Method == FluidSimulationMethod::Eulerian)
-		{
-			return SampleGridVector(m_GridVelocity.data(), Position);
-		}
-
-		const float H = m_Settings.SmoothingRadius;
-		const float H2 = H * H;
-		const float Poly6 = 315.0f / (64.0f * Pi * std::pow(H, 9.0f));
-		Vector3 WeightedVelocity = Vector3::Zero();
-		float Weight = 0.0f;
-		const int BaseX = (int)std::floor((Position.x - m_Settings.BoundsMin.x) / H);
-		const int BaseY = (int)std::floor((Position.y - m_Settings.BoundsMin.y) / H);
-		const int BaseZ = (int)std::floor((Position.z - m_Settings.BoundsMin.z) / H);
-		for (int DZ = -1; DZ <= 1; ++DZ)
-		for (int DY = -1; DY <= 1; ++DY)
-		for (int DX = -1; DX <= 1; ++DX)
-		{
-			const Riemann::ParticleBucketGrid::Bucket* Bucket = m_ParticleBuckets.Find(ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ));
-			if (Bucket == nullptr)
-			    continue;
-			for (int Index : Bucket->Indices)
-			{
-				const FluidParticle& Particle = m_Particles[Index];
-				const float R2 = (Position - Particle.Position).SquareLength();
-				if (R2 < H2)
-				{
-					const float Term = H2 - R2;
-					const float W = Particle.Mass * Poly6 * Term * Term * Term;
-					WeightedVelocity += Particle.Velocity * W;
-					Weight += W;
-				}
-			}
-		}
-		return Weight > DensityEpsilon ? WeightedVelocity / Weight : Vector3::Zero();
+		return SampleCellVector(m_CouplingVelocity, m_CouplingResolution, Position);
 	}
 
 	float FluidSimulation::GetTotalMass() const
 	{
-		if (m_Settings.Method == FluidSimulationMethod::Lagrangian)
-		{
-			float Mass = 0.0f;
-			for (const FluidParticle& Particle : m_Particles)
-			{
-				Mass += Particle.Mass;
-			}
-			return Mass;
-		}
-
-		const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
-		float Mass = 0.0f;
-		for (float Density : m_GridDensity)
-		{
-			Mass += Density * CellVolume;
-		}
-		return Mass;
-	}
-
-	bool FluidSimulation::BuildDensityField(std::vector<float>* DensityField) const
-	{
-	    if (!m_Initialized || DensityField == nullptr)
-		return false;
-	    if (m_Settings.Method == FluidSimulationMethod::Eulerian)
-	    {
-		*DensityField = m_GridDensity;
-		return true;
-	    }
-
-		DensityField->assign(m_GridDensity.size(), 0.0f);
-		const float H = m_Settings.SmoothingRadius;
-		const float H2 = H * H;
-		const float Poly6 = 315.0f / (64.0f * Pi * std::pow(H, 9.0f));
-		FluidParallelFor((int)m_GridDensity.size(), [&](int Index)
-		{
-			const int X = Index % m_Settings.Resolution.x;
-			const int Y = (Index / m_Settings.Resolution.x) % m_Settings.Resolution.y;
-			const int Z = Index / (m_Settings.Resolution.x * m_Settings.Resolution.y);			const Vector3 Position = GridCellCenter(X, Y, Z);
-			const int BaseX = (int)std::floor((Position.x - m_Settings.BoundsMin.x) / H);
-			const int BaseY = (int)std::floor((Position.y - m_Settings.BoundsMin.y) / H);
-			const int BaseZ = (int)std::floor((Position.z - m_Settings.BoundsMin.z) / H);
-			float Density = 0.0f;
-			for (int DZ = -1; DZ <= 1; ++DZ)
-			for (int DY = -1; DY <= 1; ++DY)
-			for (int DX = -1; DX <= 1; ++DX)
-			{
-				const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-				const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
-				if (It == nullptr)
-				    continue;
-				for (int ParticleIndex : It->Indices)
-				{
-					const FluidParticle& Particle = m_Particles[(size_t)ParticleIndex];
-					const float R2 = (Position - Particle.Position).SquareLength();
-					if (R2 < H2)
-					{
-						const float Term = H2 - R2;
-						Density += Particle.Mass * Poly6 * Term * Term * Term;
-					}
-				}
-			}
-			(*DensityField)[(size_t)GridIndex(X, Y, Z)] = Density;
-		});
-		return true;
+		const float Spacing = m_Settings.ParticleSpacing;
+		return (float)m_ParticleCount * m_Settings.RestDensity * Spacing * Spacing * Spacing;
 	}
 
 	float FluidSimulation::GetMaxDivergence() const
 	{
-		if (!m_Initialized || m_Settings.Method != FluidSimulationMethod::Eulerian)
-		{
-			return 0.0f;
-		}
-		const float ActiveThreshold = m_Settings.RestDensity * 0.001f;
-		float MaxDivergence = 0.0f;
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = GridIndex(X, Y, Z);
-					if (m_GridDensity[(size_t)Index] <= ActiveThreshold)
-					    continue;
-					const float RightU = m_GridVelocity[(size_t)Index].x;
-					const float LeftU = X > 0 ? m_GridVelocity[(size_t)GridIndex(X - 1, Y, Z)].x : 0.0f;
-					const float TopV = m_GridVelocity[(size_t)Index].y;
-					const float BottomV = Y > 0 ? m_GridVelocity[(size_t)GridIndex(X, Y - 1, Z)].y : 0.0f;
-					const float FrontW = m_GridVelocity[(size_t)Index].z;
-					const float BackW = Z > 0 ? m_GridVelocity[(size_t)GridIndex(X, Y, Z - 1)].z : 0.0f;
-					const float Divergence = (RightU - LeftU) / m_CellSize.x
-						+ (TopV - BottomV) / m_CellSize.y + (FrontW - BackW) / m_CellSize.z;
-					MaxDivergence = std::max(MaxDivergence, std::fabs(Divergence));
-				}
-			}
-		}
-		return MaxDivergence;
+		return m_LastMaxDivergence;
 	}
 
-	void FluidSimulation::StepEulerian(float DeltaTime)
+	bool FluidSimulation::BuildDensityField(std::vector<float>* DensityField) const
 	{
-		AdvectEulerian(DeltaTime);
-		ApplyEulerianForces(DeltaTime);
-		if (!m_Initialized)
-		    return;
-		ProjectEulerian(DeltaTime);
-		EnforceEulerianBoundaries();
-		DrainEulerianOverflow(DeltaTime);
-	}
-
-	void FluidSimulation::AdvectEulerian(float DeltaTime)
-	{
-		m_DensityScratch = m_GridDensity;
-		const std::vector<float>& OldDensity = m_DensityScratch;
-		const std::vector<Vector3>& OldVelocity = m_GridVelocity;
-		AdvectEulerianDensityConservative(DeltaTime, OldDensity, OldVelocity);
-
-		m_VelocityOutput.resize(m_GridVelocity.size());
-		std::vector<Vector3>& AdvectedVelocity = m_VelocityOutput;
-		const Vector3* OldVelocityData = OldVelocity.data();
-		Vector3* AdvectedVelocityData = AdvectedVelocity.data();
-		const int ResolutionX = m_Settings.Resolution.x;
-		const int ResolutionY = m_Settings.Resolution.y;
-		const int SliceStride = ResolutionX * ResolutionY;
-		FluidParallelFor((int)OldVelocity.size(), [&](int Index)
-		{
-			const int X = Index % ResolutionX;
-			const int Y = (Index / ResolutionX) % ResolutionY;
-			const int Z = Index / SliceStride;
-			Vector3& Value = AdvectedVelocityData[Index];
-			for (int Component = 0; Component < 3; ++Component)
-			{
-				const Vector3 FaceCenter = GridFaceCenter(X, Y, Z, Component);
-				const Vector3 FaceVelocity = SampleGridVector(OldVelocityData, FaceCenter);
-				const Vector3 MidpointVelocity = SampleGridVector(OldVelocityData,
-					FaceCenter - FaceVelocity * (0.5f * DeltaTime));
-				Vector3 Source = FaceCenter - MidpointVelocity * DeltaTime;
-				Source.x = ClampFloat(Source.x, m_Settings.BoundsMin.x, m_Settings.BoundsMax.x);
-				Source.y = ClampFloat(Source.y, m_Settings.BoundsMin.y, m_Settings.BoundsMax.y);
-				Source.z = ClampFloat(Source.z, m_Settings.BoundsMin.z, m_Settings.BoundsMax.z);
-				const float ComponentValue = SampleGridVelocityComponent(
-					OldVelocityData, Source, Component);
-				if (Component == 0)
-				    Value.x = ComponentValue;
-				if (Component == 1)
-				    Value.y = ComponentValue;
-				if (Component == 2)
-				    Value.z = ComponentValue;
-			}
-		});
-		m_GridVelocity.swap(AdvectedVelocity);
-	}
-
-	void FluidSimulation::AdvectEulerianDensityConservative(float DeltaTime,
-		const std::vector<float>& OldDensity, const std::vector<Vector3>& OldVelocity)
-	{
-		m_GridDensity = OldDensity;
-		const float* OldDensityData = OldDensity.data();
-		const Vector3* OldVelocityData = OldVelocity.data();
-		float* DensityData = m_GridDensity.data();
-		const int ResolutionX = m_Settings.Resolution.x;
-		const int ResolutionY = m_Settings.Resolution.y;
-		const int SliceStride = ResolutionX * ResolutionY;
-		struct TransferAcrossFaceCallable
-		{
-			FluidSimulation* capturedOwner;
-			float& DeltaTime;
-			const float *& OldDensityData;
-			float *& DensityData;
-
-			void operator()(int LeftIndex, int RightIndex, float Velocity, float Spacing) const
-			{
-			    if (Velocity == 0.0f)
-				return;
-			    const int SourceIndex = Velocity > 0.0f ? LeftIndex : RightIndex;
-			    const int DestinationIndex = Velocity > 0.0f ? RightIndex : LeftIndex;
-			    const double Desired = std::fabs((double)Velocity) * (double)DeltaTime * (double)OldDensityData[SourceIndex] / (double)Spacing;
-			    const float Available = std::max(0.0f, DensityData[SourceIndex]);
-			    const float Capacity = std::max(0.0f,
-							    capturedOwner->m_Settings.RestDensity - DensityData[DestinationIndex]);
-			    const float Amount = (float)std::min(Desired, (double)std::min(Available, Capacity));
-			    DensityData[SourceIndex] -= Amount;
-			    DensityData[DestinationIndex] += Amount;
-			}
-		};
-		TransferAcrossFaceCallable TransferAcrossFace{this, DeltaTime, OldDensityData, DensityData};
-
-		// Downstream cells release capacity before receiving from their upstream neighbor.
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				const int RowOffset = ResolutionX * Y + SliceStride * Z;
-				for (int X = m_Settings.Resolution.x - 2; X >= 0; --X)
-				{
-					const int Index = RowOffset + X;
-					const float Velocity = OldVelocityData[Index].x;
-					if (Velocity > 0.0f)
-					    TransferAcrossFace(Index, Index + 1, Velocity, m_CellSize.x);
-				}
-				for (int X = 0; X + 1 < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = RowOffset + X;
-					const float Velocity = OldVelocityData[Index].x;
-					if (Velocity < 0.0f)
-					    TransferAcrossFace(Index, Index + 1, Velocity, m_CellSize.x);
-				}
-			}
-		}
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int X = 0; X < m_Settings.Resolution.x; ++X)
-			{
-				for (int Y = m_Settings.Resolution.y - 2; Y >= 0; --Y)
-				{
-					const int Index = X + ResolutionX * Y + SliceStride * Z;
-					const float Velocity = OldVelocityData[Index].y;
-					if (Velocity > 0.0f)
-					    TransferAcrossFace(Index, Index + ResolutionX, Velocity, m_CellSize.y);
-				}
-				for (int Y = 0; Y + 1 < m_Settings.Resolution.y; ++Y)
-				{
-					const int Index = X + ResolutionX * Y + SliceStride * Z;
-					const float Velocity = OldVelocityData[Index].y;
-					if (Velocity < 0.0f)
-					    TransferAcrossFace(Index, Index + ResolutionX, Velocity, m_CellSize.y);
-				}
-			}
-		}
-		if (m_Settings.OpenTopBoundary)
-		{
-			const int TopY = ResolutionY - 1;
-			for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-			{
-				for (int X = 0; X < ResolutionX; ++X)
-				{
-					const int Index = X + ResolutionX * TopY + SliceStride * Z;
-					const float Velocity = OldVelocityData[Index].y;
-					if (Velocity <= 0.0f)
-					    continue;
-					const double Desired = (double)Velocity * (double)DeltaTime
-						* (double)OldDensityData[Index] / (double)m_CellSize.y;
-					const float Available = std::max(0.0f, DensityData[Index]);
-					DensityData[Index] -= (float)std::min(Desired, (double)Available);
-				}
-			}
-		}
-		for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-		{
-			for (int X = 0; X < m_Settings.Resolution.x; ++X)
-			{
-				for (int Z = m_Settings.Resolution.z - 2; Z >= 0; --Z)
-				{
-					const int Index = X + ResolutionX * Y + SliceStride * Z;
-					const float Velocity = OldVelocityData[Index].z;
-					if (Velocity > 0.0f)
-					    TransferAcrossFace(Index, Index + SliceStride, Velocity, m_CellSize.z);
-				}
-				for (int Z = 0; Z + 1 < m_Settings.Resolution.z; ++Z)
-				{
-					const int Index = X + ResolutionX * Y + SliceStride * Z;
-					const float Velocity = OldVelocityData[Index].z;
-					if (Velocity < 0.0f)
-					    TransferAcrossFace(Index, Index + SliceStride, Velocity, m_CellSize.z);
-				}
-			}
-		}
-	}
-
-	void FluidSimulation::ApplyEulerianForces(float DeltaTime)
-	{
-		const float ActiveThreshold = m_Settings.RestDensity * 0.001f;
-		const Vector3 LocalGravity = m_ContainerTransform.WorldToLocalDirection(m_Settings.Gravity);
-		const float KinematicViscosity = m_Settings.DynamicViscosity / m_Settings.RestDensity;
-		const std::vector<Vector3>& OldVelocity = m_GridVelocity;
-		m_VelocityOutput = OldVelocity;
-		std::vector<Vector3>& NewVelocity = m_VelocityOutput;
-		const Vector3* OldVelocityData = OldVelocity.data();
-		Vector3* NewVelocityData = NewVelocity.data();
-		const float* DensityData = m_GridDensity.data();
-		const int ResolutionX = m_Settings.Resolution.x;
-		const int ResolutionY = m_Settings.Resolution.y;
-		const int SliceStride = ResolutionX * ResolutionY;
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				const int RowOffset = ResolutionX * Y + SliceStride * Z;
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = RowOffset + X;
-					for (int Component = 0; Component < 3; ++Component)
-					{
-						const bool PositiveBoundary = (Component == 0 && X + 1 == m_Settings.Resolution.x)
-							|| (Component == 1 && Y + 1 == m_Settings.Resolution.y)
-							|| (Component == 2 && Z + 1 == m_Settings.Resolution.z);
-						const bool OpenTopFace = m_Settings.OpenTopBoundary && Component == 1
-							&& Y + 1 == m_Settings.Resolution.y;
-						const int NeighborIndex = Index + (Component == 0 ? 1
-							: (Component == 1 ? ResolutionX : SliceStride));
-						float* NewComponent = Component == 0 ? &NewVelocityData[Index].x
-							: (Component == 1 ? &NewVelocityData[Index].y : &NewVelocityData[Index].z);
-						const bool FaceActive = DensityData[Index] > ActiveThreshold
-							|| (!PositiveBoundary && DensityData[NeighborIndex] > ActiveThreshold);
-						if ((PositiveBoundary && !OpenTopFace) || !FaceActive)
-						{
-							*NewComponent = 0.0f;
-							continue;
-						}
-
-						const Vector3& OldValue = OldVelocityData[Index];
-						float Velocity = (Component == 0 ? OldValue.x : (Component == 1 ? OldValue.y : OldValue.z))
-							+ (Component == 0 ? LocalGravity.x
-								: (Component == 1 ? LocalGravity.y : LocalGravity.z)) * DeltaTime;
-						if (KinematicViscosity > 0.0f)
-						{
-							float Laplacian = 0.0f;
-						float Weight = 0.0f;
-						const int Offset[6][3] = { { -1, 0, 0 }, { 1, 0, 0 }, { 0, -1, 0 },
-							{ 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 } };
-						for (int N = 0; N < 6; ++N)
-						{
-							const int NX = X + Offset[N][0];
-							const int NY = Y + Offset[N][1];
-							const int NZ = Z + Offset[N][2];
-							if (IsGridCoordinateValid(NX, NY, NZ))
-							{
-								const float H = N < 2 ? m_CellSize.x : (N < 4 ? m_CellSize.y : m_CellSize.z);
-								const float InvH2 = 1.0f / (H * H);
-								const int NeighborGridIndex = NX + ResolutionX * NY + SliceStride * NZ;
-								const Vector3& Neighbor = OldVelocityData[NeighborGridIndex];
-								const float NeighborValue = Component == 0 ? Neighbor.x
-									: (Component == 1 ? Neighbor.y : Neighbor.z);
-								const float CenterValue = Component == 0 ? OldValue.x
-									: (Component == 1 ? OldValue.y : OldValue.z);
-								Laplacian += (NeighborValue - CenterValue) * InvH2;
-								Weight += InvH2;
-							}
-						}
-						const float ViscosityScale = Weight > 0.0f
-							? std::min(DeltaTime * KinematicViscosity, 0.24f / Weight) : 0.0f;
-						Velocity += Laplacian * ViscosityScale;
-						}
-						*NewComponent = Velocity;
-					}
-				}
-			}
-		}
-		if (m_Settings.Backend == FluidBackend::CPU)
-		{
-			m_GridVelocity.swap(NewVelocity);
-			return;
-		}
-		m_VelocityDelta.resize(NewVelocity.size());
-		std::vector<Vector3>& Delta = m_VelocityDelta;
-		Vector3* DeltaData = Delta.data();
-		for (size_t Index = 0; Index < Delta.size(); ++Index)
-			DeltaData[Index] = NewVelocityData[Index] - OldVelocityData[Index];
-		if (!ApplyFluidVelocityDelta(OldVelocityData, DeltaData, Delta.size(),
-			m_GridVelocity.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
-			&m_BackendResult))
-		{
-		    if (m_Settings.AllowBackendFallback)
-			m_GridVelocity.swap(NewVelocity);
-		    else
-		    {
-			m_Initialized = false;
-			return;
-		    }
-		}
-	}
-
-	void FluidSimulation::ProjectEulerian(float DeltaTime)
-	{
-		const float ActiveThreshold = m_Settings.RestDensity * 0.001f;
-		EnforceEulerianBoundaries();
-		std::fill(m_Pressure.begin(), m_Pressure.end(), 0.0f);
-		const int ResolutionX = m_Settings.Resolution.x;
-		const int ResolutionY = m_Settings.Resolution.y;
-		const int ResolutionZ = m_Settings.Resolution.z;
-		const int SliceStride = ResolutionX * ResolutionY;
-		const float* DensityData = m_GridDensity.data();
-		Vector3* VelocityData = m_GridVelocity.data();
-		float* DivergenceData = m_Divergence.data();
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				const int RowOffset = ResolutionX * Y + SliceStride * Z;
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = RowOffset + X;
-					if (DensityData[Index] <= ActiveThreshold)
-					{
-						DivergenceData[Index] = 0.0f;
-						continue;
-					}
-					const float RightU = VelocityData[Index].x;
-					const float LeftU = X > 0 ? VelocityData[Index - 1].x : 0.0f;
-					const float TopV = VelocityData[Index].y;
-					const float BottomV = Y > 0 ? VelocityData[Index - ResolutionX].y : 0.0f;
-					const float FrontW = VelocityData[Index].z;
-					const float BackW = Z > 0 ? VelocityData[Index - SliceStride].z : 0.0f;
-					DivergenceData[Index] = (RightU - LeftU) / m_CellSize.x
-						+ (TopV - BottomV) / m_CellSize.y + (FrontW - BackW) / m_CellSize.z;
-				}
-			}
-		}
-
-		m_PressureSolver.Solve(m_GridDensity, ActiveThreshold, m_Divergence,
-			m_Settings.Resolution, m_CellSize, m_Settings.OpenTopBoundary,
-			m_Settings.RestDensity / DeltaTime, m_Settings.PressureIterations, m_Pressure);
-
-		const float* PressureData = m_Pressure.data();
-		const float InverseRestDensity = 1.0f / m_Settings.RestDensity;
-		for (int Z = 0; Z < ResolutionZ; ++Z)
-		{
-			for (int Y = 0; Y < ResolutionY; ++Y)
-			{
-				const int RowOffset = ResolutionX * Y + SliceStride * Z;
-				for (int X = 0; X < ResolutionX; ++X)
-				{
-					const int Index = RowOffset + X;
-					const bool LeftActive = DensityData[Index] > ActiveThreshold;
-					Vector3& FaceVelocity = VelocityData[Index];
-					if (X + 1 < ResolutionX)
-					{
-						const int RightIndex = Index + 1;
-						const bool RightActive = DensityData[RightIndex] > ActiveThreshold;
-						if (LeftActive || RightActive)
-						{
-							const float LeftPressure = LeftActive ? PressureData[Index] : 0.0f;
-							const float RightPressure = RightActive ? PressureData[RightIndex] : 0.0f;
-							FaceVelocity.x -= DeltaTime * (RightPressure - LeftPressure)
-								* InverseRestDensity / m_CellSize.x;
-						}
-					}
-					if (Y + 1 < ResolutionY)
-					{
-						const int TopIndex = Index + ResolutionX;
-						const bool TopActive = DensityData[TopIndex] > ActiveThreshold;
-						if (LeftActive || TopActive)
-						{
-							const float BottomPressure = LeftActive ? PressureData[Index] : 0.0f;
-							const float TopPressure = TopActive ? PressureData[TopIndex] : 0.0f;
-							FaceVelocity.y -= DeltaTime * (TopPressure - BottomPressure)
-								* InverseRestDensity / m_CellSize.y;
-						}
-					}
-					else if (m_Settings.OpenTopBoundary && LeftActive)
-					{
-						FaceVelocity.y += DeltaTime * PressureData[Index]
-							* InverseRestDensity / m_CellSize.y;
-					}
-					if (Z + 1 < ResolutionZ)
-					{
-						const int FrontIndex = Index + SliceStride;
-						const bool FrontActive = DensityData[FrontIndex] > ActiveThreshold;
-						if (LeftActive || FrontActive)
-						{
-							const float BackPressure = LeftActive ? PressureData[Index] : 0.0f;
-							const float FrontPressure = FrontActive ? PressureData[FrontIndex] : 0.0f;
-							FaceVelocity.z -= DeltaTime * (FrontPressure - BackPressure)
-								* InverseRestDensity / m_CellSize.z;
-						}
-					}
-				}
-			}
-		}
-	}
-
-	void FluidSimulation::EnforceEulerianBoundaries()
-	{
-		const float ActiveThreshold = m_Settings.RestDensity * 0.001f;
-		const int ResolutionX = m_Settings.Resolution.x;
-		const int ResolutionY = m_Settings.Resolution.y;
-		const int ResolutionZ = m_Settings.Resolution.z;
-		const int SliceStride = ResolutionX * ResolutionY;
-		const float* DensityData = m_GridDensity.data();
-		Vector3* VelocityData = m_GridVelocity.data();
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				const int RowOffset = ResolutionX * Y + SliceStride * Z;
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = RowOffset + X;
-					const bool LeftActive = DensityData[Index] > ActiveThreshold;
-					Vector3& Velocity = VelocityData[Index];
-					if (X + 1 == ResolutionX || (!LeftActive
-						&& DensityData[Index + 1] <= ActiveThreshold))
-						Velocity.x = 0.0f;
-					if (Y + 1 == ResolutionY)
-					{
-					    if (!m_Settings.OpenTopBoundary || !LeftActive)
-						Velocity.y = 0.0f;
-					}
-					else if (!LeftActive && DensityData[Index + ResolutionX] <= ActiveThreshold)
-					{
-						Velocity.y = 0.0f;
-					}
-					if (Z + 1 == ResolutionZ || (!LeftActive
-						&& DensityData[Index + SliceStride] <= ActiveThreshold))
-						Velocity.z = 0.0f;
-				}
-			}
-		}
-	}
-
-	bool FluidSimulation::IsAboveOpenTop(const Vector3& LocalPosition) const
-	{
-		if (!m_Settings.OpenTopBoundary || m_Settings.Gravity.SquareLength() <= 1.0e-12f)
+		if (!m_Initialized || DensityField == nullptr)
 		{
 			return false;
 		}
-		const Vector3 Up = (-m_Settings.Gravity).Unit();
-		float LipHeight = std::numeric_limits<float>::max();
-		for (int Z = 0; Z < 2; ++Z)
+		const int NX = m_Settings.Resolution.x;
+		const int NY = m_Settings.Resolution.y;
+		const int NZ = m_Settings.Resolution.z;
+		DensityField->resize((size_t)NX * (size_t)NY * (size_t)NZ);
+		const Vector3 Extent = m_Settings.BoundsMax - m_Settings.BoundsMin;
+		FluidParallelFor(NX * NY * NZ, [&](int Index)
 		{
-			for (int X = 0; X < 2; ++X)
-			{
-				const Vector3 RimPoint(X == 0 ? m_Settings.BoundsMin.x : m_Settings.BoundsMax.x,
-					m_Settings.BoundsMax.y,
-					Z == 0 ? m_Settings.BoundsMin.z : m_Settings.BoundsMax.z);
-				LipHeight = std::min(LipHeight,
-					Up.Dot(m_ContainerTransform.LocalToWorld(RimPoint)));
-			}
-		}
-		return Up.Dot(m_ContainerTransform.LocalToWorld(LocalPosition)) > LipHeight;
-	}
-
-	void FluidSimulation::DrainEulerianOverflow(float DeltaTime)
-	{
-		if (!m_Settings.OpenTopBoundary || !(DeltaTime > 0.0f)
-			|| m_Settings.Gravity.SquareLength() <= 1.0e-12f)
-		{
-			return;
-		}
-		const Vector3 Up = (-m_Settings.Gravity).Unit();
-		const float GravityMagnitude = m_Settings.Gravity.Length();
-		float LipHeight = std::numeric_limits<float>::max();
-		for (int Z = 0; Z < 2; ++Z)
-		{
-			for (int X = 0; X < 2; ++X)
-			{
-				const Vector3 RimPoint(X == 0 ? m_Settings.BoundsMin.x : m_Settings.BoundsMax.x,
-					m_Settings.BoundsMax.y,
-					Z == 0 ? m_Settings.BoundsMin.z : m_Settings.BoundsMax.z);
-				LipHeight = std::min(LipHeight,
-					Up.Dot(m_ContainerTransform.LocalToWorld(RimPoint)));
-			}
-		}
-		const float DrainLength = std::max(1.0e-6f,
-			std::min(m_CellSize.x, std::min(m_CellSize.y, m_CellSize.z)));
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = GridIndex(X, Y, Z);
-					float& Density = m_GridDensity[(size_t)Index];
-					if (Density <= 0.0f)
-					    continue;
-					const float Height = Up.Dot(m_ContainerTransform.LocalToWorld(
-						GridCellCenter(X, Y, Z)));
-					const float Head = Height - LipHeight;
-					if (Head <= 0.0f)
-					    continue;
-					const float DrainSpeed = std::sqrt(2.0f * GravityMagnitude * Head);
-					const float DrainFraction = ClampFloat(
-						DrainSpeed * DeltaTime / DrainLength, 0.0f, 1.0f);
-					Density *= 1.0f - DrainFraction;
-				}
-			}
-		}
-	}
-
-	uint64_t FluidSimulation::ParticleBucketKey(int X, int Y, int Z) const
-	{
-		const uint64_t HX = MixBucketCoordinate((uint64_t)(int64_t)X + 0x9e3779b97f4a7c15ULL);
-		const uint64_t HY = MixBucketCoordinate((uint64_t)(int64_t)Y + 0x632be59bd9b4e019ULL);
-		const uint64_t HZ = MixBucketCoordinate((uint64_t)(int64_t)Z + 0x94d049bb133111ebULL);
-		return HX ^ (HY << 1) ^ (HZ << 7);
-	}
-
-	void FluidSimulation::RebuildParticleBuckets()
-	{
-		m_ParticleBuckets.Prepare(m_Particles.size());
-		for (size_t Index = 0; Index < m_Particles.size(); ++Index)
-		{
-			const Vector3& Position = m_Particles[Index].Position;
-			const int X = (int)std::floor((Position.x - m_Settings.BoundsMin.x) / m_Settings.SmoothingRadius);
-			const int Y = (int)std::floor((Position.y - m_Settings.BoundsMin.y) / m_Settings.SmoothingRadius);
-			const int Z = (int)std::floor((Position.z - m_Settings.BoundsMin.z) / m_Settings.SmoothingRadius);
-			m_ParticleBuckets.Insert(ParticleBucketKey(X, Y, Z), (int)Index);
-		}
-	}
-
-	void FluidSimulation::ComputeParticleDensities()
-	{
-		RebuildParticleBuckets();
-		const float H = m_Settings.SmoothingRadius;
-		const float H2 = H * H;
-		const float Poly6 = 315.0f / (64.0f * Pi * std::pow(H, 9.0f));
-		FluidParallelFor((int)m_Particles.size(), [&](int ParticleIndex)
-		{
-			FluidParticle& Particle = m_Particles[ParticleIndex];
-			float Density = 0.0f;
-			const int BaseX = (int)std::floor((Particle.Position.x - m_Settings.BoundsMin.x) / H);
-			const int BaseY = (int)std::floor((Particle.Position.y - m_Settings.BoundsMin.y) / H);
-			const int BaseZ = (int)std::floor((Particle.Position.z - m_Settings.BoundsMin.z) / H);
-			for (int DZ = -1; DZ <= 1; ++DZ)
-			{
-				for (int DY = -1; DY <= 1; ++DY)
-				{
-					for (int DX = -1; DX <= 1; ++DX)
-					{
-						const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-						const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
-						if (It == nullptr)
-						    continue;
-						for (int NeighborIndex : It->Indices)
-						{
-							const FluidParticle& Neighbor = m_Particles[(size_t)NeighborIndex];
-							const float R2 = (Particle.Position - Neighbor.Position).SquareLength();
-							if (R2 < H2)
-							{
-								const float Term = H2 - R2;
-								Density += Neighbor.Mass * Poly6 * Term * Term * Term;
-							}
-						}
-					}
-				}
-			}
-			Particle.Density = std::max(Density, 0.05f * m_Settings.RestDensity);
-			Particle.Pressure = m_Settings.PressureStiffness
-				* std::max(Particle.Density / m_Settings.RestDensity - 1.0f, 0.0f);
+			const int X = Index % NX;
+			const int Y = (Index / NX) % NY;
+			const int Z = Index / (NX * NY);
+			const Vector3 Pos = m_Settings.BoundsMin + Vector3(
+				((float)X + 0.5f) / (float)NX * Extent.x,
+				((float)Y + 0.5f) / (float)NY * Extent.y,
+				((float)Z + 0.5f) / (float)NZ * Extent.z);
+			(*DensityField)[(size_t)Index] = SampleCellScalar(m_CouplingDensity, m_CouplingResolution, Pos);
 		});
+		return true;
 	}
 
-	void FluidSimulation::ComputeParticleAccelerations()
+	bool FluidSimulation::BuildRenderParticles(std::vector<FluidRenderParticle>* OutParticles) const
 	{
-		const float H = m_Settings.SmoothingRadius;
-		const Vector3 LocalGravity = m_ContainerTransform.WorldToLocalDirection(m_Settings.Gravity);
-		const float SpikyGradient = -45.0f / (Pi * std::pow(H, 6.0f));
-		const float ViscosityLaplacian = 45.0f / (Pi * std::pow(H, 6.0f));
-		FluidParallelFor((int)m_Particles.size(), [&](int ParticleIndex)
+		if (!m_Initialized || OutParticles == nullptr)
 		{
-			FluidParticle& Particle = m_Particles[ParticleIndex];
-			Vector3 Acceleration = LocalGravity;
-			const int BaseX = (int)std::floor((Particle.Position.x - m_Settings.BoundsMin.x) / H);
-			const int BaseY = (int)std::floor((Particle.Position.y - m_Settings.BoundsMin.y) / H);
-			const int BaseZ = (int)std::floor((Particle.Position.z - m_Settings.BoundsMin.z) / H);
-			for (int DZ = -1; DZ <= 1; ++DZ)
-			{
-				for (int DY = -1; DY <= 1; ++DY)
-				{
-					for (int DX = -1; DX <= 1; ++DX)
-					{
-						const uint64_t Key = ParticleBucketKey(BaseX + DX, BaseY + DY, BaseZ + DZ);
-						const Riemann::ParticleBucketGrid::Bucket * It = m_ParticleBuckets.Find(Key);
-						if (It == nullptr)
-						    continue;
-						for (int NeighborIndex : It->Indices)
-						{
-						    if (NeighborIndex == (int)ParticleIndex)
-							continue;
-						    const FluidParticle &Neighbor = m_Particles[(size_t)NeighborIndex];
-						    const Vector3 Difference = Particle.Position - Neighbor.Position;
-						    const float DistanceSquared = Difference.SquareLength();
-						    if (DistanceSquared >= H * H)
-							continue;
-						    const float Distance = std::sqrt(DistanceSquared);
-						    if (!(Distance > 1.0e-6f && Distance < H))
-							continue;
-						    const float KernelDistance = H - Distance;
-						    const Vector3 Gradient = Difference * (SpikyGradient * KernelDistance * KernelDistance / Distance);
-						    const float PressureScale = Neighbor.Mass * (Particle.Pressure / (Particle.Density * Particle.Density) + Neighbor.Pressure / (Neighbor.Density * Neighbor.Density));
-						    Acceleration -= Gradient * PressureScale;
-						    const float Laplacian = ViscosityLaplacian * KernelDistance;
-						    Acceleration += (Neighbor.Velocity - Particle.Velocity) * (m_Settings.DynamicViscosity * Neighbor.Mass * Laplacian / Neighbor.Density);
-						}
-					}
-				}
-			}
-			Particle.Acceleration = IsFiniteVector(Acceleration) ? Acceleration : LocalGravity;
-		});
+			return false;
+		}
+		*OutParticles = m_RenderParticles;
+		return true;
 	}
 
-	void FluidSimulation::EnforceParticleBoundary(FluidParticle& Particle) const
+#if !defined(RIEMANN_ENABLE_CUDA)
+	bool IsFluidFlipCUDAAvailable()
 	{
-		const float Radius = 0.5f * m_Settings.ParticleSpacing;
-		const Vector3 Min = m_Settings.BoundsMin + Vector3(Radius);
-		const Vector3 Max = m_Settings.BoundsMax - Vector3(Radius);
-		const float TangentialScale = ClampFloat(1.0f - m_Settings.BoundaryFriction, 0.0f, 1.0f);
-		if (Particle.Position.x < Min.x)
-		{
-			Particle.Position.x = Min.x;
-			if (Particle.Velocity.x < 0.0f)
-			    Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
-			Particle.Velocity.y *= TangentialScale; Particle.Velocity.z *= TangentialScale;
-		}
-		else if (Particle.Position.x > Max.x)
-		{
-			Particle.Position.x = Max.x;
-			if (Particle.Velocity.x > 0.0f)
-			    Particle.Velocity.x *= -m_Settings.BoundaryRestitution;
-			Particle.Velocity.y *= TangentialScale; Particle.Velocity.z *= TangentialScale;
-		}
-		if (Particle.Position.y < Min.y)
-		{
-			Particle.Position.y = Min.y;
-			if (Particle.Velocity.y < 0.0f)
-			    Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
-			Particle.Velocity.x *= TangentialScale; Particle.Velocity.z *= TangentialScale;
-		}
-		else if (!m_Settings.OpenTopBoundary && Particle.Position.y > Max.y)
-		{
-			Particle.Position.y = Max.y;
-			if (Particle.Velocity.y > 0.0f)
-			    Particle.Velocity.y *= -m_Settings.BoundaryRestitution;
-			Particle.Velocity.x *= TangentialScale; Particle.Velocity.z *= TangentialScale;
-		}
-		if (Particle.Position.z < Min.z)
-		{
-			Particle.Position.z = Min.z;
-			if (Particle.Velocity.z < 0.0f)
-			    Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
-			Particle.Velocity.x *= TangentialScale; Particle.Velocity.y *= TangentialScale;
-		}
-		else if (Particle.Position.z > Max.z)
-		{
-			Particle.Position.z = Max.z;
-			if (Particle.Velocity.z > 0.0f)
-			    Particle.Velocity.z *= -m_Settings.BoundaryRestitution;
-			Particle.Velocity.x *= TangentialScale; Particle.Velocity.y *= TangentialScale;
-		}
+		return false;
 	}
 
-	void FluidSimulation::StepLagrangian(float DeltaTime)
+	std::unique_ptr<FluidFlipGPUBackend> CreateFluidFlipCUDA()
 	{
-		if (m_Particles.empty())
-		{
-			return;
-		}
-		// Positions and densities are synchronized at the end of the previous step.
-		ComputeParticleAccelerations();
-		m_VelocityScratch.resize(m_Particles.size());
-		m_VelocityDelta.resize(m_Particles.size());
-		m_VelocityOutput.resize(m_Particles.size());
-		std::vector<Vector3>& Velocity = m_VelocityScratch;
-		std::vector<Vector3>& Delta = m_VelocityDelta;
-		std::vector<Vector3>& Integrated = m_VelocityOutput;
-		for (size_t Index = 0; Index < m_Particles.size(); ++Index)
-		{
-			Velocity[Index] = m_Particles[Index].Velocity;
-			Delta[Index] = m_Particles[Index].Acceleration * DeltaTime;
-		}
-		if (!ApplyFluidVelocityDelta(Velocity.data(), Delta.data(), Velocity.size(),
-			Integrated.data(), m_Settings.Backend, m_Settings.AllowBackendFallback,
-			&m_BackendResult))
-		{
-		    if (!m_Settings.AllowBackendFallback)
-		    {
-			m_Initialized = false;
-			return;
-		    }
-			for (size_t Index = 0; Index < Integrated.size(); ++Index)
-				Integrated[Index] = Velocity[Index] + Delta[Index];
-		}
-		for (size_t Index = 0; Index < m_Particles.size(); ++Index)
-		{
-			FluidParticle& Particle = m_Particles[Index];
-			Particle.Velocity = Integrated[Index];
-			Particle.Position += Particle.Velocity * DeltaTime;
-			EnforceParticleBoundary(Particle);
-		}
-		if (m_Settings.OpenTopBoundary)
-		{
-			m_Particles.erase(std::remove_if(m_Particles.begin(), m_Particles.end(),
-				[this](const FluidParticle& Particle)
-				{
-					return Particle.Position.y > m_Settings.BoundsMax.y
-						|| IsAboveOpenTop(Particle.Position);
-				}), m_Particles.end());
-			if (m_Particles.empty())
-			{
-				m_ParticleBuckets.clear();
-				return;
-			}
-		}
-		ComputeParticleDensities();
+		return nullptr;
+	}
+#endif
+
+#if !defined(RIEMANN_ENABLE_METAL)
+	bool IsFluidFlipMetalAvailable()
+	{
+		return false;
 	}
 
-	void FluidSimulation::ConvertEulerianToLagrangian()
+	std::unique_ptr<FluidFlipGPUBackend> CreateFluidFlipMetal()
 	{
-		m_Particles.clear();
-		const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
-		const float Threshold = 0.0f;
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = GridIndex(X, Y, Z);
-					const float Density = m_GridDensity[(size_t)Index];
-					if (Density > Threshold)
-					{
-						m_Particles.push_back(FluidParticle(GridCellCenter(X, Y, Z),
-							SampleGridVector(m_GridVelocity.data(), GridCellCenter(X, Y, Z)),
-							Density * CellVolume));
-					}
-				}
-			}
-		}
-		ComputeParticleDensities();
+		return nullptr;
 	}
-
-	void FluidSimulation::ConvertLagrangianToEulerian()
-	{
-		std::fill(m_GridDensity.begin(), m_GridDensity.end(), 0.0f);
-		std::fill(m_GridVelocity.begin(), m_GridVelocity.end(), Vector3::Zero());
-		std::vector<float> DepositedMass(m_GridDensity.size(), 0.0f);
-		std::vector<Vector3> CellVelocity(m_GridVelocity.size(), Vector3::Zero());
-		const float CellVolume = m_CellSize.x * m_CellSize.y * m_CellSize.z;
-		for (const FluidParticle& Particle : m_Particles)
-		{
-			const Vector3 GridPosition(
-				(Particle.Position.x - m_Settings.BoundsMin.x) / m_CellSize.x - 0.5f,
-				(Particle.Position.y - m_Settings.BoundsMin.y) / m_CellSize.y - 0.5f,
-				(Particle.Position.z - m_Settings.BoundsMin.z) / m_CellSize.z - 0.5f);
-			const int X0 = ClampInt((int)std::floor(GridPosition.x), 0, m_Settings.Resolution.x - 1);
-			const int Y0 = ClampInt((int)std::floor(GridPosition.y), 0, m_Settings.Resolution.y - 1);
-			const int Z0 = ClampInt((int)std::floor(GridPosition.z), 0, m_Settings.Resolution.z - 1);
-			const float TX = ClampFloat(GridPosition.x - (float)X0, 0.0f, 1.0f);
-			const float TY = ClampFloat(GridPosition.y - (float)Y0, 0.0f, 1.0f);
-			const float TZ = ClampFloat(GridPosition.z - (float)Z0, 0.0f, 1.0f);
-			for (int DZ = 0; DZ <= 1; ++DZ)
-			{
-				for (int DY = 0; DY <= 1; ++DY)
-				{
-					for (int DX = 0; DX <= 1; ++DX)
-					{
-						const int X = std::min(X0 + DX, m_Settings.Resolution.x - 1);
-						const int Y = std::min(Y0 + DY, m_Settings.Resolution.y - 1);
-						const int Z = std::min(Z0 + DZ, m_Settings.Resolution.z - 1);
-						const float Weight = (DX ? TX : 1.0f - TX) * (DY ? TY : 1.0f - TY)
-							* (DZ ? TZ : 1.0f - TZ);
-						const int Index = GridIndex(X, Y, Z);
-						const float Mass = Particle.Mass * Weight;
-						DepositedMass[(size_t)Index] += Mass;
-						CellVelocity[(size_t)Index] += Particle.Velocity * Mass;
-					}
-				}
-			}
-		}
-		for (size_t Index = 0; Index < m_GridDensity.size(); ++Index)
-		{
-			if (DepositedMass[Index] > DensityEpsilon)
-			{
-				m_GridDensity[Index] = DepositedMass[Index] / CellVolume;
-				CellVelocity[Index] /= DepositedMass[Index];
-			}
-		}
-		for (int Z = 0; Z < m_Settings.Resolution.z; ++Z)
-		{
-			for (int Y = 0; Y < m_Settings.Resolution.y; ++Y)
-			{
-				for (int X = 0; X < m_Settings.Resolution.x; ++X)
-				{
-					const int Index = GridIndex(X, Y, Z);
-					Vector3& FaceVelocity = m_GridVelocity[(size_t)Index];
-					if (X + 1 < m_Settings.Resolution.x)
-					{
-						const int Neighbor = GridIndex(X + 1, Y, Z);
-						const float Weight = DepositedMass[(size_t)Index] + DepositedMass[(size_t)Neighbor];
-						if (Weight > DensityEpsilon)
-						{
-							FaceVelocity.x = (CellVelocity[(size_t)Index].x * DepositedMass[(size_t)Index]
-								+ CellVelocity[(size_t)Neighbor].x * DepositedMass[(size_t)Neighbor]) / Weight;
-						}
-					}
-					if (Y + 1 < m_Settings.Resolution.y)
-					{
-						const int Neighbor = GridIndex(X, Y + 1, Z);
-						const float Weight = DepositedMass[(size_t)Index] + DepositedMass[(size_t)Neighbor];
-						if (Weight > DensityEpsilon)
-						{
-							FaceVelocity.y = (CellVelocity[(size_t)Index].y * DepositedMass[(size_t)Index]
-								+ CellVelocity[(size_t)Neighbor].y * DepositedMass[(size_t)Neighbor]) / Weight;
-						}
-					}
-					if (Z + 1 < m_Settings.Resolution.z)
-					{
-						const int Neighbor = GridIndex(X, Y, Z + 1);
-						const float Weight = DepositedMass[(size_t)Index] + DepositedMass[(size_t)Neighbor];
-						if (Weight > DensityEpsilon)
-						{
-							FaceVelocity.z = (CellVelocity[(size_t)Index].z * DepositedMass[(size_t)Index]
-								+ CellVelocity[(size_t)Neighbor].z * DepositedMass[(size_t)Neighbor]) / Weight;
-						}
-					}
-				}
-			}
-		}
-		EnforceEulerianBoundaries();
-	}
+#endif
 }

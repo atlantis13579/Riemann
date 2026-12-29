@@ -506,7 +506,17 @@ namespace Riemann
 						{
 						case PhysicsFieldActivation::Wake: B->Wakeup(); break;
 						case PhysicsFieldActivation::Sleep: B->Sleep(); B->V = B->W = Vector3::Zero(); break;
-						case PhysicsFieldActivation::Freeze: B->Freeze(); B->V = B->W = B->ExtForce = B->ExtTorque = Vector3::Zero(); break;
+						case PhysicsFieldActivation::Freeze:
+						{
+							B->Freeze();
+							B->V = Vector3::Zero();
+							B->W = Vector3::Zero();
+							B->ExtForce = Vector3::Zero();
+							B->ExtTorque = Vector3::Zero();
+							B->m_StepUserForce = Vector3::Zero();
+							B->m_StepUserTorque = Vector3::Zero();
+							break;
+						}
 						case PhysicsFieldActivation::Unfreeze: B->Defreeze(); B->Wakeup(); break;
 						}
 						Invalidate |= Sleeping != B->Sleeping || Frozen != B->Freezing; break;

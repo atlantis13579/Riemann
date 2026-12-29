@@ -20,34 +20,34 @@ namespace Riemann
 			m_size = 0;				// use buffer
 		}
 
-		void insert(const K &k, const V& v)
+		void insert(const K& k, const V& v)
 		{
-			if (m_size == BufferSize)
-			{
-				for (int i = 0; i < m_size; ++i)
-				{
-					m_map[m_buffer[i].key] = m_buffer[i].value;
-				}
-				m_size = -1;		// use set
-			}
-
 			if (m_size >= 0)
 			{
 				for (int i = 0; i < m_size; ++i)
 				{
 					if (m_buffer[i].key == k)
 					{
+						m_buffer[i].value = v;
 						return;
 					}
 				}
-				m_buffer[m_size].key = k;
-				m_buffer[m_size].value = v;
-				m_size++;
+				if (m_size < BufferSize)
+				{
+					m_buffer[m_size].key = k;
+					m_buffer[m_size].value = v;
+					m_size++;
+					return;
+				}
+				for (int i = 0; i < m_size; ++i)
+				{
+					m_map[m_buffer[i].key] = m_buffer[i].value;
+					m_buffer[i] = Pair();
+				}
+				m_size = -1;		// use map
 			}
-			else
-			{
-				m_map[k] = v;
-			}
+
+			m_map[k] = v;
 		}
 
 		void erase(const K& key)
@@ -113,13 +113,15 @@ namespace Riemann
 					for (int i = 0; i < m_size; ++i)
 					{
 						m_map[m_buffer[i].key] = m_buffer[i].value;
+						m_buffer[i] = Pair();
 					}
-					m_size = -1;		// use set
+					m_size = -1;		// use map
 					return m_map[k];
 				}
 
+				m_buffer[m_size].key = k;
+				m_buffer[m_size].value = V();
 				m_size++;
-				m_buffer[m_size - 1].key = k;
 				return m_buffer[m_size - 1].value;
 			}
 			else
@@ -213,7 +215,7 @@ namespace Riemann
 		private:
 			friend class SmallMap;
 
-			Iterator(const SmallMap<K, V>* _owner, bool is_end) : m_owner(_owner)
+			Iterator(const SmallMap<K, V, BufferSize>* _owner, bool is_end) : m_owner(_owner)
 			{
 				if (is_end)
 				{
@@ -227,7 +229,7 @@ namespace Riemann
 				}
 			}
 
-			const SmallMap<K, V>*					m_owner;
+			const SmallMap<K, V, BufferSize>*		m_owner;
 			int										m_index;
 			typename std::map<K, V>::const_iterator	m_map_it;
 		};

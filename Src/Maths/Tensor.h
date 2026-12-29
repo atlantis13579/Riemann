@@ -50,7 +50,12 @@ namespace Maths
 		{
 			pData = nullptr;
 			HoldMemory = false;
-			Size = 1;
+			Size = 0;
+			for (int i = 0; i < Rank; ++i)
+			{
+				Dimensions[i] = 0;
+				SubDimensions[i] = 0;
+			}
 		}
 
 		Tensor<DataType, Rank>(const Tensor<DataType, Rank>& rhs)
@@ -70,12 +75,20 @@ namespace Maths
 
 		void 	Load(const DataType* p)
 		{
-			memcpy(pData, p, sizeof(DataType) * Size);
+			if (pData == nullptr || p == nullptr || Size <= 0)
+			{
+				return;
+			}
+			_CopyElements(p, std::is_trivially_copyable<DataType>());
 		}
 
 		void	LoadZero()
 		{
-			memset(pData, 0, sizeof(DataType) * Size);
+			if (pData == nullptr || Size <= 0)
+			{
+				return;
+			}
+			_ZeroElements(std::is_trivially_copyable<DataType>());
 		}
 
 		inline constexpr int GetRank() const
@@ -145,6 +158,10 @@ namespace Maths
 			static Tensor<DT, nRank - 1> View(const Tensor<DT, nRank>& rhs, int Index)
 			{
 				Tensor<DT, nRank - 1> tensor;
+				if (rhs.pData == nullptr || rhs.Dimensions[0] <= 0)
+				{
+					return tensor;
+				}
 				tensor.Size = rhs.Size / rhs.Dimensions[0];
 				for (int i = 0; i < nRank - 1; ++i)
 				{
@@ -172,6 +189,32 @@ namespace Maths
 		}
 
 	protected:
+		void	_CopyElements(const DataType* p, std::true_type)
+		{
+			memcpy(pData, p, sizeof(DataType) * Size);
+		}
+
+		void	_CopyElements(const DataType* p, std::false_type)
+		{
+			for (int i = 0; i < Size; ++i)
+			{
+				pData[i] = p[i];
+			}
+		}
+
+		void	_ZeroElements(std::true_type)
+		{
+			memset(pData, 0, sizeof(DataType) * Size);
+		}
+
+		void	_ZeroElements(std::false_type)
+		{
+			for (int i = 0; i < Size; ++i)
+			{
+				pData[i] = DataType();
+			}
+		}
+
 		void	_Release()
 		{
 			if (pData && HoldMemory)
@@ -215,7 +258,7 @@ namespace Maths
 			HoldMemory = rhs.HoldMemory;
 			rhs.pData = nullptr;
 			rhs.HoldMemory = false;
-			rhs.Size = 1;
+			rhs.Size = 0;
 		}
 
 		template<typename... IndexTypes>

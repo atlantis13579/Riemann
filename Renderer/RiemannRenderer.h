@@ -8,6 +8,7 @@
 #include "../Src/Maths/Vector3.h"
 #include "../Src/Maths/Vector4.h"
 #include "DensityVolume.h"
+#include "FluidRenderData.h"
 
 #if defined(_WIN32) && !defined(RIEMANN_RENDERER_STATIC)
 #  ifdef RIEMANN_RENDERER_EXPORT
@@ -77,6 +78,8 @@ namespace Riemann
 		bool Unlit = false;
 		// Negative selects the standard material; [0,1] blends sand and snow.
 		float SnowFraction = -1.0f;
+		// Renders using physically-based Fresnel glass shading with back/front wall splitting.
+		bool GlassMaterial = false;
 	};
 
 	struct RenderTransformUpdate
@@ -145,6 +148,9 @@ namespace Riemann
 		virtual bool SupportsDensityVolume() const { return false; }
 		virtual bool UpdateDensityVolume(const DensityVolumeDesc& volume) { (void)volume; return false; }
 		virtual void ClearDensityVolume() {}
+		virtual bool SupportsFluidParticles() const { return false; }
+		virtual bool UpdateFluidParticles(const FluidRenderDesc& fluid) { (void)fluid; return false; }
+		virtual void ClearFluidParticles() {}
 		// Empty vertex and index arrays create a hidden dynamic mesh slot.
 		virtual bool AddMesh(const RenderMeshDesc& mesh) = 0;
 		virtual bool UpdateTransform(const RenderTransformUpdate& transform) = 0;

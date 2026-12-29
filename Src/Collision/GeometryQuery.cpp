@@ -1041,6 +1041,7 @@ namespace Riemann
 
 	bool GeometryQuery::CommitStaticGeometry()
 	{
+		std::lock_guard<std::mutex> lock(m_StaticCommitMutex);
 		if (m_staticGeometry == nullptr || !m_staticGeometry->IsDirty())
 		{
 			return true;

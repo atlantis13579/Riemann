@@ -76,9 +76,13 @@ public:
             return false;
         }
 
-        *t = CA.Dot(qvec);
+        const float rawT = CA.Dot(qvec);
+        if (rawT < 0.0f)
+        {
+            return false;
+        }
         const float invDet = 1.0f / det;
-        *t *= invDet;
+        *t = rawT * invDet;
         *u *= invDet;
         *v *= invDet;
         return true;

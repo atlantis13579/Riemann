@@ -1,6 +1,7 @@
 #pragma once
 
 #include <assert.h>
+#include <mutex>
 #include <stdint.h>
 #include <vector>
 
@@ -142,14 +143,42 @@ namespace Riemann
 		void	GetWireframe(std::vector<Vector3>& Vertices, std::vector<uint16_t>& Indices);
 
 	private:
+		static constexpr uint32_t kCoarseBlockSize = 16u;
+
+		struct CoarseBlock
+		{
+			float MinY;
+			float MaxY;
+		};
+
+		struct CoarseBlockMutex
+		{
+			mutable std::mutex Mutex;
+			CoarseBlockMutex() = default;
+			CoarseBlockMutex(const CoarseBlockMutex&)
+			{
+			}
+			CoarseBlockMutex& operator=(const CoarseBlockMutex&)
+			{
+				return *this;
+			}
+		};
+
 		bool IsValid() const;
 		bool QuantizeHeight(float height, int16_t& sample) const;
 		bool GetBrushRange(float centerX, float centerZ, float radius, int& minX, int& minZ, int& maxX, int& maxZ) const;
 		void CompleteEdit(int minX, int minZ, int maxX, int maxZ, const Box3& previousBounds, bool rebuildBounds = true);
+		void EnsureCoarseBlocks() const;
 		Box3 mLastEditBounds;
+		CoarseBlockMutex mCoarseMutex;
+		mutable std::vector<CoarseBlock> mCoarseBlocks;
+		mutable uint32_t mBlockCountX;
+		mutable uint32_t mBlockCountZ;
+		mutable uint64_t mBlocksRevision;
 
 		bool IntersectRayBruteForce(const Vector3& Origin, const Vector3& Direction, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const;
 		bool IntersectRayCell(const Vector3& Origin, const Vector3& Direction, int i, int j, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const;
+		bool IntersectRayCellRange(const Vector3& Origin, const Vector3& Direction, int i, int j, float tStart, float tEnd, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const;
 		bool IntersectRayY(const Vector3& Origin, const Vector3& Direction, const HeightFieldHitOption& Option, HeightFieldHitResult* Result) const;
 	};
 }

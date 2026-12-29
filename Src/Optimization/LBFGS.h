@@ -14,9 +14,26 @@
 // The original FORTRAN source code written by Jorge Nocedal is available at :
 // http://www.ece.northwestern.edu/~nocedal/lbfgs.html
 
-#include <math.h>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <math.h>
+#include <memory.h>
+#include <stdlib.h>
+
+#if defined(USE_SSE) && defined(__SSE2__)
+#ifndef __APPLE__
+#include <malloc.h>
+#endif
+#if 1400 <= _MSC_VER
+#include <intrin.h>
+#endif
+#if HAVE_EMMINTRIN_H
+#include <emmintrin.h>
+#endif
+#endif
 
 namespace Maths
 {
@@ -137,20 +154,6 @@ using lbfgs_progress_t = int (*)(
 	);
 
 #if     defined(USE_SSE) && defined(__SSE2__)
-
-	#include <stdlib.h>
-	#ifndef __APPLE__
-	#include <malloc.h>
-	#endif
-	#include <memory.h>
-
-	#if     1400 <= _MSC_VER
-	#include <intrin.h>
-	#endif/*1400 <= _MSC_VER*/
-
-	#if     HAVE_EMMINTRIN_H
-	#include <emmintrin.h>
-	#endif/*HAVE_EMMINTRIN_H*/
 
 	inline static void* vecalloc(size_t size)
 	{
@@ -591,9 +594,10 @@ using lbfgs_progress_t = int (*)(
 		__m128 XMM0 = _mm_setzero_ps();
 		__m128 XMM1 = _mm_setzero_ps();
 		__m128 XMM2, XMM3;
-		for (i = 0;i < (n);i += 16) {
-			XMM2 = _mm_load_ps((x)+i  );
-			XMM3 = _mm_load_ps((x)+i+4);
+		for (i = 0; i < (n); i += 8)
+		{
+			XMM2 = _mm_load_ps((x) + i);
+			XMM3 = _mm_load_ps((x) + i + 4);
 			XMM2 = _mm_mul_ps(XMM2, XMM2);
 			XMM3 = _mm_mul_ps(XMM3, XMM3);
 			XMM0 = _mm_add_ps(XMM0, XMM2);
@@ -614,9 +618,6 @@ using lbfgs_progress_t = int (*)(
 	}
 
 #else
-
-	#include <stdlib.h>
-	#include <memory.h>
 
 	inline static int fsigndiff(float* x, float* y)
 	{
@@ -783,33 +784,37 @@ using line_search_proc = int (*)(
 #define CUBIC_MINIMIZER(cm, u, fu, du, v, fv, dv) \
 	d = (v) - (u); \
 	theta = ((fu) - (fv)) * 3 / d + (du) + (dv); \
-	p = abs(theta); \
-	q = abs(du); \
-	r = abs(dv); \
+	p = std::abs(theta); \
+	q = std::abs(du); \
+	r = std::abs(dv); \
 	s = max3(p, q, r); \
-	a = theta / s; \
-	gamma = s * (lbfgsfloatval_t)sqrt(a * a - ((du) / s) * ((dv) / s)); \
+	a = (s > (lbfgsfloatval_t)0) ? (theta / s) : (lbfgsfloatval_t)0; \
+	gamma = (s > (lbfgsfloatval_t)0) ? (s * (lbfgsfloatval_t)sqrt(max2((lbfgsfloatval_t)0, a * a - ((du) / s) * ((dv) / s)))) : (lbfgsfloatval_t)0; \
 	if ((v) < (u)) \
-          gamma = -gamma; \
+	{ \
+		gamma = -gamma; \
+	} \
 	p = gamma - (du) + theta; \
 	q = gamma - (du) + gamma + (dv); \
-	r = p / q; \
+	r = (std::abs(q) > (lbfgsfloatval_t)1e-30) ? (p / q) : (lbfgsfloatval_t)0.5; \
 	(cm) = (u) + r * d;
 
 #define CUBIC_MINIMIZER2(cm, u, fu, du, v, fv, dv, xmin, xmax) \
 	d = (v) - (u); \
 	theta = ((fu) - (fv)) * 3 / d + (du) + (dv); \
-	p = abs(theta); \
-	q = abs(du); \
-	r = abs(dv); \
+	p = std::abs(theta); \
+	q = std::abs(du); \
+	r = std::abs(dv); \
 	s = max3(p, q, r); \
-	a = theta / s; \
-	gamma = s * (lbfgsfloatval_t)sqrt(max2(0, a * a - ((du) / s) * ((dv) / s))); \
+	a = (s > (lbfgsfloatval_t)0) ? (theta / s) : (lbfgsfloatval_t)0; \
+	gamma = (s > (lbfgsfloatval_t)0) ? (s * (lbfgsfloatval_t)sqrt(max2((lbfgsfloatval_t)0, a * a - ((du) / s) * ((dv) / s)))) : (lbfgsfloatval_t)0; \
 	if ((u) < (v)) \
-          gamma = -gamma; \
+	{ \
+		gamma = -gamma; \
+	} \
 	p = gamma - (dv) + theta; \
 	q = gamma - (dv) + gamma + (du); \
-	r = p / q; \
+	r = (std::abs(q) > (lbfgsfloatval_t)1e-30) ? (p / q) : (lbfgsfloatval_t)0; \
 	if (r < 0. && gamma != 0.) { \
 		(cm) = (v) - r * d; \
 	} else if (d > 0) { \
@@ -1317,9 +1322,9 @@ int line_search_backtracking_owlqn(
 #if     defined(USE_SSE) && (defined(__SSE__) || defined(__SSE2__))
 static int round_out_variables(int n)
 {
-	n += 7;
-	n /= 8;
-	n *= 8;
+	n += 15;
+	n /= 16;
+	n *= 16;
 	return n;
 }
 #endif
@@ -1355,8 +1360,12 @@ inline int lbfgs(
 	lbfgsfloatval_t step;
 
 	/* Constant parameters and their default values. */
-	lbfgs_parameter_t<lbfgsfloatval_t> param = *_param;
+	lbfgs_parameter_t<lbfgsfloatval_t> param = (_param != NULL) ? (*_param) : lbfgs_parameter_t<lbfgsfloatval_t>();
 	const int m = param.m;
+	if (m <= 0)
+	{
+		return LBFGSERR_INVALIDPARAMETERS;
+	}
 
 	lbfgsfloatval_t *xp = NULL;
 	lbfgsfloatval_t *g = NULL, *gp = NULL, *pg = NULL;
@@ -1382,10 +1391,12 @@ inline int lbfgs(
 		return LBFGSERR_INVALID_N;
 	}
 #if     defined(USE_SSE) && (defined(__SSE__) || defined(__SSE2__))
-	if (n % 8 != 0) {
+	if (n % 16 != 0)
+	{
 		return LBFGSERR_INVALID_N_SSE;
 	}
-	if ((uintptr_t)(const void*)x % 16 != 0) {
+	if ((uintptr_t)(const void*)x % 16 != 0)
+	{
 		return LBFGSERR_INVALID_X_SSE;
 	}
 #endif/*defined(USE_SSE)*/
@@ -1771,20 +1782,29 @@ public:
 
 	lbfgsfloatval_t Minimize(LBFGSEvalFunction<lbfgsfloatval_t>* func, int Dim)
 	{
-		lbfgsfloatval_t min_f;
+		if (func == nullptr || Dim <= 0)
+		{
+			return std::numeric_limits<lbfgsfloatval_t>::max();
+		}
+		lbfgsfloatval_t min_f = (lbfgsfloatval_t)0;
 		lbfgsfloatval_t* x = lbfgs_malloc<lbfgsfloatval_t>(Dim);
-		for (int i = 0; i < Dim; i += 2) {
+		for (int i = 0; i < Dim; ++i)
+		{
 			x[i] = (lbfgsfloatval_t)0;
 		}
-		bool success = _solve(func, x, Dim, &min_f);
+		const bool success = _solve(func, x, Dim, &min_f);
 		lbfgs_free<lbfgsfloatval_t>(x);
 		return success ? min_f : std::numeric_limits<lbfgsfloatval_t>::max();
 	}
 
 	lbfgsfloatval_t Minimize(LBFGSEvalFunction<lbfgsfloatval_t>* func, lbfgsfloatval_t* init_x, int Dim)
 	{
-		lbfgsfloatval_t ymin;
-		bool success = _solve(func, init_x, Dim, &ymin);
+		if (func == nullptr || init_x == nullptr || Dim <= 0)
+		{
+			return std::numeric_limits<lbfgsfloatval_t>::max();
+		}
+		lbfgsfloatval_t ymin = (lbfgsfloatval_t)0;
+		const bool success = _solve(func, init_x, Dim, &ymin);
 		return success ? ymin : std::numeric_limits<lbfgsfloatval_t>::max();
 	}
 
@@ -1794,8 +1814,13 @@ public:
 	}
 
 private:
-	bool _solve(LBFGSEvalFunction<lbfgsfloatval_t>* func, lbfgsfloatval_t* init_x, int Dim, lbfgsfloatval_t * min_f)
+	bool _solve(LBFGSEvalFunction<lbfgsfloatval_t>* func, lbfgsfloatval_t* init_x, int Dim, lbfgsfloatval_t* min_f)
 	{
+		if (func == nullptr || init_x == nullptr || min_f == nullptr || Dim <= 0)
+		{
+			status = LBFGSERR_INVALIDPARAMETERS;
+			return false;
+		}
 		iterations = 0;
 		mse = 0;
 		LBFGSInstance<lbfgsfloatval_t> instance;
@@ -1803,7 +1828,7 @@ private:
 		instance.minimizer = this;
 		lbfgs_parameter_t<lbfgsfloatval_t> param;
 		status = lbfgs<lbfgsfloatval_t>(Dim, init_x, min_f, lbfgs_evaluate, lbfgs_progress, (void*)&instance, &param);
-		return status == LBFGS_SUCCESS ? true : false;
+		return (status == LBFGS_SUCCESS || status == LBFGS_ALREADY_MINIMIZED || status == LBFGS_STOP);
 	}
 
 	static lbfgsfloatval_t lbfgs_evaluate(void* instance, const lbfgsfloatval_t* x, lbfgsfloatval_t* g, const int n, const lbfgsfloatval_t step)

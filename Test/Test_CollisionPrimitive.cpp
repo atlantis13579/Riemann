@@ -10,6 +10,7 @@
 #include "../Src/CollisionPrimitive/OrientedBox3.h"
 #include "../Src/CollisionPrimitive/Sphere3.h"
 #include "../Src/CollisionPrimitive/SupportSimplex.h"
+#include "../Src/CollisionPrimitive/Triangle3.h"
 #include "../Src/CollisionPrimitive/TriangleMesh.h"
 #include "../Src/Collision/GeometryObject.h"
 #include "../Src/Collision/GeometryQuery.h"
@@ -791,6 +792,130 @@ void TestOBBSweepHeightField()
 	EXPECT(!hit);
 }
 
+void TestHeightFieldRaycastTwoLevelDDA()
+{
+	printf("Running TestHeightFieldRaycastTwoLevelDDA\n");
+
+	const int gridSize = 65;
+	const Box3 bounds(Vector3(-32.0f, -10.0f, -32.0f), Vector3(32.0f, 30.0f, 32.0f));
+	HeightField3 hf(bounds, gridSize, gridSize);
+	hf.HeightScale = 0.01f;
+	hf.AllocMemory();
+
+	for (int z = 0; z < gridSize; ++z)
+	{
+		for (int x = 0; x < gridSize; ++x)
+		{
+			const float wx = bounds.Min.x + hf.DX * static_cast<float>(x);
+			const float wz = bounds.Min.z + hf.DZ * static_cast<float>(z);
+			const float h = 4.0f * std::sin(wx * 0.15f) * std::cos(wz * 0.15f) + 0.05f * wx;
+			EXPECT(hf.SetHeight(x, z, h));
+		}
+	}
+
+	// Carve a 16x16 hole block and single-cell holes to verify hole skipping.
+	for (int z = 16; z < 32; ++z)
+	{
+		for (int x = 16; x < 32; ++x)
+		{
+			EXPECT(hf.SetTriangleHole(x, z, 0, true));
+			EXPECT(hf.SetTriangleHole(x, z, 1, true));
+		}
+	}
+	EXPECT(hf.SetTriangleHole(5, 5, 0, true));
+
+	struct BruteForceRef
+	{
+		const HeightField3& hf;
+		int gridSize;
+		bool operator()(const Vector3& orig, const Vector3& dir, float maxDist, float& outT) const
+		{
+			float bestT = maxDist;
+			bool hit = false;
+			for (int j = 0; j < gridSize - 1; ++j)
+			{
+				for (int i = 0; i < gridSize - 1; ++i)
+				{
+					Vector3 tris[6];
+					const int nT = hf.GetCellTriangle(i, j, tris);
+					for (int k = 0; k < nT; k += 3)
+					{
+						float tt = 0.0f;
+						if (Triangle3::RayIntersectTriangle(orig, dir, tris[k], tris[k + 1], tris[k + 2], &tt))
+						{
+							if (tt < bestT)
+							{
+								bestT = tt;
+								hit = true;
+							}
+						}
+					}
+				}
+			}
+			outT = bestT;
+			return hit;
+		}
+	};
+	const BruteForceRef bruteForce{hf, gridSize};
+
+	struct RayCase
+	{
+		Vector3 orig;
+		Vector3 dir;
+		float maxDist;
+	};
+	std::vector<RayCase> cases;
+	// Grazing, diagonal, axis-aligned, vertical, inside/outside AABB, and maxDist-clipped rays.
+	cases.push_back(RayCase{Vector3(-40.0f, 3.0f, -10.0f), Vector3(1.0f, -0.05f, 0.3f).SafeUnit(), 120.0f});
+	cases.push_back(RayCase{Vector3(0.0f, 20.0f, 0.0f), Vector3(0.0f, -1.0f, 0.0f), 100.0f});
+	cases.push_back(RayCase{Vector3(-30.0f, 2.0f, 0.5f), Vector3(1.0f, 0.0f, 0.0f), 80.0f});
+	cases.push_back(RayCase{Vector3(0.5f, 2.0f, -30.0f), Vector3(0.0f, 0.0f, 1.0f), 80.0f});
+	cases.push_back(RayCase{Vector3(-35.0f, 25.0f, -35.0f), Vector3(1.0f, -0.1f, 1.0f).SafeUnit(), 120.0f});
+	cases.push_back(RayCase{Vector3(-10.0f, 10.0f, -10.0f), Vector3(0.4f, -0.3f, 0.7f).SafeUnit(), 5.0f});
+	for (int s = 0; s < 200; ++s)
+	{
+		const float ox = -38.0f + static_cast<float>((s * 37) % 76);
+		const float oy = -5.0f + static_cast<float>((s * 13) % 30);
+		const float oz = -38.0f + static_cast<float>((s * 53) % 76);
+		const float dx = std::sin(static_cast<float>(s) * 1.1f);
+		const float dy = -0.35f + 0.5f * std::cos(static_cast<float>(s) * 0.7f);
+		const float dz = std::cos(static_cast<float>(s) * 1.3f);
+		const Vector3 dir = Vector3(dx, dy, dz).SafeUnit();
+		cases.push_back(RayCase{Vector3(ox, oy, oz), dir, 90.0f});
+	}
+
+	HeightFieldHitOption opt;
+	opt.hitBothSides = true;
+	for (size_t c = 0; c < cases.size(); ++c)
+	{
+		opt.maxDist = cases[c].maxDist;
+		HeightFieldHitResult res{};
+		const bool got = hf.IntersectRay(cases[c].orig, cases[c].dir, opt, &res);
+		float refT = 0.0f;
+		const bool expected = bruteForce(cases[c].orig, cases[c].dir, opt.maxDist, refT);
+		EXPECT(got == expected);
+		if (got)
+		{
+			EXPECT_NEAR(res.hitTime, refT, 1e-3f);
+		}
+	}
+
+	// Verify coarse block invalidation after runtime terrain edit.
+	EXPECT(hf.ModifyHeightCircle(0.0f, 0.0f, 6.0f, 12.0f) > 0);
+	opt.maxDist = 100.0f;
+	HeightFieldHitResult editRes{};
+	const Vector3 editOrig(-20.0f, 10.0f, 0.0f);
+	const Vector3 editDir(1.0f, 0.0f, 0.0f);
+	const bool editGot = hf.IntersectRay(editOrig, editDir, opt, &editRes);
+	float editRefT = 0.0f;
+	const bool editExp = bruteForce(editOrig, editDir, opt.maxDist, editRefT);
+	EXPECT(editGot == editExp);
+	if (editGot)
+	{
+		EXPECT_NEAR(editRes.hitTime, editRefT, 1e-3f);
+	}
+}
+
 void TestCollisionPrimitive()
 {
 	TestGeometryFactoryAxialShapes();
@@ -806,4 +931,5 @@ void TestCollisionPrimitive()
 	TestOBBSweepTriangle();
 	TestOBBSweepTriangleMesh();
 	TestOBBSweepHeightField();
+	TestHeightFieldRaycastTwoLevelDDA();
 }

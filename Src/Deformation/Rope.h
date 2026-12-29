@@ -86,6 +86,11 @@ namespace Riemann
 			RigidBody* Body;
 			Vector3 Position;
 			Quaternion Rotation;
+			Vector3 PredictedPosition;
+			Quaternion PredictedRotation;
+			Vector3 BaseLinearVelocity;
+			Vector3 BaseAngularVelocity;
+			bool WorldManaged;
 		};
 
 		struct Collider

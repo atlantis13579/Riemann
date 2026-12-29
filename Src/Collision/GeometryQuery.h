@@ -3,6 +3,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <deque>
+#include <mutex>
 #include <vector>
 #include <functional>
 #include "../Core/StaticStack.h"
@@ -431,5 +432,6 @@ namespace Riemann
 		AABBPruner*			m_staticBucket;
 		int					m_staticPrimitivesPerNode;
 		DynamicAABBTree*	m_dynamicGeometry;
+		mutable std::mutex	m_StaticCommitMutex;
 	};
 }

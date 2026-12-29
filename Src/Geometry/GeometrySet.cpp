@@ -44,7 +44,16 @@ namespace Riemann
 
 	void GeometrySet::CreateGeometryData(int NumMeshes)
 	{
-		mMeshs.resize(NumMeshes);
+		for (size_t i = 0; i < mMeshs.size(); ++i)
+		{
+			delete mMeshs[i];
+		}
+		mMeshs.clear();
+		if (NumMeshes <= 0)
+		{
+			return;
+		}
+		mMeshs.resize((size_t)NumMeshes);
 		for (size_t i = 0; i < mMeshs.size(); ++i)
 		{
 			mMeshs[i] = new DynamicMesh();

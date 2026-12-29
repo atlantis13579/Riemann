@@ -530,8 +530,8 @@ void TestSVD()
 	Maths::LinearAlgebra::SingularValueDecomposition<float>()(A.Data(), 3, 3, u2.Data(), s2.Data(), v2.Data());
 	Matrix3 AA2 = u2 * Matrix3(s2) * v2.Transpose();
 	
-	float me1 = sqrtf((AA - A).L2Norm() / 9);
-	float me2 = sqrtf((AA2 - A).L2Norm() / 9);
+	float me1 = (AA - A).L2Norm() / 3.0f;
+	float me2 = (AA2 - A).L2Norm() / 3.0f;
 
 	EXPECT(Maths::LinearAlgebra::DenseMatrix(u1.Data(), 3, 3).IsOrthogonal(0.2f));	// the algorithm is not good
 	EXPECT(Maths::LinearAlgebra::DenseMatrix(v1.Data(), 3, 3).IsOrthogonal(0.2f));	// the algorithm is not good

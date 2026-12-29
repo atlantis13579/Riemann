@@ -26,8 +26,15 @@ namespace Riemann
 			float a4 = a3 + a2 - a1;
 			if (a3 * a4 < 0.0f)
 			{
-				*t = a3 / (a3 - a4);
-				*p = a + (*t) * (b - a);
+				const float hitT = a3 / (a3 - a4);
+				if (t != nullptr)
+				{
+					*t = hitT;
+				}
+				if (p != nullptr)
+				{
+					*p = a + hitT * (b - a);
+				}
 				return true;
 			}
 		}
@@ -43,16 +50,24 @@ namespace Riemann
 		float dy = point.y - P0.y;
 		float d = pqy * pqy + pqx * pqx;
 		float t = pqy * dy + pqx * dx;
-		if (d > 0)
-		    t /= d;
-		if (t < 0)
-		    t = 0;
-		else if (t > 1)
-		    t = 1;
+		if (d > 0.0f)
+		{
+			t /= d;
+		}
+		if (t < 0.0f)
+		{
+			t = 0.0f;
+		}
+		else if (t > 1.0f)
+		{
+			t = 1.0f;
+		}
 		dy = P0.y + t * pqy - point.y;
 		dx = P0.x + t * pqx - point.x;
-		if (dt)
-		    *dt = t;
+		if (dt != nullptr)
+		{
+			*dt = t;
+		}
 		return dy * dy + dx * dx;
 	}
 
@@ -60,12 +75,15 @@ namespace Riemann
 	{
 		int i, j;
 		bool c = false;
-		for (i = 0, j = nvert - 1; i < nvert; j = i++) {
+		for (i = 0, j = nvert - 1; i < nvert; j = i++)
+		{
 			const Vector2& vi = polygon[i];
 			const Vector2& vj = polygon[j];
 			if (((vi.x > point.x) != (vj.x > point.x)) &&
 				(point.y < (vj.y - vi.y) * (point.x - vi.x) / (vj.x - vi.x) + vi.y))
+			{
 				c = !c;
+			}
 			ed[j] = SqrtDistancePointToSegment2D(point, vj, vi, &et[j]);
 		}
 		return c;
@@ -73,12 +91,31 @@ namespace Riemann
 
 	Vector2 ClosestPointInPolygon2D(const Vector2& pt, const Vector2* polygon, int nvert, bool* inside)
 	{
-		std::vector<float>  edged;
-		std::vector<float>  edget;
-		edged.resize(nvert);
-		edget.resize(nvert);
-		*inside = SqrDistancePointToPolygon2D(pt, polygon, nvert, &edged[0], &edget[0]);
-		if (*inside)
+		if (polygon == nullptr || nvert <= 0)
+		{
+			if (inside != nullptr)
+			{
+				*inside = false;
+			}
+			return pt;
+		}
+		if (nvert == 1)
+		{
+			if (inside != nullptr)
+			{
+				*inside = false;
+			}
+			return polygon[0];
+		}
+
+		std::vector<float> edged((size_t)nvert);
+		std::vector<float> edget((size_t)nvert);
+		const bool isInside = SqrDistancePointToPolygon2D(pt, polygon, nvert, &edged[0], &edget[0]);
+		if (inside != nullptr)
+		{
+			*inside = isInside;
+		}
+		if (isInside)
 		{
 			// Point is inside the polygon, return the point.
 			return pt;
@@ -86,7 +123,7 @@ namespace Riemann
 
 		// Point is outside the polygon, clamp to nearest edge.
 		float dmin = FLT_MAX;
-		int imin = -1;
+		int imin = 0;
 		for (int i = 0; i < nvert; ++i)
 		{
 			if (edged[i] < dmin)
@@ -104,6 +141,10 @@ namespace Riemann
 
 	bool PointInPolygon2D(const Vector2& pt, const Vector2* polygon, int nvert)
 	{
+		if (polygon == nullptr || nvert < 3)
+		{
+			return false;
+		}
 		bool c = false;
 		for (int i = 0, j = nvert - 1; i < nvert; j = i++)
 		{
@@ -112,15 +153,19 @@ namespace Riemann
 			if (((pi->y > pt.y) != (pj->y > pt.y)) &&
 				(pt.x < (pj->x - pi->x) * (pt.y - pi->y) /
 					(pj->y - pi->y) + pi->x))
+			{
 				c = !c;
+			}
 		}
 		return c;
 	}
 
 	float PolygonArea2D(const Vector2* polygon, int nvert)
 	{
-		if (nvert < 3)
+		if (polygon == nullptr || nvert < 3)
+		{
 			return 0.0f;
+		}
 
 		float area = 0.0f;
 		for (int i = 0; i < nvert; ++i)
@@ -133,11 +178,15 @@ namespace Riemann
 
 	int PointFarthestFromEdge(const Vector2& a, const Vector2& b, Vector2* polygon, int nvert)
 	{
+		if (polygon == nullptr || nvert <= 0)
+		{
+			return -1;
+		}
 		Vector2 e = b - a;
 		Vector2 eperp = Vector2(-e.y, e.x);
 		int min_i = -1;
 		float maxVal = -FLT_MAX, rightMostVal = -FLT_MAX;
-		for (int i = 1; i < nvert; i++)
+		for (int i = 0; i < nvert; i++)
 		{
 			float d = DotProduct(polygon[i] - a, eperp);
 			float r = DotProduct(polygon[i] - a, e);
@@ -153,10 +202,30 @@ namespace Riemann
 
 	float MinAreaRect(const Vector2* points, int n, Vector2& center, Vector2 axis[2])
 	{
+		if (points == nullptr || n <= 0)
+		{
+			center = Vector2::Zero();
+			axis[0] = Vector2(1.0f, 0.0f);
+			axis[1] = Vector2(0.0f, 1.0f);
+			return 0.0f;
+		}
+		if (n == 1)
+		{
+			center = points[0];
+			axis[0] = Vector2(1.0f, 0.0f);
+			axis[1] = Vector2(0.0f, 1.0f);
+			return 0.0f;
+		}
 		float minArea = FLT_MAX;
 		for (int i = 0, j = n - 1; i < n; j = i, i++)
 		{
-			Vector2 e0 = (points[i] - points[j]).Unit();
+			const Vector2 edgeVec = points[i] - points[j];
+			const float lenSq = edgeVec.SquareLength();
+			if (lenSq <= 1.0e-12f)
+			{
+				continue;
+			}
+			Vector2 e0 = edgeVec / sqrtf(lenSq);
 			Vector2 e1 = Vector2(-e0.y, e0.x); // = Perp2D(e0)
 			float min0 = 0.0f, min1 = 0.0f, max0 = 0.0f, max1 = 0.0f;
 			for (int k = 0; k < n; k++)
@@ -177,6 +246,13 @@ namespace Riemann
 				axis[0] = e0;
 				axis[1] = e1;
 			}
+		}
+		if (minArea == FLT_MAX)
+		{
+			center = points[0];
+			axis[0] = Vector2(1.0f, 0.0f);
+			axis[1] = Vector2(0.0f, 1.0f);
+			return 0.0f;
 		}
 		return minArea;
 	}

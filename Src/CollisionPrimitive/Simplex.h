@@ -19,6 +19,7 @@ namespace Riemann
 		struct Vertex
 		{
 			Vector3	dir, pos;		// dir and position
+			Vector3	p1, p2;			// witness support points on shape 1 and shape 2
 		};
 		Vertex			v[4];
 		float			w[4];			// barycentric coordinate
@@ -35,6 +36,10 @@ namespace Riemann
 		{
 			m_shape = _shape;
 			dimension = 0;
+			for (int i = 0; i < 4; ++i)
+			{
+				w[i] = 0.0f;
+			}
 		}
 
 		Simplex& operator=(const Simplex& rhs)
@@ -55,14 +60,22 @@ namespace Riemann
 			{
 				v[i].dir = Vector3::Zero();
 				v[i].pos = p[i];
+				v[i].p1 = p[i];
+				v[i].p2 = Vector3::Zero();
 			}
 		}
 
 		void AddPoint(const Vector3& dir)
 		{
 			assert(dimension <= 3);
-			v[dimension].dir = dir.Unit();
+			v[dimension].dir = dir.SafeUnit();
+			if (v[dimension].dir.SquareLength() <= 0.0f)
+			{
+				v[dimension].dir = Vector3::UnitX();
+			}
 			v[dimension].pos = m_shape->Support(v[dimension].dir);
+			v[dimension].p1 = m_shape->Support1(v[dimension].dir);
+			v[dimension].p2 = m_shape->Support2(-v[dimension].dir);
 			dimension++;
 		}
 
@@ -108,6 +121,69 @@ namespace Riemann
 
 		bool EncloseOrigin()
 		{
+			if (EncloseOriginWithTolerance(1e-6f))
+			{
+				return true;
+			}
+			return EncloseOriginWithTolerance(2e-4f);
+		}
+
+	private:
+		static bool OriginInsideTetrahedron(
+			const Vector3& a,
+			const Vector3& b,
+			const Vector3& c,
+			const Vector3& d,
+			float planeTolerance)
+		{
+			const float det = ScalarTripleProduct(a - d, b - d, c - d);
+			if (fabsf(det) <= SIMPLEX4_EPS)
+			{
+				return false;
+			}
+
+			const float signDet = det > 0.0f ? 1.0f : -1.0f;
+
+			const Vector3 n0 = CrossProduct(c - d, b - d);
+			const Vector3 n1 = CrossProduct(a - d, c - d);
+			const Vector3 n2 = CrossProduct(b - d, a - d);
+			const Vector3 n3 = CrossProduct(b - a, c - a);
+
+			const float l0 = n0.Length();
+			const float l1 = n1.Length();
+			const float l2 = n2.Length();
+			const float l3 = n3.Length();
+			if (l0 <= SIMPLEX3_EPS || l1 <= SIMPLEX3_EPS || l2 <= SIMPLEX3_EPS || l3 <= SIMPLEX3_EPS)
+			{
+				return false;
+			}
+
+			const float d0 = -ScalarTripleProduct(d, b, c) * signDet;
+			const float d1 = -ScalarTripleProduct(a, d, c) * signDet;
+			const float d2 = -ScalarTripleProduct(a, b, d) * signDet;
+			const float d3 = ScalarTripleProduct(a, b, c) * signDet;
+
+			if (d0 < -planeTolerance * l0)
+			{
+				return false;
+			}
+			if (d1 < -planeTolerance * l1)
+			{
+				return false;
+			}
+			if (d2 < -planeTolerance * l2)
+			{
+				return false;
+			}
+			if (d3 < -planeTolerance * l3)
+			{
+				return false;
+			}
+			return true;
+		}
+
+		bool EncloseOriginWithTolerance(float planeTolerance)
+		{
 			switch (dimension)
 			{
 			case 1:
@@ -115,14 +191,18 @@ namespace Riemann
 				for (int i = 0; i < 3; ++i)
 				{
 					Vector3 axis = Vector3(0, 0, 0);
-					axis[i] = 1;
+					axis[i] = 1.0f;
 					AddPoint(axis);
-					if (EncloseOrigin())
+					if (EncloseOriginWithTolerance(planeTolerance))
+					{
 						return true;
+					}
 					RemovePoint();
 					AddPoint(-axis);
-					if (EncloseOrigin())
+					if (EncloseOriginWithTolerance(planeTolerance))
+					{
 						return true;
+					}
 					RemovePoint();
 				}
 				break;
@@ -133,17 +213,21 @@ namespace Riemann
 				for (int i = 0; i < 3; ++i)
 				{
 					Vector3 axis = Vector3(0, 0, 0);
-					axis[i] = 1;
-					Vector3 p = CrossProduct(d, axis);
-					if (p.SquareLength() > 0)
+					axis[i] = 1.0f;
+					const Vector3 p = CrossProduct(d, axis);
+					if (p.SquareLength() > SIMPLEX2_EPS)
 					{
 						AddPoint(p);
-						if (EncloseOrigin())
+						if (EncloseOriginWithTolerance(planeTolerance))
+						{
 							return true;
+						}
 						RemovePoint();
 						AddPoint(-p);
-						if (EncloseOrigin())
+						if (EncloseOriginWithTolerance(planeTolerance))
+						{
 							return true;
+						}
 						RemovePoint();
 					}
 				}
@@ -151,40 +235,57 @@ namespace Riemann
 			}
 			case 3:
 			{
-				Vector3 n = CrossProduct(v[1].pos - v[0].pos, v[2].pos - v[0].pos);
-				if (n.SquareLength() > 0)
+				const Vector3 n = CrossProduct(v[1].pos - v[0].pos, v[2].pos - v[0].pos);
+				if (n.SquareLength() > SIMPLEX3_EPS)
 				{
-					AddPoint(n);
-					if (EncloseOrigin())
+					const float signedOffset = DotProduct(v[0].pos, n);
+					const Vector3 firstDir = signedOffset > 0.0f ? -n : n;
+					AddPoint(firstDir);
+					if (EncloseOriginWithTolerance(planeTolerance))
+					{
 						return true;
+					}
 					RemovePoint();
-					AddPoint(-n);
-					if (EncloseOrigin())
+					AddPoint(-firstDir);
+					if (EncloseOriginWithTolerance(planeTolerance))
+					{
 						return true;
+					}
+					RemovePoint();
+				}
+				for (int i = 0; i < 3; ++i)
+				{
+					Vector3 axis = Vector3(0, 0, 0);
+					axis[i] = 1.0f;
+					AddPoint(axis);
+					if (EncloseOriginWithTolerance(planeTolerance))
+					{
+						return true;
+					}
+					RemovePoint();
+					AddPoint(-axis);
+					if (EncloseOriginWithTolerance(planeTolerance))
+					{
+						return true;
+					}
 					RemovePoint();
 				}
 				break;
 			}
 			case 4:
 			{
-				const float det = ScalarTripleProduct(v[0].pos - v[3].pos, v[1].pos - v[3].pos, v[2].pos - v[3].pos);
-				if (fabsf(det) > 0)
+				if (OriginInsideTetrahedron(v[0].pos, v[1].pos, v[2].pos, v[3].pos, planeTolerance))
+				{
 					return true;
+				}
 				break;
 			}
 			}
 			return false;
 		}
 
-	private:
 		static bool GetClosestToOrigin_Point(const Vector3& a, Vector3& proj, unsigned int& mask)
 		{
-			float l = a.SquareLength();
-			if (l <= SIMPLEX1_EPS)
-			{
-				return false;
-			}
-
 			proj = a;
 			mask = 0b0001;
 			return true;
@@ -192,14 +293,16 @@ namespace Riemann
 
 		static bool GetClosestToOrigin_Segment(const Vector3& a, const Vector3& b, Vector3& proj, unsigned int& mask)
 		{
-			Vector3 d = b - a;
-			float l = d.SquareLength();
+			const Vector3 d = b - a;
+			const float l = d.SquareLength();
 			if (l <= SIMPLEX2_EPS)
 			{
-				return false;
+				proj = a;
+				mask = 0b0001;
+				return true;
 			}
 
-			float t = -DotProduct(a, d) / l;
+			const float t = -DotProduct(a, d) / l;
 			if (t >= 1.0f)
 			{
 				proj = b;
@@ -220,14 +323,35 @@ namespace Riemann
 
 		static bool GetClosestToOrigin_Triangle(const Vector3& a, const Vector3& b, const Vector3& c, Vector3& proj, unsigned int& mask)
 		{
-			Vector3	v[] = { a, b, c };
-			Vector3	dl[] = { a - b, b - c, c - a };
-			Vector3	n = CrossProduct(dl[0], dl[1]);
+			const Vector3 v[] = { a, b, c };
+			const Vector3 dl[] = { a - b, b - c, c - a };
+			const Vector3 n = CrossProduct(dl[0], dl[1]);
 
 			const float l = n.SquareLength();
 			if (l <= SIMPLEX3_EPS)
 			{
-				return false;
+				Vector3 bestProj = a;
+				unsigned int bestMask = 0b0001;
+				float bestDistSq = a.SquareLength();
+				for (int i = 0; i < 3; ++i)
+				{
+					const int j = (i + 1) % 3;
+					Vector3 segProj;
+					unsigned int segMask = 0;
+					if (GetClosestToOrigin_Segment(v[i], v[j], segProj, segMask))
+					{
+						const float distSq = segProj.SquareLength();
+						if (distSq < bestDistSq)
+						{
+							bestDistSq = distSq;
+							bestProj = segProj;
+							bestMask = ((segMask & 1u) ? (1u << i) : 0u) | ((segMask & 2u) ? (1u << j) : 0u);
+						}
+					}
+				}
+				proj = bestProj;
+				mask = bestMask;
+				return true;
 			}
 
 			Vector3 subpos;
@@ -235,22 +359,22 @@ namespace Riemann
 			float min_sqr_dist = FLT_MAX;
 			for (int i = 0; i < 3; ++i)
 			{
-				Vector3 ns = CrossProduct(dl[i], n);
-				float dp = DotProduct(v[i], ns);
-				if (dp > 0)
+				const Vector3 ns = CrossProduct(dl[i], n);
+				const float dp = DotProduct(v[i], ns);
+				if (dp > 0.0f)
 				{
-					int j = (i + 1) % 3;
+					const int j = (i + 1) % 3;
 					if (GetClosestToOrigin_Segment(v[i], v[j], subpos, submask) && subpos.SquareLength() < min_sqr_dist)
 					{
 						min_sqr_dist = subpos.SquareLength();
 						proj = subpos;
-						mask = ((submask & 1) ? 1 << i : 0) + ((submask & 2) ? 1 << j : 0);
+						mask = ((submask & 1u) ? (1u << i) : 0u) + ((submask & 2u) ? (1u << j) : 0u);
 					}
 				}
 			}
 			if (min_sqr_dist == FLT_MAX)
 			{
-				float signedProjLen = DotProduct(a, n) / l;
+				const float signedProjLen = DotProduct(a, n) / l;
 				proj = n * signedProjLen;
 				mask = 0b0111;
 			}
@@ -260,29 +384,63 @@ namespace Riemann
 		static bool GetClosestToOrigin_Tetrahedral(const Vector3& a, const Vector3& b, const Vector3& c, const Vector3& d, Vector3& proj, unsigned int& mask)
 		{
 			const Vector3* vt[] = { &a, &b, &c, &d };
-			Vector3 dl[] = { a - d, b - d, c - d };
-			Vector3 n = CrossProduct(b - c, a - b);
-			float vl = ScalarTripleProduct(dl[0], dl[1], dl[2]);
-			float dp = DotProduct(a, n);
-			if (vl * dp > 0 || fabsf(vl) <= SIMPLEX4_EPS)
+			const Vector3 dl[] = { a - d, b - d, c - d };
+			const Vector3 n = CrossProduct(b - c, a - b);
+			const float vl = ScalarTripleProduct(dl[0], dl[1], dl[2]);
+			const float dp = DotProduct(a, n);
+
+			if (fabsf(vl) <= SIMPLEX4_EPS)
 			{
-				return false;
+				const int faces[4][3] = {
+					{ 0, 1, 2 },
+					{ 0, 1, 3 },
+					{ 1, 2, 3 },
+					{ 2, 0, 3 }
+				};
+				float bestSq = FLT_MAX;
+				for (int f = 0; f < 4; ++f)
+				{
+					Vector3 triProj;
+					unsigned int triMask = 0;
+					if (GetClosestToOrigin_Triangle(*vt[faces[f][0]], *vt[faces[f][1]], *vt[faces[f][2]], triProj, triMask))
+					{
+						const float sq = triProj.SquareLength();
+						if (sq < bestSq)
+						{
+							bestSq = sq;
+							proj = triProj;
+							mask = ((triMask & 1u) ? (1u << faces[f][0]) : 0u)
+								| ((triMask & 2u) ? (1u << faces[f][1]) : 0u)
+								| ((triMask & 4u) ? (1u << faces[f][2]) : 0u);
+						}
+					}
+				}
+				return bestSq < FLT_MAX;
 			}
 
 			Vector3 subpos;
 			unsigned int submask = 0;
 			float min_sqr_dist = FLT_MAX;
+			if (vl * dp > 0.0f)
+			{
+				if (GetClosestToOrigin_Triangle(a, b, c, subpos, submask))
+				{
+					min_sqr_dist = subpos.SquareLength();
+					proj = subpos;
+					mask = submask & 0b0111u;
+				}
+			}
 			for (int i = 0; i < 3; ++i)
 			{
-				int j = (i + 1) % 3;
-				float s = vl * DotProduct(d, CrossProduct(dl[i], dl[j]));
-				if (s > 0)
+				const int j = (i + 1) % 3;
+				const float s = vl * DotProduct(d, CrossProduct(dl[i], dl[j]));
+				if (s > 0.0f)
 				{
 					if (GetClosestToOrigin_Triangle(*vt[i], *vt[j], d, subpos, submask) && subpos.SquareLength() < min_sqr_dist)
 					{
 						min_sqr_dist = subpos.SquareLength();
 						proj = subpos;
-						mask = ((submask & 1) ? 1 << i : 0) + ((submask & 2) ? 1 << j : 0) + ((submask & 4) ? 8 : 0);
+						mask = ((submask & 1u) ? (1u << i) : 0u) + ((submask & 2u) ? (1u << j) : 0u) + ((submask & 4u) ? 8u : 0u);
 					}
 				}
 			}

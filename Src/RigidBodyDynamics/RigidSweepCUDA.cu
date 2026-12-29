@@ -5,7 +5,7 @@ namespace Riemann
 {
 	namespace
 	{
-		__global__ void SweepRows(const float3* bounds, uint32_t* rows, uint32_t* pairs,
+		__global__ void SweepRows(const float4* bounds, uint32_t* rows, uint32_t* pairs,
 			uint32_t count, uint32_t first, uint32_t rowCount, bool emit)
 		{
 			const uint32_t index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -14,16 +14,22 @@ namespace Riemann
 				return;
 			}
 			const uint32_t row = first + index;
-			const float3 lo = bounds[2 * row], hi = bounds[2 * row + 1];
+			const float4 lo = bounds[2 * row], hi = bounds[2 * row + 1];
+			const bool rowMoving = lo.w > 0.5f;
 			const uint32_t offset = emit ? rows[index] : 0;
 			uint32_t found = 0;
 			for (uint32_t other = row + 1; other < count; ++other)
 			{
-				const float3 b = bounds[2 * other], t = bounds[2 * other + 1];
+				const float4 b = bounds[2 * other];
 				if (b.x > hi.x)
 				{
 					break;
 				}
+				if (!rowMoving && b.w <= 0.5f)
+				{
+					continue;
+				}
+				const float4 t = bounds[2 * other + 1];
 				if (b.y <= hi.y && b.z <= hi.z && t.y >= lo.y && t.z >= lo.z)
 				{
 					if (emit)
@@ -46,7 +52,7 @@ namespace Riemann
 			{
 				RigidCUDA::DeviceScope scope(m_Work.Device);
 				m_Count = rowCount;
-				m_Work.Upload(0, bounds, size_t(rowCount) * 2 * sizeof(float3));
+				m_Work.Upload(0, bounds, size_t(rowCount) * 2u * sizeof(float4));
 				m_Work.Reserve(1, size_t(rowCount) * sizeof(uint32_t));
 				Dispatch(0, rowCount, false);
 				m_Work.Download(1, counts, size_t(rowCount) * sizeof(uint32_t));
@@ -63,7 +69,7 @@ namespace Riemann
 		private:
 			void Dispatch(uint32_t first, uint32_t rows, bool emit)
 			{
-				SweepRows<<<(rows + 255) / 256, 256, 0, m_Work.Stream>>>(m_Work.Data<float3>(0),
+				SweepRows<<<(rows + 255) / 256, 256, 0, m_Work.Stream>>>(m_Work.Data<float4>(0),
 					m_Work.Data<uint32_t>(1), m_Work.Data<uint32_t>(2), m_Count, first, rows, emit);
 				RigidCUDA::Check(cudaGetLastError());
 			}

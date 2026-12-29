@@ -3,6 +3,7 @@
 // perform Singular Value Decomposition (SVD) of a matrix
 // A = U * S * V^T
 
+#include <cmath>
 #include <string.h>
 
 namespace Maths
@@ -16,7 +17,14 @@ class SingularValueDecomposition
 public:
 	bool operator()(const T* A, int nRows, int nCols, T* U, T* Singular, T* V) const
 	{
-		memcpy(U, A, sizeof(T)*nRows*nCols);
+		if (nRows <= 0 || nCols <= 0 || nRows < nCols || A == nullptr || U == nullptr || Singular == nullptr || V == nullptr)
+		{
+			return false;
+		}
+		if (U != A)
+		{
+			memcpy(U, A, sizeof(T) * (size_t)nRows * (size_t)nCols);
+		}
 		return compute_svd(U, nRows, nCols, Singular, V);
 	}
 	
@@ -120,6 +128,15 @@ private:
 			anorm = Maximum(anorm, (fabs(w[i]) + fabs(rv1[i])));
 		}
 	  
+		if (!std::isfinite(static_cast<double>(anorm)))
+		{
+			if (heap_mem)
+			{
+				delete[] heap_mem;
+			}
+			return false;
+		}
+
 		// accumulate the right-hand transformation
 		for (i = n - 1; i >= 0; i--)
 		{
@@ -188,13 +205,15 @@ private:
 				for (l = k; l >= 0; l--)
 				{		// test for splitting
 					nm = l - 1;
-					if (fabs(rv1[l]) + anorm == anorm)
+					if (l == 0 || fabs(rv1[l]) + anorm == anorm)
 					{
 						flag = 0;
 						break;
 					}
 					if (fabs(w[nm]) + anorm == anorm)
+					{
 						break;
+					}
 				}
 				if (flag)
 				{
@@ -234,9 +253,9 @@ private:
 				}
 				if (its + 1 >= max_iterations)
 				{
-					if (n > 16)
+					if (heap_mem)
 					{
-						delete[] rv1;
+						delete[] heap_mem;
 					}
 					return false;
 				}

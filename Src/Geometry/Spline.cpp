@@ -22,12 +22,18 @@ namespace Riemann
 
 	Vector3 Bezier::Calculate(const std::vector<Vector3>& control_points, float time)
 	{
-		Vector3 pos(0, 0, 0);
-		int n = (int)control_points.size() - 1;
+		if (control_points.empty())
+		{
+			return Vector3::Zero();
+		}
+		Vector3 pos(0.0f, 0.0f, 0.0f);
+		const int n = (int)control_points.size() - 1;
 		for (int i = 0; i <= n; ++i)
 		{
-			Vector3 p = control_points[i];
-			pos = pos + p * (powf(1.0f - time, (float)(n - i)) * powf(time, (float)i) * Combination(n, i));
+			const Vector3& p = control_points[i];
+			const float b0 = (n - i == 0) ? 1.0f : powf(1.0f - time, (float)(n - i));
+			const float b1 = (i == 0) ? 1.0f : powf(time, (float)i);
+			pos = pos + p * (b0 * b1 * Combination(n, i));
 		}
 		return pos;
 	}
@@ -40,13 +46,30 @@ namespace Riemann
 
 	Vector3 Bezier::CalculateTangent(const std::vector<Vector3>& control_points, float time)
 	{
-		Vector3 pos(0, 0, 0);
-		int n = (int)control_points.size() - 1;
+		if (control_points.size() < 2)
+		{
+			return Vector3::Zero();
+		}
+		Vector3 pos(0.0f, 0.0f, 0.0f);
+		const int n = (int)control_points.size() - 1;
 		for (int i = 0; i <= n; ++i)
 		{
-			Vector3 p = control_points[i];
-			pos = pos + p * (-1 * (n - i) * powf(1 - time, (float)(n - i - 1)) * powf(time, (float)i) * Combination(n, i))
-				+ p * (i * powf(1 - time, (float)(n - i)) * powf(time, (float)(i - 1)) * Combination(n, i));
+			const Vector3& p = control_points[i];
+			const float comb = Combination(n, i);
+			float coeff = 0.0f;
+			if (n - i > 0)
+			{
+				const float t1 = (n - i - 1 == 0) ? 1.0f : powf(1.0f - time, (float)(n - i - 1));
+				const float t2 = (i == 0) ? 1.0f : powf(time, (float)i);
+				coeff -= (float)(n - i) * t1 * t2 * comb;
+			}
+			if (i > 0)
+			{
+				const float t1 = (n - i == 0) ? 1.0f : powf(1.0f - time, (float)(n - i));
+				const float t2 = (i - 1 == 0) ? 1.0f : powf(time, (float)(i - 1));
+				coeff += (float)i * t1 * t2 * comb;
+			}
+			pos = pos + p * coeff;
 		}
 		return pos;
 	}
@@ -59,6 +82,10 @@ namespace Riemann
 
 	float CalculateSegmentLength(const std::vector<Vector3>& points)
 	{
+		if (points.size() < 2)
+		{
+			return 0.0f;
+		}
 		float sum = 0.0f;
 		for (size_t i = 0; i < points.size() - 1; ++i)
 		{
@@ -70,13 +97,19 @@ namespace Riemann
 
 	std::vector<Vector3>  Bezier::Interpolation(const std::vector<Vector3>& points, const Vector3& end, float delta)
 	{
+		if (points.size() < 2)
+		{
+			return points;
+		}
 		const Vector3& p0 = points.front();
 		const Vector3& p1 = points.back();
 		Vector3 p2 = p1 + (end - p1) * delta;
 
 		Vector3 cross = (p0 - p1).Cross(p2 - p1);
 		if (cross.SquareLength() < 1.0f)
+		{
 			return points;
+		}
 
 		// float oldLen = ::CalculateSegmentLength(points);
 		// float curveLen = Bezier::CalculateLength(p0, p1, p2);
@@ -130,26 +163,42 @@ namespace Riemann
 
 	float Bezier::CalculateLength(const Vector3& p0, const Vector3& p1, const Vector3& p2)
 	{
-		Vector3 a, b;
-		a.x = p0.x - 2 * p1.x + p2.x;
-		a.y = p0.y - 2 * p1.y + p2.y;
-		b.x = 2 * p1.x - 2 * p0.x;
-		b.y = 2 * p1.y - 2 * p0.y;
-		float A = 4 * (a.x * a.x + a.y * a.y);
-		float B = 4 * (a.x * b.x + a.y * b.y);
-		float C = b.x * b.x + b.y * b.y;
+		const Vector3 a = p0 - 2.0f * p1 + p2;
+		const Vector3 b = 2.0f * (p1 - p0);
+		const float A = 4.0f * a.SquareLength();
+		const float B = 4.0f * a.Dot(b);
+		const float C = b.SquareLength();
 
-		float Sabc = 2 * sqrtf(A + B + C);
-		float A_2 = sqrtf(A);
-		float A_32 = 2 * A * A_2;
-		float C_2 = 2 * sqrtf(C);
-		float BA = B / A_2;
+		if (A > 1.0e-10f)
+		{
+			const float Sabc = 2.0f * sqrtf(std::max(0.0f, A + B + C));
+			const float A_2 = sqrtf(A);
+			const float A_32 = 2.0f * A * A_2;
+			const float C_2 = 2.0f * sqrtf(std::max(0.0f, C));
+			const float BA = B / A_2;
+			const float denom = BA + C_2;
+			const float numer = 2.0f * A_2 + BA + Sabc;
+			const float disc = 4.0f * C * A - B * B;
+			if (denom > 1.0e-6f && numer > 1.0e-6f && disc > 1.0e-8f * A * (C + 1.0f))
+			{
+				return (A_32 * Sabc +
+					A_2 * B * (Sabc - C_2) +
+					disc * logf(numer / denom)) / (4.0f * A_32);
+			}
+		}
 
-		return (A_32 * Sabc +
-			A_2 * B * (Sabc - C_2) +
-			(4 * C * A - B * B) * logf((2 * A_2 + BA + Sabc) / (BA + C_2))
-			) / (4 * A_32);
-	};
+		// Fallback composite Simpson quadrature for linear or collinear quadratic curves.
+		const int kSubdivisions = 16;
+		const float h = 1.0f / (float)kSubdivisions;
+		float sum = Bezier::CalculateTangent(p0, p1, p2, 0.0f).Length() +
+			Bezier::CalculateTangent(p0, p1, p2, 1.0f).Length();
+		for (int k = 1; k < kSubdivisions; ++k)
+		{
+			const float weight = (k % 2 == 1) ? 4.0f : 2.0f;
+			sum += weight * Bezier::CalculateTangent(p0, p1, p2, (float)k * h).Length();
+		}
+		return sum * (h / 3.0f);
+	}
 
 	// https://en.wikipedia.org/wiki/Cubic_Hermite_spline
 	Vector3 CubicHermite::Calculate(const Vector3& p0, const Vector3& p1, const Vector3& t0, const Vector3& t1, float t)
@@ -208,6 +257,7 @@ namespace Riemann
 			return smoothed;
 		}
 
+		const float safeDlen = dlen > 1.0e-6f ? dlen : 1.0e-6f;
 		for (size_t i = 0; i < points.size() - 1; ++i)
 		{
 			Vector3 p0 = i == 0 ? 2.0f * points[0] - points[1] : points[i - 1];
@@ -215,24 +265,51 @@ namespace Riemann
 			Vector3 p2 = points[i + 1];
 			Vector3 p3 = i == points.size() - 2 ? 2.0f * points[points.size() - 1] - points[points.size() - 2] : points[i + 2];
 
+			const float segLen = (p1 - p2).Length();
+			if (segLen <= 1.0e-8f)
+			{
+				continue;
+			}
+
 			float t01 = powf((p0 - p1).Length(), alpha);
-			float t12 = powf((p1 - p2).Length(), alpha);
+			float t12 = powf(segLen, alpha);
 			float t23 = powf((p2 - p3).Length(), alpha);
 
-			Vector3 m1 = (1.0f - tension) *
-				(p2 - p1 + t12 * ((p1 - p0) / t01 - (p2 - p0) / (t01 + t12)));
-			Vector3 m2 = (1.0f - tension) *
-				(p2 - p1 + t12 * ((p3 - p2) / t23 - (p3 - p1) / (t12 + t23)));
+			Vector3 m1;
+			if (t01 <= 1.0e-8f || (t01 + t12) <= 1.0e-8f)
+			{
+				m1 = (1.0f - tension) * (p2 - p1);
+			}
+			else
+			{
+				m1 = (1.0f - tension) *
+					(p2 - p1 + t12 * ((p1 - p0) / t01 - (p2 - p0) / (t01 + t12)));
+			}
+
+			Vector3 m2;
+			if (t23 <= 1.0e-8f || (t12 + t23) <= 1.0e-8f)
+			{
+				m2 = (1.0f - tension) * (p2 - p1);
+			}
+			else
+			{
+				m2 = (1.0f - tension) *
+					(p2 - p1 + t12 * ((p3 - p2) / t23 - (p3 - p1) / (t12 + t23)));
+			}
 
 			Vector3 a = 2.0f * (p1 - p2) + m1 + m2;
 			Vector3 b = -3.0f * (p1 - p2) - m1 - m1 - m2;
 			Vector3 c = m1;
 			Vector3 d = p1;
 
-			int n = (int)((p1 - p2).Length() / dlen + 0.5f);
-			for (int i = 0; i < n; ++i)
+			int n = (int)(segLen / safeDlen + 0.5f);
+			if (n < 1)
 			{
-				float t = i * 1.0f / n;
+				n = 1;
+			}
+			for (int step = 0; step < n; ++step)
+			{
+				float t = (float)step / (float)n;
 				Vector3 point = a * t * t * t + b * t * t + c * t + d;
 				float curvature = Curvature(a, b, c, d, t);
 				smoothed.emplace_back(point, curvature);

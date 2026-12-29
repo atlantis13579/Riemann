@@ -1,5 +1,6 @@
 #pragma once
 
+#include <unordered_map>
 #include <vector>
 #include "../Maths/Quaternion.h"
 #include "../Maths/Vector3.h"
@@ -22,6 +23,7 @@ namespace Riemann
 		float MaxPositionCorrection = 0.2f;
 		float MaxAngularCorrection = 0.2f;
 		float RestitutionThreshold = 1.0f;
+		float SleepTimeThreshold = 0.25f;
 		SolverBackend Backend = SolverBackend::CPU;
 		bool AllowBackendFallback = true;
 	};
@@ -117,5 +119,6 @@ namespace Riemann
 		std::vector<Geometry*> m_Geometries;
 		std::vector<ContactManifold> m_Manifolds;
 		std::vector<ContactManifold*> m_ManifoldPointers;
+		std::unordered_map<const RigidBodyDynamic*, float> m_QuietTimes;
 	};
 }

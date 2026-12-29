@@ -76,12 +76,14 @@ namespace Riemann
 
 			if (m_size == BufferSize)
 			{
-				static V default_value = V();
+				thread_local V default_value = V();
+				default_value = V();
 				return default_value;
 			}
 
+			m_buffer[m_size].key = k;
+			m_buffer[m_size].value = V();
 			m_size++;
-			m_buffer[m_size - 1].key = k;
 			return m_buffer[m_size - 1].value;
 		}
 
@@ -140,7 +142,7 @@ namespace Riemann
 		private:
 			friend class LinearMap;
 
-			Iterator(const LinearMap<K, V>* _owner, bool is_end) : m_owner(_owner)
+			Iterator(const LinearMap<K, V, BufferSize>* _owner, bool is_end) : m_owner(_owner)
 			{
 				if (is_end)
 				{
@@ -152,7 +154,7 @@ namespace Riemann
 				}
 			}
 
-			const LinearMap<K, V>*					m_owner;
+			const LinearMap<K, V, BufferSize>*		m_owner;
 			int										m_index;
 		};
 

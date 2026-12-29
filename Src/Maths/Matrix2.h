@@ -250,7 +250,9 @@ namespace Maths
 			float l1_norm = 0.0f;
 			const float* p = (const float*)this;
 			for (int i = 0; i < 4; ++i)
+			{
 				l1_norm += fabsf(p[i]);
+			}
 			return l1_norm;
 		}
 
@@ -259,8 +261,10 @@ namespace Maths
 			float l2_norm = 0.0f;
 			const float* p = (const float*)this;
 			for (int i = 0; i < 4; ++i)
+			{
 				l2_norm += p[i] * p[i];
-			return l2_norm;
+			}
+			return sqrtf(l2_norm);
 		}
 
 		bool		Invertible() const
@@ -301,6 +305,10 @@ namespace Maths
 		// static
 		static Matrix2	ComputeCovarianceMatrix(const Vector2* v, int n)
 		{
+			if (v == nullptr || n <= 0)
+			{
+				return Matrix2::Zero();
+			}
 			Vector2 mean = Vector2::Zero();
 			for (int i = 0; i < n; ++i)
 			{
@@ -323,41 +331,64 @@ namespace Maths
 
 		void		SolveEigenSymmetric(float EigenValue[2], Vector2 EigenVector[2]) const
 		{
-			float tr = fabsf(mat[0][0]) + fabsf(mat[1][1]);
+			const float a = mat[0][0];
+			const float b = mat[0][1];
+			const float d = mat[1][1];
+			const float tr = fabsf(a) + fabsf(d);
 
 			// The matrix is diagonal within numerical round-off
-			if (fabsf(mat[0][1]) + tr == tr)
+			if (fabsf(b) <= 1e-12f || (fabsf(b) + tr == tr))
 			{
-				EigenVector[0] = Vector2(1.0f, 0.0f);
-				EigenVector[1] = Vector2(0.0f, 1.0f);
-				EigenValue[0] = mat[0][0];
-				EigenValue[1] = mat[1][1];
+				if (a <= d)
+				{
+					EigenValue[0] = a;
+					EigenValue[1] = d;
+					EigenVector[0] = Vector2(1.0f, 0.0f);
+					EigenVector[1] = Vector2(0.0f, 1.0f);
+				}
+				else
+				{
+					EigenValue[0] = d;
+					EigenValue[1] = a;
+					EigenVector[0] = Vector2(0.0f, 1.0f);
+					EigenVector[1] = Vector2(1.0f, 0.0f);
+				}
 				return;
 			}
 
-			float trace = Trace();
-			float diff = mat[0][0] - mat[1][1];
-			float delta = sqrtf(diff * diff + 4.0f * mat[0][1] * mat[0][1]);
+			const float trace = a + d;
+			const float diff = a - d;
+			const float delta = sqrtf(diff * diff + 4.0f * b * b);
 			EigenValue[0] = (trace - delta) * 0.5f;
 			EigenValue[1] = (trace + delta) * 0.5f;
 
-			float cs, sn;
+			float vx = 0.0f;
+			float vy = 0.0f;
 			if (diff >= 0.0f)
 			{
-				cs = mat[0][1];
-				sn = EigenValue[0] - mat[0][0];
+				vx = b;
+				vy = -0.5f * (diff + delta);
 			}
 			else
 			{
-				cs = EigenValue[0] - mat[0][0];
-				sn = mat[0][1];
+				vx = 0.5f * (-diff + delta);
+				vy = -b;
 			}
-			float inv = 1.0f / sqrtf(cs * cs + sn * sn);
-			cs *= inv;
-			sn *= inv;
+			const float len = sqrtf(vx * vx + vy * vy);
+			if (len > 1e-20f)
+			{
+				const float inv = 1.0f / len;
+				vx *= inv;
+				vy *= inv;
+			}
+			else
+			{
+				vx = 1.0f;
+				vy = 0.0f;
+			}
 
-			EigenVector[0] = Vector2(cs, -sn);
-			EigenVector[1] = Vector2(sn, cs);
+			EigenVector[0] = Vector2(vx, vy);
+			EigenVector[1] = Vector2(-vy, vx);
 		}
 
 		static Matrix2 Zero()

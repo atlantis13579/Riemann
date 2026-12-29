@@ -71,9 +71,8 @@ namespace Riemann
 		{
 			m_GeometryToBodySlot.assign(geoms.size(), -1);
 			m_Bodies.clear();
+			m_Bodies.reserve(geoms.size() + Joints.size() * 2u);
 
-			std::unordered_map<RigidBody*, int> BodySlots;
-			BodySlots.reserve(geoms.size());
 			for (size_t GeometryIndex = 0; GeometryIndex < geoms.size(); ++GeometryIndex)
 			{
 				Geometry* Geom = geoms[GeometryIndex];
@@ -83,46 +82,80 @@ namespace Riemann
 					continue;
 				}
 
-				auto It = BodySlots.find(Body);
-				if (It == BodySlots.end())
+				const int ExistingSlot = Body->m_SolverBodySlot;
+				if (ExistingSlot >= 0 && (size_t)ExistingSlot < m_Bodies.size() && m_Bodies[(size_t)ExistingSlot] == Body)
 				{
-					const int BodySlot = (int)m_Bodies.size();
-					BodySlots.emplace(Body, BodySlot);
-					m_Bodies.push_back(Body);
-					m_GeometryToBodySlot[GeometryIndex] = BodySlot;
+					m_GeometryToBodySlot[GeometryIndex] = ExistingSlot;
 				}
 				else
 				{
-					m_GeometryToBodySlot[GeometryIndex] = It->second;
+					const int BodySlot = (int)m_Bodies.size();
+					Body->m_SolverBodySlot = BodySlot;
+					m_Bodies.push_back(Body);
+					m_GeometryToBodySlot[GeometryIndex] = BodySlot;
 				}
 			}
 
-			for (Riemann::PositionConstraint *Joint : Joints)
-			    if (Joint && Joint->IsEnabled())
-				for (Riemann::RigidBody *Body : {Joint->GetBodyA(), Joint->GetBodyB()})
-				    if (Body && BodySlots.emplace(Body, (int)m_Bodies.size()).second)
-					m_Bodies.push_back(Body);
+			for (Riemann::PositionConstraint* Joint : Joints)
+			{
+				if (Joint && Joint->IsEnabled())
+				{
+					for (Riemann::RigidBody* Body : {Joint->GetBodyA(), Joint->GetBodyB()})
+					{
+						if (Body)
+						{
+							const int ExistingSlot = Body->m_SolverBodySlot;
+							if (ExistingSlot < 0 || (size_t)ExistingSlot >= m_Bodies.size() || m_Bodies[(size_t)ExistingSlot] != Body)
+							{
+								Body->m_SolverBodySlot = (int)m_Bodies.size();
+								m_Bodies.push_back(Body);
+							}
+						}
+					}
+				}
+			}
 
 			std::unordered_set<Ragdoll*> Owners;
 			for (size_t I = 0; I < m_Bodies.size(); ++I)
-			    if (m_Bodies[I]->ReducedRagdoll && Owners.insert(m_Bodies[I]->ReducedRagdoll).second)
-				for (Riemann::RigidBodyDynamic* Link : m_Bodies[I]->ReducedRagdoll->GetBodies())
-				    if (BodySlots.emplace(Link, (int)m_Bodies.size()).second)
-					m_Bodies.push_back(Link);
+			{
+				if (m_Bodies[I]->ReducedRagdoll && Owners.insert(m_Bodies[I]->ReducedRagdoll).second)
+				{
+					for (Riemann::RigidBodyDynamic* Link : m_Bodies[I]->ReducedRagdoll->GetBodies())
+					{
+						if (Link)
+						{
+							const int ExistingSlot = Link->m_SolverBodySlot;
+							if (ExistingSlot < 0 || (size_t)ExistingSlot >= m_Bodies.size() || m_Bodies[(size_t)ExistingSlot] != Link)
+							{
+								Link->m_SolverBodySlot = (int)m_Bodies.size();
+								m_Bodies.push_back(Link);
+							}
+						}
+					}
+				}
+			}
+
+			for (RigidBody* Body : m_Bodies)
+			{
+				Body->m_SolverBodySlot = -1;
+			}
 
 			const int BodyCount = (int)m_Bodies.size();
-			m_Buffer.resize(2 * BodyCount);
+			m_Buffer.resize((size_t)BodyCount);
 			for (int BodySlot = 0; BodySlot < BodyCount; ++BodySlot)
 			{
 				RigidBody* Body = m_Bodies[(size_t)BodySlot];
 				m_Buffer[(size_t)BodySlot].v = Body->GetLinearVelocity();
 				m_Buffer[(size_t)BodySlot].w = Body->GetAngularVelocity();
-				m_Buffer[(size_t)BodyCount + BodySlot] = m_Buffer[(size_t)BodySlot];
 			}
 			if (Owners.empty())
-			    m_ReducedRagdolls.Begin({}, nullptr);
+			{
+				m_ReducedRagdolls.Begin({}, nullptr);
+			}
 			else
-			    m_ReducedRagdolls.Begin(m_Bodies, m_Buffer.data());
+			{
+				m_ReducedRagdolls.Begin(m_Bodies, m_Buffer.data());
+			}
 			m_Friction.BeginSolve(m_Bodies, m_Buffer.data(), true, &m_ReducedRagdolls);
 		}
 
@@ -170,6 +203,13 @@ namespace Riemann
 				ConstraintIsland& Island = *Islands[I];
 				ResolveIsland(Geometries, Island.Contacts, Island.Joints, Dt, Iterations, true, Friction[I].get());
 			});
+			if (m_Friction.GetSettings().Enabled)
+			{
+				for (size_t I = 0; I < Islands.size(); ++I)
+				{
+					m_Friction.MergeIslandStatistics(Friction[I].get());
+				}
+			}
 			if (m_WarmStartingEnabled)
 			{
 				for (ConstraintIsland* Island : Islands)
@@ -332,8 +372,14 @@ namespace Riemann
 					}
 
 					if (PatchFriction)
-					    sumSqrError += m_Friction.Solve(dt, Friction);
-					sumSqrError /= velocityConstraints.size();
+					{
+						sumSqrError += m_Friction.Solve(dt, Friction);
+					}
+					const size_t errorTermCount = velocityConstraints.size() + Joints.size();
+					if (errorTermCount > 0)
+					{
+						sumSqrError /= (float)errorTermCount;
+					}
 					if (sumSqrError < kStopPositionIterationThreshold)
 					{
 						break;
@@ -342,13 +388,19 @@ namespace Riemann
 
 				std::vector<float> PositionImpulses;
 				if (PatchFriction)
-				    PositionImpulses.resize(velocityConstraints.size());
+				{
+					PositionImpulses.resize(velocityConstraints.size(), 0.0f);
+				}
 				for (size_t k = 0; k < velocityConstraints.size(); ++k)
 				{
-				    if (PatchFriction)
-					PositionImpulses[k] = velocityConstraints[k].m_jN.m_totalLambda;
-				    if (!PatchFriction)
-					velocityConstraints[k].Finalize();
+					if (PatchFriction)
+					{
+						PositionImpulses[k] = velocityConstraints[k].m_jN.m_totalLambda;
+					}
+					else
+					{
+						velocityConstraints[k].Finalize(false);
+					}
 				}
 
 				for (ContactJacobianSolver& Constraint : velocityConstraints)
@@ -371,13 +423,17 @@ namespace Riemann
 						}
 					});
 					if (PatchFriction)
-					    m_Friction.Solve(dt, Friction);
+					{
+						m_Friction.Solve(dt, Friction);
+					}
 				}
 
 				for (size_t k = 0; k < velocityConstraints.size(); ++k)
 				{
-				    if (!PatchFriction)
-					velocityConstraints[k].Finalize(true);
+					if (!PatchFriction)
+					{
+						velocityConstraints[k].Finalize(true);
+					}
 				}
 				if (m_WarmStartingEnabled && !Prepared)
 				{
@@ -397,7 +453,7 @@ namespace Riemann
 		{
 			(void)geoms;
 			const int BodyCount = (int)m_Bodies.size();
-			if (m_Buffer.size() < (size_t)(2 * BodyCount))
+			if (m_Buffer.size() < (size_t)BodyCount)
 			{
 				return;
 			}
@@ -408,10 +464,18 @@ namespace Riemann
 				RigidBodyDynamic* body = Body ? Body->CastDynamic() : nullptr;
 				if (body)
 				{
-					body->SetLinearVelocity(m_Buffer[(size_t)BodySlot].v);
-					body->SetAngularVelocity(m_Buffer[(size_t)BodySlot].w);
-					body->SolverV = m_Buffer[(size_t)BodySlot].v;
-					body->SolverW = m_Buffer[(size_t)BodySlot].w;
+					const Vector3& nextV = m_Buffer[(size_t)BodySlot].v;
+					const Vector3& nextW = m_Buffer[(size_t)BodySlot].w;
+					if (body->Sleeping && !body->Freezing
+						&& ((nextV - body->GetLinearVelocity()).SquareLength() > 1.0e-12f
+							|| (nextW - body->GetAngularVelocity()).SquareLength() > 1.0e-12f))
+					{
+						body->Wakeup();
+					}
+					body->SetLinearVelocity(nextV);
+					body->SetAngularVelocity(nextW);
+					body->SolverV = nextV;
+					body->SolverW = nextW;
 				}
 			}
 			m_ReducedRagdolls.Commit();

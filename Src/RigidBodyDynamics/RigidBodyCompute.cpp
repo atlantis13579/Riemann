@@ -54,6 +54,99 @@ namespace Riemann
 					2 * (x*z - w*y), 2 * (y*z + w*x), 1 - 2 * (x*x + y*y));
 			}
 
+			float3 RotateQuat(float4 q, float3 v)
+			{
+				float3 t = 2.0f * cross(q.xyz, v);
+				return v + q.w * t + cross(q.xyz, t);
+			}
+
+			float ComputeDamping(float damping, float dt)
+			{
+				float clamped = clamp(damping, 0.0f, 1.0f);
+				if (dt <= 0.0f || clamped >= 1.0f)
+				{
+					return 1.0f;
+				}
+				if (clamped <= 0.0f)
+				{
+					return 0.0f;
+				}
+				return pow(clamped, dt);
+			}
+
+			float3 ApplyGyroscopicStep(float4 q, float3 invR0, float3 invR1, float3 invR2, float3 worldW, float dt)
+			{
+				float scale = max(abs(invR0.x), max(abs(invR1.y), abs(invR2.z)));
+				if (dt <= 0.0f || dot(worldW, worldW) <= 1.0e-12f || scale <= 1.0e-20f)
+				{
+					return worldW;
+				}
+				float invScale = 1.0f / scale;
+				float3 r0 = invR0 * invScale;
+				float3 r1 = invR1 * invScale;
+				float3 r2 = invR2 * invScale;
+				if (abs(r0.y) <= 1.0e-6f && abs(r0.z) <= 1.0e-6f
+					&& abs(r1.x) <= 1.0e-6f && abs(r1.z) <= 1.0e-6f
+					&& abs(r2.x) <= 1.0e-6f && abs(r2.y) <= 1.0e-6f
+					&& abs(r0.x - r1.y) <= 1.0e-6f && abs(r1.y - r2.z) <= 1.0e-6f)
+				{
+					return worldW;
+				}
+				float detInv = dot(r0, cross(r1, r2));
+				if (abs(detInv) <= 1.0e-6f)
+				{
+					return worldW;
+				}
+				float invDet = 1.0f / detInv;
+				float3 c0 = cross(r1, r2) * invDet;
+				float3 c1 = cross(r2, r0) * invDet;
+				float3 c2 = cross(r0, r1) * invDet;
+				float3 localW = RotateQuat(float4(-q.xyz, q.w), worldW);
+				float3 L0 = c0 * localW.x + c1 * localW.y + c2 * localW.z;
+				float3 initCross = cross(localW, L0) * dt;
+				if (dot(initCross, initCross) <= 1.0e-20f)
+				{
+					return worldW;
+				}
+				float halfDt = 0.5f * dt;
+				float3 w = localW;
+				[unroll]
+				for (int iter = 0; iter < 4; ++iter)
+				{
+					float3 L = c0 * w.x + c1 * w.y + c2 * w.z;
+					float3 Lsum = L + L0;
+					float3 residual = (L - L0) + cross(w, Lsum) * halfDt;
+					float resSq = dot(residual, residual);
+					if (resSq <= 1.0e-20f)
+					{
+						break;
+					}
+					float3 j0 = c0 + (cross(w, c0) - float3(0.0f, Lsum.z, -Lsum.y)) * halfDt;
+					float3 j1 = c1 + (cross(w, c1) - float3(-Lsum.z, 0.0f, Lsum.x)) * halfDt;
+					float3 j2 = c2 + (cross(w, c2) - float3(Lsum.y, -Lsum.x, 0.0f)) * halfDt;
+					float detJ = dot(j0, cross(j1, j2));
+					if (abs(detJ) <= 1.0e-6f)
+					{
+						break;
+					}
+					float3 rhs = -residual;
+					float invDetJ = 1.0f / detJ;
+					float3 deltaW = float3(
+						dot(rhs, cross(j1, j2)) * invDetJ,
+						dot(j0, cross(rhs, j2)) * invDetJ,
+						dot(j0, cross(j1, rhs)) * invDetJ);
+					float3 candidateW = w + deltaW;
+					float3 candidateL = c0 * candidateW.x + c1 * candidateW.y + c2 * candidateW.z;
+					float3 candidateRes = (candidateL - L0) + cross(candidateW, candidateL + L0) * halfDt;
+					if (dot(candidateRes, candidateRes) > resSq && iter > 0)
+					{
+						break;
+					}
+					w = candidateW;
+				}
+				return RotateQuat(q, w);
+			}
+
 			[numthreads(256, 1, 1)]
 			void IntegrateVelocity(uint3 id : SV_DispatchThreadID)
 			{
@@ -66,11 +159,18 @@ namespace Riemann
 				float4 angularState = asfloat(Input.Load4(row + 16));
 				float4 appliedForce = asfloat(Input.Load4(row + 32));
 				float3 torque = asfloat(Input.Load3(row + 48));
-				float3x3 rotation = RotationMatrix(asfloat(Input.Load4(row + 60)));
-				float3x3 inertia = float3x3(asfloat(Input.Load3(row + 76)), asfloat(Input.Load3(row + 88)), asfloat(Input.Load3(row + 100)));
+				float4 quat = asfloat(Input.Load4(row + 60));
+				float3 invR0 = asfloat(Input.Load3(row + 76));
+				float3 invR1 = asfloat(Input.Load3(row + 88));
+				float3 invR2 = asfloat(Input.Load3(row + 100));
+				float3x3 rotation = RotationMatrix(quat);
+				float3x3 inertia = float3x3(invR0, invR1, invR2);
 				float3x3 worldInertia = mul(mul(rotation, inertia), transpose(rotation));
-				precise float3 linearVelocity = (linearState.xyz + linearState.w * appliedForce.xyz * Dt) * (1 - (1 - angularState.w) * Dt);
-				precise float3 angularVelocity = (angularState.xyz + mul(worldInertia, torque) * Dt) * (1 - (1 - appliedForce.w) * Dt);
+				float linScale = ComputeDamping(angularState.w, Dt);
+				float angScale = ComputeDamping(appliedForce.w, Dt);
+				precise float3 linearVelocity = (linearState.xyz + linearState.w * appliedForce.xyz * Dt) * linScale;
+				precise float3 dampedAngular = (angularState.xyz + mul(worldInertia, torque) * Dt) * angScale;
+				precise float3 angularVelocity = ApplyGyroscopicStep(quat, invR0, invR1, invR2, dampedAngular, Dt);
 				Output.Store3(24 * id.x, asuint(linearVelocity));
 				Output.Store3(24 * id.x + 12, asuint(angularVelocity));
 			}

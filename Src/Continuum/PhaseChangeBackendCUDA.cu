@@ -267,7 +267,9 @@ namespace Riemann
                     }
                 }
             }
-            p.Enthalpy = MPM::Clamp(p.Enthalpy + dh, minHeat, maxHeat);
+            const float loHeat = minHeat <= maxHeat ? fminf(p.Enthalpy, minHeat) : 0.0f;
+            const float hiHeat = minHeat <= maxHeat ? fmaxf(p.Enthalpy, maxHeat) : 4.0f;
+            p.Enthalpy = MPM::Clamp(p.Enthalpy + dh, fmaxf(0.0f, loHeat), hiHeat);
             p.Velocity = v;
             p.Affine = c;
             p.Deformation = (Matrix::Identity() + c * s.Dt) * p.Deformation;
@@ -277,8 +279,12 @@ namespace Riemann
                 const float dilation = cbrtf(fmaxf(0.05f, p.Deformation.Determinant()));
                 const float relax = 1 - expf(-90 * liquid * s.Dt);
                 const MPM::SVD svd = MPM::Decompose(p.Deformation);
-                const Vector stretch = svd.Stretch * (1 - relax) + Vector(dilation, dilation, dilation) * relax;
-                const float correction = dilation / cbrtf(stretch.x * stretch.y * stretch.z);
+                const Vector positiveStretch(
+                    fmaxf(0.05f, svd.Stretch.x),
+                    fmaxf(0.05f, svd.Stretch.y),
+                    fmaxf(0.05f, svd.Stretch.z));
+                const Vector stretch = positiveStretch * (1 - relax) + Vector(dilation, dilation, dilation) * relax;
+                const float correction = dilation / cbrtf(fmaxf(1.0e-6f, stretch.x * stretch.y * stretch.z));
                 p.Deformation = svd.U * MPM::Diagonal(stretch * correction) * svd.V.Transpose();
             }
             p.Position += v * s.Dt;
@@ -372,19 +378,23 @@ namespace Riemann
                     m_Readback.resize(count);
                     Check(cudaMemcpyAsync(m_Particles.Data, particles.data(), count * sizeof(PhaseChangeParticle),
                                           cudaMemcpyHostToDevice, m_Stream));
-                    Check(cudaMemsetAsync(m_Heads.Data, 0xff, cells * sizeof(int), m_Stream));
-                    Prepare<<<(count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Momentum.Data, m_Heads.Data,
-                                                                       m_Next.Data, count, s);
-                    Check(cudaGetLastError());
-                    Order<<<(cells + 255) / 256, 256, 0, m_Stream>>>(m_Heads.Data, m_Next.Data, cells);
-                    Check(cudaGetLastError());
-                    ToGrid<<<(cells + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Momentum.Data, m_Heads.Data,
-                                                                      m_Next.Data, m_Grid.Data, s);
-                    Check(cudaGetLastError());
-                    Heat<<<(cells + 255) / 256, 256, 0, m_Stream>>>(m_Grid.Data, s);
-                    Check(cudaGetLastError());
-                    ToParticles<<<(count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Grid.Data, count, s);
-                    Check(cudaGetLastError());
+                    const int substeps = s.Substeps > 1 ? s.Substeps : 1;
+                    for (int sub = 0; sub < substeps; ++sub)
+                    {
+                        Check(cudaMemsetAsync(m_Heads.Data, 0xff, cells * sizeof(int), m_Stream));
+                        Prepare<<<(count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Momentum.Data, m_Heads.Data,
+                                                                           m_Next.Data, count, s);
+                        Check(cudaGetLastError());
+                        Order<<<(cells + 255) / 256, 256, 0, m_Stream>>>(m_Heads.Data, m_Next.Data, cells);
+                        Check(cudaGetLastError());
+                        ToGrid<<<(cells + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Momentum.Data, m_Heads.Data,
+                                                                          m_Next.Data, m_Grid.Data, s);
+                        Check(cudaGetLastError());
+                        Heat<<<(cells + 255) / 256, 256, 0, m_Stream>>>(m_Grid.Data, s);
+                        Check(cudaGetLastError());
+                        ToParticles<<<(count + 255) / 256, 256, 0, m_Stream>>>(m_Particles.Data, m_Grid.Data, count, s);
+                        Check(cudaGetLastError());
+                    }
                     Check(cudaMemcpyAsync(m_Readback.data(), m_Particles.Data, count * sizeof(PhaseChangeParticle),
                                           cudaMemcpyDeviceToHost, m_Stream));
                     Check(cudaStreamSynchronize(m_Stream));

@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -213,6 +214,7 @@ namespace
 			Color = rhs.Color;
 			CastShadow = rhs.CastShadow;
 			Unlit = rhs.Unlit;
+			GlassMaterial = rhs.GlassMaterial;
 			SnowFraction = rhs.SnowFraction;
 			OutlineEnabled = rhs.OutlineEnabled;
 			OutlineColor = rhs.OutlineColor;
@@ -248,6 +250,7 @@ namespace
 		Vector4 Color = Vector4(0.72f, 0.76f, 0.82f, 1.0f);
 		bool CastShadow = true;
 		bool Unlit = false;
+		bool GlassMaterial = false;
 		float SnowFraction = -1.0f;
 		bool OutlineEnabled = false;
 		Vector4 OutlineColor = Vector4(1.0f, 0.82f, 0.18f, 1.0f);
@@ -924,8 +927,9 @@ namespace Riemann
 			mesh.BlendMode = meshDesc.BlendMode;
 			mesh.WorldTransform = meshDesc.WorldTransform;
 			mesh.Color = meshDesc.Color;
-			mesh.CastShadow = meshDesc.CastShadow && meshDesc.Topology == RenderPrimitiveTopology::Triangles;
+			mesh.CastShadow = meshDesc.CastShadow && meshDesc.Topology == RenderPrimitiveTopology::Triangles && !meshDesc.GlassMaterial;
 			mesh.Unlit = meshDesc.Unlit;
+			mesh.GlassMaterial = meshDesc.GlassMaterial;
 			mesh.SnowFraction = meshDesc.SnowFraction;
 
 			if (!meshDesc.Vertices.empty())
@@ -948,27 +952,24 @@ namespace Riemann
 				return false;
 			}
 
-			for (MetalMesh& existing : Meshes)
+			std::unordered_map<std::string, size_t>::iterator found = MeshIndexById.find(mesh.Id);
+			if (found != MeshIndexById.end())
 			{
-				if (existing.Id == mesh.Id)
-				{
-					existing = std::move(mesh);
-					return true;
-				}
+				Meshes[found->second] = std::move(mesh);
+				return true;
 			}
+			MeshIndexById[mesh.Id] = Meshes.size();
 			Meshes.push_back(std::move(mesh));
 			return true;
 		}
 
 		bool UpdateTransform(const RenderTransformUpdate& transform)
 		{
-			for (MetalMesh& mesh : Meshes)
+			std::unordered_map<std::string, size_t>::iterator found = MeshIndexById.find(transform.Id);
+			if (found != MeshIndexById.end())
 			{
-				if (mesh.Id == transform.Id)
-				{
-					mesh.WorldTransform = transform.WorldTransform;
-					return true;
-				}
+				Meshes[found->second].WorldTransform = transform.WorldTransform;
+				return true;
 			}
 			return false;
 		}
@@ -980,22 +981,23 @@ namespace Riemann
 				return false;
 			}
 
-			for (MetalMesh& mesh : Meshes)
+			std::unordered_map<std::string, size_t>::iterator found = MeshIndexById.find(meshId);
+			if (found != MeshIndexById.end())
 			{
-				if (mesh.Id == meshId)
+				MetalMesh& mesh = Meshes[found->second];
+				if ((NSUInteger)vertexCount != mesh.VertexCount)
 				{
-				    if ((NSUInteger)vertexCount != mesh.VertexCount)
 					return false;
-				    id<MTLBuffer> replacement = [Device newBufferWithBytes:vertices length:sizeof(Vertex1) * static_cast<size_t>(vertexCount) options:MTLResourceStorageModeShared];
-				    if (replacement == nil)
-				    {
-					return false;
-				    }
-					ReleaseObject(mesh.VertexBuffer);
-					mesh.VertexBuffer = replacement;
-					mesh.VertexCount = static_cast<NSUInteger>(vertexCount);
-					return true;
 				}
+				id<MTLBuffer> replacement = [Device newBufferWithBytes:vertices length:sizeof(Vertex1) * static_cast<size_t>(vertexCount) options:MTLResourceStorageModeShared];
+				if (replacement == nil)
+				{
+					return false;
+				}
+				ReleaseObject(mesh.VertexBuffer);
+				mesh.VertexBuffer = replacement;
+				mesh.VertexCount = static_cast<NSUInteger>(vertexCount);
+				return true;
 			}
 			return false;
 		}
@@ -1011,17 +1013,12 @@ namespace Riemann
 			{
 				return false;
 			}
-			MetalMesh* target = nullptr;
-			for (MetalMesh& mesh : Meshes)
+			std::unordered_map<std::string, size_t>::iterator found = MeshIndexById.find(meshId);
+			if (found == MeshIndexById.end())
 			{
-			    if (mesh.Id == meshId)
-			    {
-				target = &mesh;
-				break;
-			    }
+				return false;
 			}
-			if (target == nullptr)
-			    return false;
+			MetalMesh* target = &Meshes[found->second];
 			if (vertexCount == 0)
 			{
 				ReleaseObject(target->WireframeIndexBuffer);
@@ -1071,15 +1068,19 @@ namespace Riemann
 				return false;
 			}
 
-			for (size_t i = 0; i < Meshes.size(); ++i)
+			std::unordered_map<std::string, size_t>::iterator found = MeshIndexById.find(meshId);
+			if (found == MeshIndexById.end())
 			{
-				if (Meshes[i].Id == meshId)
-				{
-					Meshes.erase(Meshes.begin() + i);
-					return true;
-				}
+				return false;
 			}
-			return false;
+			const size_t removedIndex = found->second;
+			MeshIndexById.erase(found);
+			Meshes.erase(Meshes.begin() + (ptrdiff_t)removedIndex);
+			for (size_t i = removedIndex; i < Meshes.size(); ++i)
+			{
+				MeshIndexById[Meshes[i].Id] = i;
+			}
+			return true;
 		}
 
 		bool SetMeshOutline(const char* meshId, bool enabled, const Vector4& color, float thickness)
@@ -1089,15 +1090,14 @@ namespace Riemann
 				return false;
 			}
 
-			for (MetalMesh& mesh : Meshes)
+			std::unordered_map<std::string, size_t>::iterator found = MeshIndexById.find(meshId);
+			if (found != MeshIndexById.end())
 			{
-				if (mesh.Id == meshId)
-				{
-					mesh.OutlineEnabled = enabled;
-					mesh.OutlineColor = color;
-					mesh.OutlineThickness = thickness > 0.0f ? thickness : 0.0f;
-					return true;
-				}
+				MetalMesh& mesh = Meshes[found->second];
+				mesh.OutlineEnabled = enabled;
+				mesh.OutlineColor = color;
+				mesh.OutlineThickness = thickness > 0.0f ? thickness : 0.0f;
+				return true;
 			}
 			return false;
 		}
@@ -1153,7 +1153,7 @@ namespace Riemann
 			uniforms->OutlineColor = mesh.OutlineColor;
 			uniforms->RenderParams = Vector4(outlinePass ? mesh.OutlineThickness : 0.0f,
 				ShouldRenderUnlit(mesh, shadowPass, outlinePass, wireframePass) ? 1.0f : 0.0f,
-				mesh.SnowFraction >= 0 ? 1.0f : 0.0f, mesh.SnowFraction);
+				mesh.GlassMaterial ? 2.0f : (mesh.SnowFraction >= 0 ? 1.0f : 0.0f), mesh.SnowFraction);
 		}
 
 		void DrawMeshPass(id<MTLRenderCommandEncoder> encoder, MetalMesh& mesh,
@@ -1173,7 +1173,7 @@ namespace Riemann
 			uniforms.OutlineColor = mesh.OutlineColor;
 			uniforms.RenderParams = Vector4(outlinePass ? mesh.OutlineThickness : 0.0f,
 				ShouldRenderUnlit(mesh, shadowPass, outlinePass, wireframePass) ? 1.0f : 0.0f,
-				mesh.SnowFraction >= 0 ? 1.0f : 0.0f, mesh.SnowFraction);
+				mesh.GlassMaterial ? 2.0f : (mesh.SnowFraction >= 0 ? 1.0f : 0.0f), mesh.SnowFraction);
 			[encoder setVertexBuffer:mesh.VertexBuffer offset:0 atIndex:0];
 			[encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:1];
 			if (!shadowPass)
@@ -1759,7 +1759,7 @@ namespace Riemann
 				[mainEncoder setFragmentSamplerState:ShadowSampler atIndex:0];
 				for (MetalMesh& mesh : Meshes)
 				{
-					if (mesh.BlendMode == RenderBlendMode::Alpha && mesh.Color.w >= 0.999f)
+					if (mesh.BlendMode == RenderBlendMode::Alpha && mesh.Color.w >= 0.999f && !mesh.GlassMaterial)
 					{
 						DrawMesh(mainEncoder, mesh, false, false, DepthState);
 					}
@@ -1767,7 +1767,7 @@ namespace Riemann
 				std::vector<MetalMesh*> transparentMeshes;
 				for (MetalMesh& mesh : Meshes)
 				{
-					if (mesh.BlendMode == RenderBlendMode::Alpha && mesh.Color.w < 0.999f)
+					if (mesh.BlendMode == RenderBlendMode::Alpha && (mesh.Color.w < 0.999f || mesh.GlassMaterial))
 					{
 						transparentMeshes.push_back(&mesh);
 					}
@@ -1844,6 +1844,7 @@ namespace Riemann
 		Matrix4 LightProjection;
 		Vector3 Eye;
 		std::vector<MetalMesh> Meshes;
+		std::unordered_map<std::string, size_t> MeshIndexById;
 
 		std::mutex ImguiMutex;
 		ImguiInputQueue ImguiInput;
@@ -1924,6 +1925,7 @@ namespace Riemann
 	bool MetalRenderer::Reset()
 	{
 		m_Impl->Meshes.clear();
+		m_Impl->MeshIndexById.clear();
 		return true;
 	}
 

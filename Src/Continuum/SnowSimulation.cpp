@@ -116,9 +116,12 @@ namespace Riemann
 	SnowSimulation::~SnowSimulation() = default;
 	void SnowSimulation::CaptureState(PhysicsStateRecorder& state)
 	{
-		// Each device step uploads these particles and clears its transient grid.
 		state.Save(m_Settings, m_Capsule, m_CapsuleTarget, m_Statistics, m_Particles,
 			m_PendingTime, m_Backend, m_GPU, m_BackendError);
+		state.AfterRestore([this]()
+		{
+			m_GPUDirty = true;
+		});
 	}
 
 	bool SnowSimulation::IsBackendAvailable(SnowBackend Backend)
@@ -152,7 +155,11 @@ namespace Riemann
 		    m_BackendError = "Snow GPU backend creation failed";
 		    return false;
 		}
-		m_GPU = std::move(GPU); m_Backend = Backend; m_BackendError.clear(); return true;
+		m_GPU = std::move(GPU);
+		m_Backend = Backend;
+		m_GPUDirty = true;
+		m_BackendError.clear();
+		return true;
 	}
 	void SnowSimulation::PrepareGrid()
 	{
@@ -175,20 +182,29 @@ namespace Riemann
 			throw std::invalid_argument("Invalid 3D MPM settings");
 		m_Width = (int)ceilf(Span.x/S.CellSize)+1; m_Height = (int)ceilf(Span.y/S.CellSize)+1; m_Depth = (int)ceilf(Span.z/S.CellSize)+1;
 		m_Grid.resize((size_t)m_Width*m_Height*m_Depth);
-		for (Riemann::SnowParticle &P : m_Particles)
-		    for (int A = 0; A < 3; ++A)
-		    {
-			const float Confined = MPM::Clamp(P.Position[A], S.BoundsMin[A]+1.5f*S.CellSize, S.BoundsMax[A]-1.5f*S.CellSize);
-			if (P.Position[A] != Confined)
+		for (Riemann::SnowParticle& P : m_Particles)
+		{
+			for (int A = 0; A < 3; ++A)
 			{
-			    P.Position[A] = Confined;
-			    P.Velocity = {};
-			    P.Affine = {};
+				const float Confined = MPM::Clamp(P.Position[A], S.BoundsMin[A] + 1.5f * S.CellSize, S.BoundsMax[A] - 1.5f * S.CellSize);
+				if (P.Position[A] != Confined)
+				{
+					P.Position[A] = Confined;
+					P.Velocity = {};
+					P.Affine = {};
+					m_GPUDirty = true;
+				}
 			}
 		}
 	}
 	void SnowSimulation::Clear()
-	{ m_Particles.clear(); m_GPU.reset(); m_PendingTime = 0; m_Statistics = {}; }
+	{
+		m_Particles.clear();
+		m_GPU.reset();
+		m_GPUDirty = true;
+		m_PendingTime = 0;
+		m_Statistics = {};
+	}
 	void SnowSimulation::Reset(SnowQuality Quality)
 	{
 		Clear();
@@ -251,6 +267,7 @@ namespace Riemann
 					SnowParticle P; P.Position = {X+Jitter(),Y+Jitter(),Z+Jitter()}; P.Velocity = Velocity;
 					P.Volume = Spacing*Spacing*Spacing; P.Mass = P.Volume*m_Settings.Density; m_Particles.push_back(P);
 				}
+		m_GPUDirty = true;
 		GatherStatistics();
 	}
 	void SnowSimulation::StepCPU(float Dt, bool Simd)
@@ -344,60 +361,192 @@ namespace Riemann
 
 	void SnowSimulation::Step(float DeltaTime, bool useFrameBudget)
 	{
-	    if (!std::isfinite(DeltaTime) || DeltaTime < 0)
-		throw std::invalid_argument("Invalid 3D MPM timestep");
-	    PrepareGrid();
-	    if (!std::isfinite(m_CapsuleTarget.x + m_CapsuleTarget.z + m_Capsule.Center.x + m_Capsule.Center.y + m_Capsule.Center.z + m_Capsule.Radius + m_Capsule.HalfLength + m_Capsule.Friction) ||
-		m_Capsule.Radius <= 0 || m_Capsule.HalfLength < 0 || m_Capsule.Friction < 0)
-		throw std::invalid_argument("Invalid snow capsule");
-	    const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
-	    m_Statistics.Substeps = 0;
-	    m_Statistics.SimulatedTime = 0;
-	    m_PendingTime = fminf(m_PendingTime + DeltaTime, 0.25f);
-	    if (m_Particles.empty())
-		m_PendingTime = 0;
-	    while (m_PendingTime > 1.e-7f && m_Statistics.Substeps < m_Settings.MaximumSubsteps && !m_Particles.empty())
-	    {
+		if (!std::isfinite(DeltaTime) || DeltaTime < 0)
+		{
+			throw std::invalid_argument("Invalid 3D MPM timestep");
+		}
+		PrepareGrid();
+		if (!std::isfinite(m_CapsuleTarget.x + m_CapsuleTarget.z + m_Capsule.Center.x + m_Capsule.Center.y + m_Capsule.Center.z + m_Capsule.Radius + m_Capsule.HalfLength + m_Capsule.Friction) ||
+			m_Capsule.Radius <= 0 || m_Capsule.HalfLength < 0 || m_Capsule.Friction < 0)
+		{
+			throw std::invalid_argument("Invalid snow capsule");
+		}
+		const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+		m_Statistics.Substeps = 0;
+		m_Statistics.SimulatedTime = 0;
+		m_PendingTime = fminf(m_PendingTime + DeltaTime, 0.25f);
+		if (m_Particles.empty())
+		{
+			m_PendingTime = 0;
+		}
+
+		if (m_Backend > SnowBackend::SIMD && m_PendingTime > 1.e-7f && !m_Particles.empty())
+		{
+			if (!m_GPU)
+			{
+				m_GPU = m_Backend == SnowBackend::CUDA
+					? CreateSnowCUDA()
+					: (m_Backend == SnowBackend::Metal ? CreateSnowMetal() : CreateSnowDX11());
+				m_GPUDirty = true;
+			}
+			if (m_GPU)
+			{
+				if (m_GPUDirty)
+				{
+					GatherStatistics();
+				}
+				float Mu = 0.0f;
+				float Lambda = 0.0f;
+				MPM::Lame(m_Settings.Material, 0.4f, Mu, Lambda);
+				const float Wave = sqrtf((Lambda + 2.0f * Mu) / m_Settings.Density);
+				const float Dx = m_Settings.CellSize;
+				const float GravityAccel = m_Settings.Gravity.Length();
+				const float Viscous = 0.15f * m_Settings.Density * Dx * Dx / fmaxf(m_Settings.Material.Viscosity, 0.001f);
+
+				const SnowCapsule SavedCapsule = m_Capsule;
+				const float SavedPending = m_PendingTime;
+				float SpeedUpperBound = m_Statistics.MaximumSpeed;
+				std::vector<SnowSubstepParams> Batch;
+				const int BatchChunk = (useFrameBudget && m_Settings.FrameBudgetMilliseconds > 0.0f)
+					? 8
+					: m_Settings.MaximumSubsteps;
+				bool GPUFailed = false;
+
+				while (m_PendingTime > 1.e-7f && m_Statistics.Substeps < m_Settings.MaximumSubsteps)
+				{
+					Batch.clear();
+					while (m_PendingTime > 1.e-7f
+						&& m_Statistics.Substeps + (int)Batch.size() < m_Settings.MaximumSubsteps
+						&& (int)Batch.size() < BatchChunk)
+					{
+						const float CFL = 0.35f * Dx / (Wave + SpeedUpperBound + 5.0f);
+						const float Dt = std::min({m_PendingTime, CFL, Viscous, 1.0f / 120.0f});
+						Vector Target = m_CapsuleTarget;
+						Target.y = m_Capsule.Center.y;
+						const int HorizontalAxes[2] = {0, 2};
+						for (int AxisIdx = 0; AxisIdx < 2; ++AxisIdx)
+						{
+							const int A = HorizontalAxes[AxisIdx];
+							Target[A] = MPM::Clamp(Target[A],
+								m_Settings.BoundsMin[A] + m_Capsule.Radius + 2.0f * Dx,
+								m_Settings.BoundsMax[A] - m_Capsule.Radius - 2.0f * Dx);
+						}
+						m_Capsule.Velocity = (Target - m_Capsule.Center) / Dt;
+						const float Speed = m_Capsule.Velocity.Length();
+						if (Speed > 5.0f)
+						{
+							m_Capsule.Velocity = m_Capsule.Velocity * (5.0f / Speed);
+						}
+						m_Capsule.Center += m_Capsule.Velocity * Dt;
+
+						SnowSubstepParams Sub;
+						Sub.Capsule = m_Capsule;
+						Sub.Dt = Dt;
+						Batch.push_back(Sub);
+
+						m_PendingTime -= Dt;
+						SpeedUpperBound = fmaxf(SpeedUpperBound + GravityAccel * Dt, m_Capsule.Velocity.Length());
+					}
+
+					const bool HasBudgetCutoff = useFrameBudget && m_Settings.FrameBudgetMilliseconds > 0.0f;
+					const bool LastPossibleBatch = !(m_PendingTime > 1.e-7f && m_Statistics.Substeps + (int)Batch.size() < m_Settings.MaximumSubsteps);
+					if (!m_GPU->StepBatch(m_Settings, Batch, m_Particles, m_GPUDirty, m_BackendError))
+					{
+						GPUFailed = true;
+						break;
+					}
+
+					for (size_t I = 0; I < Batch.size(); ++I)
+					{
+						++m_Statistics.Substeps;
+						m_Statistics.SimulatedTime += Batch[I].Dt;
+					}
+
+					if (!LastPossibleBatch && HasBudgetCutoff)
+					{
+						const float ElapsedMs = std::chrono::duration<float, std::milli>(
+							std::chrono::steady_clock::now() - Start).count();
+						if (ElapsedMs >= m_Settings.FrameBudgetMilliseconds)
+						{
+							break;
+						}
+					}
+				}
+
+				if (!GPUFailed)
+				{
+					m_Statistics.PendingTime = m_PendingTime;
+					m_Statistics.TimeLimited = m_PendingTime > 1.e-5f;
+					GatherStatistics();
+					return;
+				}
+
+				if (m_BackendError.empty())
+				{
+					m_BackendError = "Snow GPU backend failed";
+				}
+				m_Backend = SnowBackend::CPU;
+				m_GPU.reset();
+				m_GPUDirty = true;
+				if (m_Statistics.Substeps == 0)
+				{
+					m_Capsule = SavedCapsule;
+					m_PendingTime = SavedPending;
+					m_Statistics.SimulatedTime = 0.0f;
+				}
+			}
+			else
+			{
+				if (m_BackendError.empty())
+				{
+					m_BackendError = "Snow GPU backend failed";
+				}
+				m_Backend = SnowBackend::CPU;
+				m_GPUDirty = true;
+			}
+		}
+
+		while (m_PendingTime > 1.e-7f && m_Statistics.Substeps < m_Settings.MaximumSubsteps && !m_Particles.empty())
+		{
+			GatherStatistics();
+			float Mu = 0.0f;
+			float Lambda = 0.0f;
+			MPM::Lame(m_Settings.Material, 0.4f, Mu, Lambda);
+			const float Wave = sqrtf((Lambda + 2.0f * Mu) / m_Settings.Density);
+			const float Dx = m_Settings.CellSize;
+			const float CFL = 0.35f * Dx / (Wave + m_Statistics.MaximumSpeed + 5.0f);
+			const float Viscous = 0.15f * m_Settings.Density * Dx * Dx / fmaxf(m_Settings.Material.Viscosity, 0.001f);
+			const float Dt = std::min({m_PendingTime, CFL, Viscous, 1.0f / 120.0f});
+			Vector Target = m_CapsuleTarget;
+			Target.y = m_Capsule.Center.y;
+			const int HorizontalAxes[2] = {0, 2};
+			for (int AxisIdx = 0; AxisIdx < 2; ++AxisIdx)
+			{
+				const int A = HorizontalAxes[AxisIdx];
+				Target[A] = MPM::Clamp(Target[A],
+					m_Settings.BoundsMin[A] + m_Capsule.Radius + 2.0f * Dx,
+					m_Settings.BoundsMax[A] - m_Capsule.Radius - 2.0f * Dx);
+			}
+			m_Capsule.Velocity = (Target - m_Capsule.Center) / Dt;
+			const float Speed = m_Capsule.Velocity.Length();
+			if (Speed > 5.0f)
+			{
+				m_Capsule.Velocity = m_Capsule.Velocity * (5.0f / Speed);
+			}
+			m_Capsule.Center += m_Capsule.Velocity * Dt;
+			StepCPU(Dt, m_Backend == SnowBackend::SIMD);
+			m_GPUDirty = true;
+			m_PendingTime -= Dt;
+			++m_Statistics.Substeps;
+			m_Statistics.SimulatedTime += Dt;
+			if (useFrameBudget && m_Settings.FrameBudgetMilliseconds > 0.0f &&
+				std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - Start).count() >= m_Settings.FrameBudgetMilliseconds)
+			{
+				break;
+			}
+		}
+		m_Statistics.PendingTime = m_PendingTime;
+		m_Statistics.TimeLimited = m_PendingTime > 1.e-5f;
 		GatherStatistics();
-		float Mu, Lambda;
-		MPM::Lame(m_Settings.Material, 0.4f, Mu, Lambda);
-		const float Wave = sqrtf((Lambda + 2 * Mu) / m_Settings.Density), Dx = m_Settings.CellSize;
-		const float CFL = 0.35f * Dx / (Wave + m_Statistics.MaximumSpeed + 5);
-		const float Viscous = 0.15f * m_Settings.Density * Dx * Dx / fmaxf(m_Settings.Material.Viscosity, 0.001f);
-		const float Dt = std::min({m_PendingTime, CFL, Viscous, 1.0f / 120});
-		Vector Target = m_CapsuleTarget;
-		Target.y = m_Capsule.Center.y;
-		for (int A : {0, 2})
-		    Target[A] = MPM::Clamp(Target[A], m_Settings.BoundsMin[A] + m_Capsule.Radius + 2 * Dx, m_Settings.BoundsMax[A] - m_Capsule.Radius - 2 * Dx);
-		m_Capsule.Velocity = (Target - m_Capsule.Center) / Dt;
-		const float Speed = m_Capsule.Velocity.Length();
-		if (Speed > 5)
-		    m_Capsule.Velocity = m_Capsule.Velocity * (5 / Speed);
-		m_Capsule.Center += m_Capsule.Velocity * Dt;
-		if (m_Backend > SnowBackend::SIMD)
-		{
-		    if (!m_GPU)
-			m_GPU = m_Backend == SnowBackend::CUDA ? CreateSnowCUDA() : (m_Backend == SnowBackend::Metal ? CreateSnowMetal() : CreateSnowDX11());
-		    if (!m_GPU || !m_GPU->Step(m_Settings, m_Capsule, Dt, m_Particles, m_BackendError))
-		    {
-			if (m_BackendError.empty())
-			    m_BackendError = "Snow GPU backend failed";
-			m_Backend = SnowBackend::CPU;
-			m_GPU.reset();
-			StepCPU(Dt, false);
-		    }
-		}
-		else
-		    StepCPU(Dt, m_Backend == SnowBackend::SIMD);
-		m_PendingTime -= Dt;
-		++m_Statistics.Substeps;
-		m_Statistics.SimulatedTime += Dt;
-		if (useFrameBudget && m_Settings.FrameBudgetMilliseconds > 0 &&
-			std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - Start).count() >= m_Settings.FrameBudgetMilliseconds)
-		{
-			break;
-		}
-	    }
-		m_Statistics.PendingTime=m_PendingTime; m_Statistics.TimeLimited=m_PendingTime>1.e-5f; GatherStatistics();
 	}
 }

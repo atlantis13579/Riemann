@@ -32,10 +32,16 @@ namespace Riemann
 		const Contact& Point = *Constraint.m_contact;
 		const Vector3 Impulse = CachedImpulse(Point, Dt, Settings);
 		const float Normal = std::max(0.0f, Impulse.Dot(Point.Normal));
-		const float FrictionLimit = Point.SolverSlop >= 0.0f && Point.PenetrationDepth < 0.0f ? 0.0f : Point.Surface.ResolveDynamicFriction(Constraint.bodyA->GetFrictionDynamic() * Constraint.bodyB->GetFrictionDynamic()) * Normal;
+		const float CombinedFriction = std::sqrt(std::max(0.0f,
+			Constraint.bodyA->GetFrictionDynamic() * Constraint.bodyB->GetFrictionDynamic()));
+		const float FrictionLimit = (Point.SolverSlop >= 0.0f && Point.PenetrationDepth < 0.0f)
+			? 0.0f
+			: Point.Surface.ResolveDynamicFriction(CombinedFriction) * Normal;
 		Constraint.m_jN.ApplyImpulse(Normal);
 		if (Constraint.UsePatchFriction)
-		    return;
+		{
+			return;
+		}
 		Constraint.m_jT.ApplyImpulse(std::max(-FrictionLimit, std::min(FrictionLimit, Impulse.Dot(Point.Tangent))));
 		Constraint.m_jB.ApplyImpulse(std::max(-FrictionLimit, std::min(FrictionLimit, Impulse.Dot(Point.Binormal))));
 	}

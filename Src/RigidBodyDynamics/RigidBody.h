@@ -144,6 +144,8 @@ namespace Riemann
 		bool		EnableCollisionWithinGroup;
 		Ragdoll* ReducedRagdoll = nullptr;
 		size_t RagdollLink = 0;
+		mutable int m_IslandNodeSlot = -1;
+		mutable int m_SolverBodySlot = -1;
 
 	private:
 		short		mMaterialId;
@@ -280,9 +282,11 @@ namespace Riemann
 
 	private:
 		friend class PhysicsWorld;
+		friend class PhysicsFieldSystem;
 		friend class Ragdoll;
 		uint64_t m_WakeRevision = 0;
 		Vector3 m_DeferredForce = Vector3::Zero(), m_DeferredTorque = Vector3::Zero();
+		Vector3 m_StepUserForce = Vector3::Zero(), m_StepUserTorque = Vector3::Zero();
 		RigidBodyDynamic(const RigidBodyParam& param, const Transform& init_pose);
 	};
 

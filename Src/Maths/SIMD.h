@@ -120,7 +120,6 @@ inline Scaler Scaler_Load(const float f)
 
 inline Scaler Scaler_LoadA(const float* const f)
 {
-	ASSERT_ISALIGNED16(f);
 	return vdup_n_f32(*f);
 }
 
@@ -932,7 +931,6 @@ inline Scaler Scaler_Load(const float f)
 
 inline Scaler Scaler_LoadA(const float* f)
 {
-	ASSERT_ISALIGNED16(f);
 	return _mm_load1_ps(f);
 }
 
@@ -1457,10 +1455,12 @@ inline Scaler F128_Dot3(const F128 a, const F128 b)
 
 inline F128 F128_Cross(const F128 a, const F128 b)
 {
-	const __m128 r1 = _mm_shuffle_ps(a, a, _MM_SHUFFLE(3, 1, 0, 2)); // z,x,y,w
-	const __m128 r2 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(3, 0, 2, 1)); // y,z,x,w
-	const __m128 l1 = _mm_shuffle_ps(a, a, _MM_SHUFFLE(3, 0, 2, 1)); // y,z,x,w
-	const __m128 l2 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(3, 1, 0, 2)); // z,x,y,w
+	const __m128 ca = F128_ClearW(a);
+	const __m128 cb = F128_ClearW(b);
+	const __m128 r1 = _mm_shuffle_ps(ca, ca, _MM_SHUFFLE(3, 1, 0, 2)); // z,x,y,0
+	const __m128 r2 = _mm_shuffle_ps(cb, cb, _MM_SHUFFLE(3, 0, 2, 1)); // y,z,x,0
+	const __m128 l1 = _mm_shuffle_ps(ca, ca, _MM_SHUFFLE(3, 0, 2, 1)); // y,z,x,0
+	const __m128 l2 = _mm_shuffle_ps(cb, cb, _MM_SHUFFLE(3, 1, 0, 2)); // z,x,y,0
 	return _mm_sub_ps(_mm_mul_ps(l1, l2), _mm_mul_ps(r1, r2));
 }
 
@@ -1481,7 +1481,7 @@ inline F128 F128_Normalize(const F128 a)
 
 inline F128 F128_NormalizeFast(const F128 a)
 {
-	return F128_ScaleInvFast(a, _mm_sqrt_ps(F128_Dot(a, a)));
+	return F128_Scale(a, _mm_rsqrt_ps(F128_Dot(a, a)));
 }
 
 inline F128 F128_Sel(const B128 c, const F128 a, const F128 b)
@@ -1611,12 +1611,18 @@ inline F128 F128_From_U128(const U128 a)
 
 inline U128 U128_From_F128(const F128 a)
 {
+	const __m128 zero = _mm_setzero_ps();
 	const __m128 twoTo31 = _mm_set1_ps(2147483648.0f);
-	const __m128 highMask = _mm_cmpge_ps(a, twoTo31);
-	const __m128 adjusted = _mm_sub_ps(a, _mm_and_ps(highMask, twoTo31));
+	const __m128 twoTo32 = _mm_set1_ps(4294967296.0f);
+	const __m128 positiveMask = _mm_cmpgt_ps(a, zero);
+	const __m128 clampedLow = _mm_and_ps(a, positiveMask);
+	const __m128 overflowMask = _mm_cmpge_ps(clampedLow, twoTo32);
+	const __m128 highMask = _mm_cmpge_ps(clampedLow, twoTo31);
+	const __m128 adjusted = _mm_sub_ps(clampedLow, _mm_and_ps(highMask, twoTo31));
 	const __m128i low = _mm_cvttps_epi32(adjusted);
 	const __m128i high = _mm_and_si128(_mm_castps_si128(highMask), _mm_set1_epi32(static_cast<int32_t>(0x80000000u)));
-	return _mm_castsi128_ps(_mm_or_si128(low, high));
+	const __m128i converted = _mm_or_si128(low, high);
+	return _mm_castsi128_ps(_mm_or_si128(converted, _mm_castps_si128(overflowMask)));
 }
 
 inline U128 U128_Zero()
@@ -1838,13 +1844,26 @@ namespace SIMD_EMU
 			static_cast<float>(a.w));
 	}
 
+	inline uint32_t FloatToU32Clamped(const float v)
+	{
+		if (!(v > 0.0f))
+		{
+			return 0u;
+		}
+		if (v >= 4294967296.0f)
+		{
+			return UINT32_MAX;
+		}
+		return static_cast<uint32_t>(v);
+	}
+
 	inline U128 U128_From_F128(const F128 a)
 	{
 		return U128(
-			static_cast<uint32_t>(a.x),
-			static_cast<uint32_t>(a.y),
-			static_cast<uint32_t>(a.z),
-			static_cast<uint32_t>(a.w));
+			FloatToU32Clamped(a.x),
+			FloatToU32Clamped(a.y),
+			FloatToU32Clamped(a.z),
+			FloatToU32Clamped(a.w));
 	}
 
 	inline F128 F128_ReinterpretFrom_U128(const U128 a)
@@ -1891,7 +1910,6 @@ namespace SIMD_EMU
 
 	inline Scaler Scaler_LoadA(const float* f)
 	{
-		ASSERT_ISALIGNED16(f);
 		return *f;
 	}
 
@@ -2318,13 +2336,54 @@ using namespace SIMD_EMU;
 
 #endif
 
+inline F128 F128_ReduceAngleTwoPi(const F128 a)
+{
+	const F128 absA = F128_Abs(a);
+	const B128 largeMask = F128_Greater(absA, F128_Load(1.0e4f));
+	alignas(16) uint32_t maskWords[4];
+	U128_StoreA(U128_Load_B128(largeMask), maskWords);
+	if ((maskWords[0] | maskWords[1] | maskWords[2] | maskWords[3]) != 0u)
+	{
+		alignas(16) float lanes[4];
+		F128_StoreA(a, lanes);
+		const double twoPiD = 6.28318530717958647692;
+		const double piD = 3.14159265358979323846;
+		for (int i = 0; i < 4; ++i)
+		{
+			if (std::isfinite(lanes[i]))
+			{
+				double rem = std::fmod(static_cast<double>(lanes[i]), twoPiD);
+				if (rem > piD)
+				{
+					rem -= twoPiD;
+				}
+				else if (rem < -piD)
+				{
+					rem += twoPiD;
+				}
+				lanes[i] = static_cast<float>(rem);
+			}
+		}
+		return F128_LoadA(lanes);
+	}
+
+	const F128 recipTwoPi = F128_Load(0.15915494309189535f);
+	const F128 twoPiHi = F128_Load(6.28318500518798828125f);
+	const F128 twoPiLo = F128_Load(3.0199160563890473e-7f);
+	const F128 b = F128_Round(F128_Mul(a, recipTwoPi));
+	const F128 hi = F128_NegMSub(twoPiHi, b, a);
+	return F128_NegMSub(twoPiLo, b, hi);
+}
+
 inline F128 F128_Sin(const F128 a)
 {
-	const F128 recipTwoPi = F128_Load(0.5f / 3.141592655f);
-	const F128 twoPi = F128_Load(3.141592655f * 2.0f);
-	const F128 tmp = F128_Mul(a, recipTwoPi);
-	const F128 b = F128_Round(tmp);
-	const F128 V1 = F128_NegMSub(twoPi, b, a);
+	F128 V1 = F128_ReduceAngleTwoPi(a);
+	const F128 halfPi = F128_Load(1.5707963267948966f);
+	const F128 piVec = F128_Load(3.1415926535897932f);
+	const B128 gtHalfPi = F128_Greater(V1, halfPi);
+	const B128 ltNegHalfPi = F128_Greater(F128_Neg(halfPi), V1);
+	V1 = F128_Sel(gtHalfPi, F128_Sub(piVec, V1), V1);
+	V1 = F128_Sel(ltNegHalfPi, F128_Sub(F128_Neg(piVec), V1), V1);
 
 	const F128 V2 = F128_Mul(V1, V1);
 	const F128 V3 = F128_Mul(V2, V1);
@@ -2332,85 +2391,47 @@ inline F128 F128_Sin(const F128 a)
 	const F128 V7 = F128_Mul(V5, V2);
 	const F128 V9 = F128_Mul(V7, V2);
 	const F128 V11 = F128_Mul(V9, V2);
-	const F128 V13 = F128_Mul(V11, V2);
-	const F128 V15 = F128_Mul(V13, V2);
-	const F128 V17 = F128_Mul(V15, V2);
-	const F128 V19 = F128_Mul(V17, V2);
-	const F128 V21 = F128_Mul(V19, V2);
-	const F128 V23 = F128_Mul(V21, V2);
 
 	const Scaler S1 = Scaler_Load(-0.166666667f);
 	const Scaler S2 = Scaler_Load(8.333333333e-3f);
 	const Scaler S3 = Scaler_Load(-1.984126984e-4f);
 	const Scaler S4 = Scaler_Load(2.755731922e-6f);
 	const Scaler S5 = Scaler_Load(-2.505210839e-8f);
-	const Scaler S6 = Scaler_Load(1.605904384e-10f);
-	const Scaler S7 = Scaler_Load(-7.647163732e-13f);
-	const Scaler S8 = Scaler_Load(2.811457254e-15f);
-	const Scaler S9 = Scaler_Load(-8.220635247e-18f);
-	const Scaler S10 = Scaler_Load(1.957294106e-20f);
-	const Scaler S11 = Scaler_Load(-3.868170171e-23f);
 
-	F128 Result;
-	Result = F128_ScaleAdd(V3, S1, V1);
+	F128 Result = F128_ScaleAdd(V3, S1, V1);
 	Result = F128_ScaleAdd(V5, S2, Result);
 	Result = F128_ScaleAdd(V7, S3, Result);
 	Result = F128_ScaleAdd(V9, S4, Result);
 	Result = F128_ScaleAdd(V11, S5, Result);
-	Result = F128_ScaleAdd(V13, S6, Result);
-	Result = F128_ScaleAdd(V15, S7, Result);
-	Result = F128_ScaleAdd(V17, S8, Result);
-	Result = F128_ScaleAdd(V19, S9, Result);
-	Result = F128_ScaleAdd(V21, S10, Result);
-	Result = F128_ScaleAdd(V23, S11, Result);
 
 	return Result;
 }
 
 inline F128 F128_Cos(const F128 a)
 {
-	const F128 recipTwoPi = F128_Load(0.5f / 3.141592655f);
-	const F128 twoPi = F128_Load(3.141592655f * 2.0f);
-	const F128 tmp = F128_Mul(a, recipTwoPi);
-	const F128 b = F128_Round(tmp);
-	const F128 V1 = F128_NegMSub(twoPi, b, a);
+	const F128 absV = F128_Abs(F128_ReduceAngleTwoPi(a));
+	const F128 halfPi = F128_Load(1.5707963267948966f);
+	const F128 piVec = F128_Load(3.1415926535897932f);
+	const B128 foldMask = F128_Greater(absV, halfPi);
+	const F128 V1 = F128_Sel(foldMask, F128_Sub(piVec, absV), absV);
 
 	const F128 V2 = F128_Mul(V1, V1);
 	const F128 V4 = F128_Mul(V2, V2);
 	const F128 V6 = F128_Mul(V4, V2);
 	const F128 V8 = F128_Mul(V4, V4);
 	const F128 V10 = F128_Mul(V6, V4);
-	const F128 V12 = F128_Mul(V6, V6);
-	const F128 V14 = F128_Mul(V8, V6);
-	const F128 V16 = F128_Mul(V8, V8);
-	const F128 V18 = F128_Mul(V10, V8);
-	const F128 V20 = F128_Mul(V10, V10);
-	const F128 V22 = F128_Mul(V12, V10);
 
 	const Scaler C1 = Scaler_Load(-0.5f);
 	const Scaler C2 = Scaler_Load(4.166666667e-2f);
 	const Scaler C3 = Scaler_Load(-1.388888889e-3f);
 	const Scaler C4 = Scaler_Load(2.480158730e-5f);
 	const Scaler C5 = Scaler_Load(-2.755731922e-7f);
-	const Scaler C6 = Scaler_Load(2.087675699e-9f);
-	const Scaler C7 = Scaler_Load(-1.147074560e-11f);
-	const Scaler C8 = Scaler_Load(4.779477332e-14f);
-	const Scaler C9 = Scaler_Load(-1.561920697e-16f);
-	const Scaler C10 = Scaler_Load(4.110317623e-19f);
-	const Scaler C11 = Scaler_Load(-8.896791392e-22f);
 
-	F128 Result;
-	Result = F128_ScaleAdd(V2, C1, F128_One());
+	F128 Result = F128_ScaleAdd(V2, C1, F128_One());
 	Result = F128_ScaleAdd(V4, C2, Result);
 	Result = F128_ScaleAdd(V6, C3, Result);
 	Result = F128_ScaleAdd(V8, C4, Result);
 	Result = F128_ScaleAdd(V10, C5, Result);
-	Result = F128_ScaleAdd(V12, C6, Result);
-	Result = F128_ScaleAdd(V14, C7, Result);
-	Result = F128_ScaleAdd(V16, C8, Result);
-	Result = F128_ScaleAdd(V18, C9, Result);
-	Result = F128_ScaleAdd(V20, C10, Result);
-	Result = F128_ScaleAdd(V22, C11, Result);
 
-	return Result;
+	return F128_Sel(foldMask, F128_Neg(Result), Result);
 }

@@ -25,23 +25,41 @@ namespace Riemann
 
 		void append(T* p)
 		{
+			if (p == nullptr)
+			{
+				return;
+			}
 			p->prev = nullptr;
 			p->next = m_root;
 			if (m_root)
-			    m_root->prev = p;
+			{
+				m_root->prev = p;
+			}
 			m_root = p;
 			++m_size;
 		}
 
 		void remove(T* p)
 		{
-		    if (p->next)
-			p->next->prev = p->prev;
-		    if (p->prev)
-			p->prev->next = p->next;
-		    if (p == m_root)
-			m_root = p->next;
-		    --m_size;
+			if (p == nullptr)
+			{
+				return;
+			}
+			if (p->next)
+			{
+				p->next->prev = p->prev;
+			}
+			if (p->prev)
+			{
+				p->prev->next = p->next;
+			}
+			if (p == m_root)
+			{
+				m_root = p->next;
+			}
+			p->prev = nullptr;
+			p->next = nullptr;
+			--m_size;
 		}
 
 		class Iterator
@@ -100,6 +118,11 @@ namespace Riemann
 			}
 		}
 
+		StaticList(const StaticList&) = delete;
+		StaticList& operator=(const StaticList&) = delete;
+		StaticList(StaticList&&) = delete;
+		StaticList& operator=(StaticList&&) = delete;
+
 		T* back()
 		{
 			return m_root;
@@ -112,23 +135,41 @@ namespace Riemann
 
 		void append(T* p)
 		{
+			if (p == nullptr)
+			{
+				return;
+			}
 			p->prev = nullptr;
 			p->next = m_root;
 			if (m_root)
-			    m_root->prev = p;
+			{
+				m_root->prev = p;
+			}
 			m_root = p;
 			++m_size;
 		}
 
 		void remove(T* p)
 		{
-		    if (p->next)
-			p->next->prev = p->prev;
-		    if (p->prev)
-			p->prev->next = p->next;
-		    if (p == m_root)
-			m_root = p->next;
-		    --m_size;
+			if (p == nullptr)
+			{
+				return;
+			}
+			if (p->next)
+			{
+				p->next->prev = p->prev;
+			}
+			if (p->prev)
+			{
+				p->prev->next = p->next;
+			}
+			if (p == m_root)
+			{
+				m_root = p->next;
+			}
+			p->prev = nullptr;
+			p->next = nullptr;
+			--m_size;
 		}
 
 		inline bool empty() const
@@ -138,11 +179,13 @@ namespace Riemann
 
 		T* pop()
 		{
-		    if (m_root == nullptr)
-			return nullptr;
-		    T *p = m_root;
-		    remove(m_root);
-		    return p;
+			if (m_root == nullptr)
+			{
+				return nullptr;
+			}
+			T* p = m_root;
+			remove(m_root);
+			return p;
 		}
 
 		class Iterator

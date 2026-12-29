@@ -45,7 +45,9 @@ namespace Riemann
 		inline T* add()
 		{
 			if (m_size >= Capacity)
+			{
 				return nullptr;
+			}
 			return &m_data[m_size++];
 		}
 
@@ -72,23 +74,27 @@ namespace Riemann
 
 		inline bool insert_at(int idx, const T& v, bool preserve_order = true)
 		{
-			if (m_size >= Capacity)
+			if (m_size >= Capacity || idx < 0 || idx > m_size)
 			{
 				return false;
 			}
 
+			T val = v;
 			if (preserve_order)
 			{
 				for (int i = m_size; i > idx; --i)
 				{
 					m_data[i] = m_data[i - 1];
 				}
-				m_data[idx] = v;
+				m_data[idx] = val;
 			}
 			else
 			{
-				m_data[m_size] = m_data[idx];
-				m_data[idx] = v;
+				if (idx < m_size)
+				{
+					m_data[m_size] = m_data[idx];
+				}
+				m_data[idx] = val;
 			}
 
 			m_size++;

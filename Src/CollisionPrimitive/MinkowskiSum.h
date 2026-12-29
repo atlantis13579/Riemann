@@ -11,6 +11,15 @@ namespace Riemann
 		virtual ~GjkShape() = default;
 		virtual Vector3 Center() const = 0;
 		virtual Vector3 Support(const Vector3& Dir) const = 0;
+		virtual Vector3 Support1(const Vector3& Dir) const
+		{
+			return Support(Dir);
+		}
+		virtual Vector3 Support2(const Vector3& Dir) const
+		{
+			(void)Dir;
+			return Vector3::Zero();
+		}
 	};
 
 	template <class Shape1>
@@ -53,10 +62,20 @@ namespace Riemann
 
 		virtual Vector3 Support(const Vector3& Direction) const override final
 		{
-			const Vector3 support1 = m_shape1->GetSupport(Direction);
-			const Vector3 support2 = m_shape2->GetSupport(-Direction);
+			const Vector3 support1 = Support1(Direction);
+			const Vector3 support2 = Support2(-Direction);
 			const Vector3 diff = support1 - support2;
 			return diff;
+		}
+
+		virtual Vector3 Support1(const Vector3& Direction) const override final
+		{
+			return m_shape1->GetSupport(Direction);
+		}
+
+		virtual Vector3 Support2(const Vector3& Direction) const override final
+		{
+			return m_shape2->GetSupport(Direction);
 		}
 
 	private:
@@ -106,7 +125,7 @@ namespace Riemann
 			m_transform2 = transform2;
 		}
 
-		inline Vector3 Support1(const Vector3& Direction) const
+		virtual Vector3 Support1(const Vector3& Direction) const override final
 		{
 			const Vector3 DirLocal = m_transform1.WorldToLocalDirection(Direction);
 			const Vector3 SupportLocal = m_shape1->GetSupport(DirLocal);
@@ -114,7 +133,7 @@ namespace Riemann
 			return SupportWorld;
 		}
 
-		inline Vector3 Support2(const Vector3& Direction) const
+		virtual Vector3 Support2(const Vector3& Direction) const override final
 		{
 			const Vector3 DirLocal = m_transform2.WorldToLocalDirection(Direction);
 			const Vector3 SupportLocal = m_shape2->GetSupport(DirLocal);

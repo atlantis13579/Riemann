@@ -60,7 +60,8 @@ namespace Riemann
 
 		void LoadRotationY(const Quaternion& quat, float radian, int time_ms)
 		{
-			Quaternion rot(radian, Vector3(0.0f, 1.0f, 0.0f));
+			Quaternion rot;
+			rot.FromRotationAxis(Vector3(0.0f, 1.0f, 0.0f), radian);
 
 			m_FramesPosition.clear();
 			m_FramesRotation.resize(2);
@@ -243,12 +244,18 @@ namespace Riemann
 		m_PlayRate = 1.0f;
 	}
 
+	static void ClearFlatTreeNodes(std::vector<KeyframeKinematics*>& flatTree)
+	{
+		for (size_t i = 0; i < flatTree.size(); ++i)
+		{
+			delete flatTree[i];
+		}
+		flatTree.clear();
+	}
+
 	KinematicsTree::~KinematicsTree()
 	{
-		for (size_t i = 0; i < m_FlatTree.size(); ++i)
-		{
-			delete m_FlatTree[i];
-		}
+		ClearFlatTreeNodes(m_FlatTree);
 	}
 
 	struct _Node
@@ -300,8 +307,8 @@ namespace Riemann
 
 	bool KinematicsTree::BuildFlatTree(AnimTreeData* data)
 	{
-		m_FlatTree.clear();
-		if (data->channels.empty())
+		ClearFlatTreeNodes(m_FlatTree);
+		if (data == nullptr || data->channels.empty())
 		{
 			return false;
 		}
@@ -334,7 +341,7 @@ namespace Riemann
 
 		if (nBones + 1 != (int)m_FlatTree.size())
 		{
-			m_FlatTree.clear();
+			ClearFlatTreeNodes(m_FlatTree);
 			return false;
 		}
 
@@ -342,7 +349,7 @@ namespace Riemann
 		{
 			if (!m_FlatTree[i]->Anim.CheckAnimData())
 			{
-				m_FlatTree.clear();
+				ClearFlatTreeNodes(m_FlatTree);
 				return false;
 			}
 		}
@@ -352,28 +359,63 @@ namespace Riemann
 
 	void KinematicsTree::Simulate(float elapsed)
 	{
-		if (m_Pause || m_FlatTree.empty())
+		if (m_FlatTree.empty())
 		{
 			return;
 		}
+		if (m_Pause)
+		{
+			for (size_t i = 1; i < m_FlatTree.size(); ++i)
+			{
+				m_FlatTree[i]->V = Vector3::Zero();
+				m_FlatTree[i]->W = Vector3::Zero();
+			}
+			return;
+		}
 
-		float elapsed_rated = elapsed * m_PlayRate;
+		const float elapsed_rated = elapsed * m_PlayRate;
 		for (size_t i = 1; i < m_FlatTree.size(); ++i)
 		{
 			KeyframeKinematics* node = m_FlatTree[i];
 			KeyframeKinematics* parent = m_FlatTree[node->Parent];
 
+			const Vector3 oldX = node->X;
+			const Quaternion oldQ = node->Q;
+
 			Vector3 pos = Vector3::Zero();
 			Quaternion quat = Quaternion::One();
 			node->Anim.Advance(elapsed_rated, &pos, &quat);
 
-			node->X = parent->X + parent->Q * pos;
-			node->Q = parent->Q * quat;
+			const Vector3 newX = parent->X + parent->Q * pos;
+			const Quaternion newQ = (parent->Q * quat).Unit();
 
-			if (node)
+			if (elapsed > 1.0e-8f)
 			{
-				node->SetTransform(node->X, node->Q);
+				node->V = (newX - oldX) / elapsed;
+				Quaternion deltaQ = (newQ * oldQ.Conjugate()).Unit();
+				if (deltaQ.w < 0.0f)
+				{
+					deltaQ = -deltaQ;
+				}
+				const Vector3 axisPart(deltaQ.x, deltaQ.y, deltaQ.z);
+				const float sinHalfAngle = axisPart.Length();
+				if (sinHalfAngle > 1.0e-7f)
+				{
+					const float angle = 2.0f * atan2f(sinHalfAngle, deltaQ.w);
+					node->W = axisPart * (angle / (sinHalfAngle * elapsed));
+				}
+				else
+				{
+					node->W = Vector3::Zero();
+				}
 			}
+			else
+			{
+				node->V = Vector3::Zero();
+				node->W = Vector3::Zero();
+			}
+
+			node->SetTransform(newX, newQ);
 		}
 	}
 
@@ -420,7 +462,7 @@ namespace Riemann
 		{
 			delete data;
 
-			m_FlatTree.clear();
+			ClearFlatTreeNodes(m_FlatTree);
 			return false;
 		}
 

@@ -11,17 +11,23 @@ namespace Riemann
 		explicit PriorityPool(int n = 128)
 		{
 			m_size = 0;
-			m_heap.resize(n);
+			if (n > 0)
+			{
+				m_heap.resize(n);
+			}
 		}
 
 		~PriorityPool()
 		{
 		}
 
-		inline PriorityPool& operator=(PriorityPool& rhs)
+		inline PriorityPool& operator=(const PriorityPool& rhs)
 		{
-			m_size = rhs.m_size;
-			m_heap = rhs.m_heap;
+			if (this != &rhs)
+			{
+				m_size = rhs.m_size;
+				m_heap = rhs.m_heap;
+			}
 			return *this;
 		}
 
@@ -52,19 +58,26 @@ namespace Riemann
 			}
 			T* result = m_heap[0];
 			--m_size;
-			trickleDown(0, m_heap[m_size]);
+			if (m_size > 0)
+			{
+				trickleDown(0, m_heap[m_size]);
+			}
 			return result;
 		}
 
 		inline void push(T* node)
 		{
-			if (m_size + 1 >= m_heap.size())
+			if ((size_t)(m_size + 1) >= m_heap.size())
 			{
 				int expansion_size = m_size;
 				if (expansion_size > 4096)
+				{
 					expansion_size = 4096;
+				}
 				else if (expansion_size < 128)
+				{
 					expansion_size = 128;
+				}
 				m_heap.resize(m_heap.size() + expansion_size);
 			}
 			++m_size;
@@ -164,17 +177,23 @@ namespace Riemann
 		explicit PriorityQueue(int n = 128)
 		{
 			m_size = 0;
-			m_heap.resize(n);
+			if (n > 0)
+			{
+				m_heap.resize(n);
+			}
 		}
 
 		~PriorityQueue()
 		{
 		}
 
-		inline PriorityQueue& operator=(PriorityQueue& rhs)
+		inline PriorityQueue& operator=(const PriorityQueue& rhs)
 		{
-			m_size = rhs.m_size;
-			m_heap = rhs.m_heap;
+			if (this != &rhs)
+			{
+				m_size = rhs.m_size;
+				m_heap = rhs.m_heap;
+			}
 			return *this;
 		}
 
@@ -207,33 +226,40 @@ namespace Riemann
 			--m_size;
 			if (m_size > 0)
 			{
-				trickleDown(0, m_heap[m_size]);
+				T last = m_heap[m_size];
+				trickleDown(0, last);
 			}
 			return result;
 		}
 
 		inline void push(const T& node)
 		{
-			if (m_size + 1 >= m_heap.size())
+			T copy = node;
+			if ((size_t)(m_size + 1) >= m_heap.size())
 			{
 				int expansion_size = m_size;
 				if (expansion_size > 4096)
+				{
 					expansion_size = 4096;
+				}
 				else if (expansion_size < 128)
+				{
 					expansion_size = 128;
+				}
 				m_heap.resize(m_heap.size() + expansion_size);
 			}
 			++m_size;
-			bubbleUp(m_size - 1, node);
+			bubbleUp(m_size - 1, copy);
 		}
 
 		inline void update(const T& node)
 		{
+			T copy = node;
 			for (int i = 0; i < m_size; ++i)
 			{
-				if (m_heap[i] == node)
+				if (m_heap[i] == copy)
 				{
-					modify(i, node);
+					modify(i, copy);
 					return;
 				}
 			}
@@ -241,16 +267,18 @@ namespace Riemann
 
 		inline void remove(const T& node)
 		{
+			T target = node;
 			for (int i = 0; i < m_size; ++i)
 			{
-				if (m_heap[i] == node)
+				if (m_heap[i] == target)
 				{
-					m_heap[i] = m_heap[m_size-1];
+					m_heap[i] = m_heap[m_size - 1];
 					m_size--;
 
 					if (i < m_size)
 					{
-						modify(i, m_heap[i]);
+						T moved = m_heap[i];
+						modify(i, moved);
 					}
 					return;
 				}
@@ -264,14 +292,14 @@ namespace Riemann
 
 		inline int capacity() const
 		{
-			return (int)m_heap.size() - 1;
+			return m_heap.empty() ? 0 : (int)m_heap.size() - 1;
 		}
 
 	private:
-		void modify(int i, const T& node)
+		void modify(int i, T node)
 		{
 			int parent = (i - 1) / 2;
-			if (node < m_heap[parent])
+			if (i > 0 && node < m_heap[parent])
 			{
 				bubbleUp(i, node);
 			}
@@ -281,7 +309,7 @@ namespace Riemann
 			}
 		}
 
-		void bubbleUp(int i, const T& node)
+		void bubbleUp(int i, T node)
 		{
 			int parent = (i - 1) / 2;
 			while ((i > 0) && (node < m_heap[parent]))
@@ -293,7 +321,7 @@ namespace Riemann
 			m_heap[i] = node;
 		}
 
-		void trickleDown(int i, const T& node)
+		void trickleDown(int i, T node)
 		{
 			int child = (i * 2) + 1;
 			while (child < m_size)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <vector>
 
 #include "../Maths/Box3.h"
@@ -18,7 +19,7 @@ namespace Riemann
 	struct AABBTreeBuildData
 	{
 		AABBTreeBuildData(const Box3* pArray, const int nGeometries = 0, const int GeometriesPerNode = 1) :
-			numGeometriesPerNode(GeometriesPerNode),
+			numGeometriesPerNode(std::max(1, std::min(16, GeometriesPerNode))),
 			numGeometries(nGeometries),
 			pAABBArray(pArray),
 			pCenterBuffer(nullptr),
@@ -79,8 +80,8 @@ namespace Riemann
 
 		int		SplitAxisBySpace(const AABBTreeBuildData& Params, int* pGeometries, int Num, int Axis);
 		int		SplitAxisByNumGeometries(const AABBTreeBuildData& Params, int* pGeometries, int Num, int Axis);
-		void	SubDivideAABBArray(AABBTreeBuildData& Params);
-		void	BuildHierarchyRecursive(AABBTreeBuildData& Params);
+		void	SubDivideAABBArray(AABBTreeBuildData& Params, int Depth = 0);
+		void	BuildHierarchyRecursive(AABBTreeBuildData& Params, int Depth = 0);
 
 	public:
 		Box3					aabb;

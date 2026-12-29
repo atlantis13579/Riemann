@@ -19,18 +19,16 @@ void ConvexMesh::SetConvexData(Vector3* verts, uint16_t nVerties,
 	uint8_t* indices, uint16_t nIndices,
 	bool shared_mem)
 {
-
 	NumVertices = nVerties;
 	NumFaces = nFaces;
-	NumEdges = nEdges;
 	NumIndices = nIndices;
-
-#ifndef USE_EDGE_DATA
-	nEdges = 0;
-#endif
 
 	if (!shared_mem)
 	{
+#ifndef USE_EDGE_DATA
+		nEdges = 0;
+#endif
+		NumEdges = nEdges;
 		int buffer_size = sizeof(Vector3) * nVerties +
 			sizeof(ConvexMeshFace) * nFaces +
 			sizeof(ConvexMeshEdge) * nEdges +
@@ -62,6 +60,7 @@ void ConvexMesh::SetConvexData(Vector3* verts, uint16_t nVerties,
 	}
 	else
 	{
+		NumEdges = nEdges;
 		Vertices = (Vector3*)verts;
 		Faces = faces;
 		Edges = (ConvexMeshEdge*)edges;

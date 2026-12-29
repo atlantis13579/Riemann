@@ -72,6 +72,7 @@ namespace Riemann
 		void 	InsertLeaf(int leaf);
 		void 	RemoveLeaf(int leaf);
 		int 	Balance(int nodeA);
+		int 	RebuildRecursive(int* leafIds, int count);
 
 		int 	GetHeight() const;
 		int 	ComputeHeight(int nodeId) const;

@@ -4,10 +4,10 @@
 #include <vector>
 
 #include "../RigidBodyDynamics/ForceField.h"
+#include "FluidSimulation.h"
 
 namespace Riemann
 {
-	class FluidSimulation;
 	class RigidBodyDynamic;
 
 	struct FluidRigidCouplingSettings
@@ -39,6 +39,8 @@ namespace Riemann
 		bool Clamped;
 	};
 
+	// Two-way buoyancy, hydrodynamic drag, and moving-solid obstacle coupling
+	// between dynamic rigid bodies and the FLIP fluid solver.
 	// The fluid is externally owned and must outlive this force field.
 	class FluidRigidCoupling final : public ForceField
 	{
@@ -56,6 +58,7 @@ namespace Riemann
 		size_t GetPendingFeedbackCount() const { return m_PendingFeedback.size(); }
 		size_t GetLastFeedbackFailureCount() const { return m_LastFeedbackFailureCount; }
 		size_t GetTotalFeedbackFailureCount() const { return m_TotalFeedbackFailureCount; }
+		void SyncObstaclesToFluid();
 
 	private:
 		struct PendingImpulse
@@ -68,6 +71,7 @@ namespace Riemann
 		FluidSimulation* m_Fluid;
 		FluidRigidCouplingSettings m_Settings;
 		std::vector<PendingImpulse> m_PendingFeedback;
+		std::vector<FluidRigidObstacle> m_CollectedObstacles;
 		float m_DeltaTime;
 		bool m_SettingsValid;
 		size_t m_LastFeedbackFailureCount;
